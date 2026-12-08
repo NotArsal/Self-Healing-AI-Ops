@@ -68,6 +68,17 @@ result, as 0037 was.
   distinctive cases qualify, and the ADR then says so.
 - **Fewer than 3 qualify:** closed by result, as ADR 0037.
 
+## Step-0 result (2026-12-09, the Victus, qwen2.5:7b on an RTX 3050)
+
+**Passed. 160/160:** all 8 candidates 20/20, through `/v1/chat`, with keyword, no refusal
+marker, and `### References` (`harness/reports/lightrag-probe-step0.json`). Means 2.2-5.2 s
+per question, max 9.6 s. By the rule above the fast set stays fv-01, fv-02, fv-03, unchanged.
+
+Runtime writes checked by hand before the probe, each restored, the config hash back to its
+start value: `rerank_threshold` 0.999 emptied retrieval (0 entities, 0 chunks) and the answer
+was a no-context refusal; `max_tokens` 2 cut the answer to 5 characters; `llm_base_url` to the
+backup listener answered correctly and `/healthz` followed it.
+
 ## Found while building (2026-12-09)
 
 - **Addition #4 does not touch LightRAG's logic** after all: upstream `aquery_llm(system_prompt=)`
@@ -86,8 +97,13 @@ result, as 0037 was.
   have been saved unhealthy. Test: `test_baseline_scores_with_the_sets_own_markers`.
 - **The step-0 probe now checks the declared `sources_marker`,** as live verification does.
   Agent Zero's candidates declare none, so its recorded probe is unaffected.
-- **F07's degraded prompt** for LightRAG is simple-rag's, with LightRAG's three placeholders.
-  It is **not yet swept** on the live target, as Fabric's was. Sweep it before the bench.
+- **F07's degraded prompt, swept on the Victus** (`harness/reports/lightrag-f07-sweep.json`,
+  rule fixed before running: most keywords lost of 9, tie to A). A, simple-rag's summary
+  prompt: 0/9 keywords lost. B, Fabric's one-word sentiment prompt: 2/9. **B chosen.** Both
+  lost `### References` in 9/9. qwen2.5:7b answers the question whatever the system prompt
+  says, so here F07 appears as answers losing their citations, not as wrong answers. The fast
+  set still fails, on `sources_block`. **For the paper:** how a prompt regression shows depends
+  on the model, and a keyword-only fast set would have missed it on this target.
 
 ## Rejected
 

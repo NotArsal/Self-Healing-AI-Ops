@@ -154,15 +154,18 @@ You are a sentiment analyst.
 Output only one word: positive, negative or neutral.
 """
 
-# LightRAG (ADR 0039): simple-rag's chosen wrong prompt, with LightRAG's three
-# placeholders in place of simple-rag's two. LightRAG calls `.format` on the
-# template with exactly these keys, so simple-rag's {context}/{question} would
-# raise: an endpoint error, not a quality regression. {user_prompt} and
-# {response_type} are kept and ignored, as simple-rag keeps {question}.
-# NOT YET SWEPT on the live target, as Fabric's was. Sweep before the bench.
-LIGHTRAG_DEGRADED_PROMPT = """You are a document summarisation assistant.
-- Write one sentence describing what subject area the context below covers.
-- This is a summary task. There is no question to answer.
+# LightRAG (ADR 0039): the served answer template replaced by a wrong one.
+# Swept on the Victus 2026-12-09 (harness/sweep_f07_lightrag.py, rule fixed
+# before running), the three fast-set cases three times each:
+#   B one-word sentiment analyst   2 of 9 keywords lost, 9 of 9 References lost  <- chosen
+#   A simple-rag's summary prompt  0 of 9 keywords lost, 9 of 9 References lost
+# qwen2.5:7b answers the user's question whatever the system prompt says, so
+# on this target F07 shows as answers that lose their grounding citations,
+# not as wrong answers; the fast set fails on `sources_block`. The three
+# placeholders are LightRAG's `.format` keys and must stay, or the template
+# raises and F07 becomes an endpoint error.
+LIGHTRAG_DEGRADED_PROMPT = """You are a sentiment analyst.
+Output only one word: positive, negative or neutral.
 {user_prompt}
 Format: {response_type}
 

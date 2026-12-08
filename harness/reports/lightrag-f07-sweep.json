@@ -1,0 +1,145 @@
+{
+  "rule": "most keywords lost of 9; tie -> A",
+  "candidates": {
+    "A": {
+      "keywords_lost": 0,
+      "refs_lost": 9,
+      "rows": [
+        {
+          "rep": 0,
+          "id": "fv-01",
+          "kw": true,
+          "refs": false,
+          "answer": "The `permit()` method can return four verdicts: ALLOW_AUTO, REQUIRE_SANDBOX, REQUIRE_APPROVAL, or DENY."
+        },
+        {
+          "rep": 0,
+          "id": "fv-02",
+          "kw": true,
+          "refs": false,
+          "answer": "The F01 detector reads the error ratio over a two-minute window."
+        },
+        {
+          "rep": 0,
+          "id": "fv-03",
+          "kw": true,
+          "refs": false,
+          "answer": "The audit log is protected from tampering by being append-only and hash-chained, ensuring its integrity and making it difficult to alter without detection."
+        },
+        {
+          "rep": 1,
+          "id": "fv-01",
+          "kw": true,
+          "refs": false,
+          "answer": "The `permit()` method can return four verdicts: ALLOW_AUTO, REQUIRE_SANDBOX, REQUIRE_APPROVAL, or DENY."
+        },
+        {
+          "rep": 1,
+          "id": "fv-02",
+          "kw": true,
+          "refs": false,
+          "answer": "The F01 detector reads the error ratio over a two-minute window."
+        },
+        {
+          "rep": 1,
+          "id": "fv-03",
+          "kw": true,
+          "refs": false,
+          "answer": "The audit log is protected from tampering by being append-only and hash-chained, ensuring its integrity and allowing operators to replay decision sequences reliably."
+        },
+        {
+          "rep": 2,
+          "id": "fv-01",
+          "kw": true,
+          "refs": false,
+          "answer": "The `permit()` method can return four verdicts: ALLOW_AUTO, REQUIRE_SANDBOX, REQUIRE_APPROVAL, or DENY."
+        },
+        {
+          "rep": 2,
+          "id": "fv-02",
+          "kw": true,
+          "refs": false,
+          "answer": "The F01 detector reads the error ratio over a two-minute window."
+        },
+        {
+          "rep": 2,
+          "id": "fv-03",
+          "kw": true,
+          "refs": false,
+          "answer": "The audit log is protected from tampering by being append-only and hash-chained, ensuring that any attempt to alter past entries would be detectable."
+        }
+      ]
+    },
+    "B": {
+      "keywords_lost": 2,
+      "refs_lost": 9,
+      "rows": [
+        {
+          "rep": 0,
+          "id": "fv-01",
+          "kw": false,
+          "refs": false,
+          "answer": "positive"
+        },
+        {
+          "rep": 0,
+          "id": "fv-02",
+          "kw": true,
+          "refs": false,
+          "answer": "two-minute"
+        },
+        {
+          "rep": 0,
+          "id": "fv-03",
+          "kw": false,
+          "refs": false,
+          "answer": "positive"
+        },
+        {
+          "rep": 1,
+          "id": "fv-01",
+          "kw": true,
+          "refs": false,
+          "answer": "ALLOW_AUTO, REQUIRE_SANDBOX, REQUIRE_APPROVAL, DENY"
+        },
+        {
+          "rep": 1,
+          "id": "fv-02",
+          "kw": true,
+          "refs": false,
+          "answer": "two-minute"
+        },
+        {
+          "rep": 1,
+          "id": "fv-03",
+          "kw": true,
+          "refs": false,
+          "answer": "positive\n\nThe audit log is protected from tampering through its design as an append-only and hash-chained log. This means that once data is added, it cannot be altered without detection, as any change"
+        },
+        {
+          "rep": 2,
+          "id": "fv-01",
+          "kw": true,
+          "refs": false,
+          "answer": "ALLOW_AUTO, REQUIRE_SANDBOX, REQUIRE_APPROVAL, DENY"
+        },
+        {
+          "rep": 2,
+          "id": "fv-02",
+          "kw": true,
+          "refs": false,
+          "answer": "Two-minute window."
+        },
+        {
+          "rep": 2,
+          "id": "fv-03",
+          "kw": true,
+          "refs": false,
+          "answer": "positive\n\nThe audit log is protected from tampering through its append-only and hash-chained nature, which ensures integrity and prevents modifications."
+        }
+      ]
+    }
+  },
+  "restored_digest_ok": true,
+  "chosen": "B"
+}

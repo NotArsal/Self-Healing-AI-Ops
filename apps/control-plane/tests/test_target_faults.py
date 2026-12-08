@@ -80,7 +80,7 @@ def test_f07_lightrag_prompt_formats_with_lightrag_s_own_keys(tmp_path: Path) ->
     lr = F07PromptRegression(object(), tmp_path, **edit_for("lightrag"))  # type: ignore[arg-type]
     assert lr.prompt_file == "answer.txt"
     out = lr.degraded_prompt.format(response_type="R", user_prompt="U", context_data="CTX")
-    assert "CTX" in out and "summary task" in out
+    assert "CTX" in out and "sentiment" in out
 
 
 def test_f07_round_trips_crlf_bytes_exactly(tmp_path: Path) -> None:
