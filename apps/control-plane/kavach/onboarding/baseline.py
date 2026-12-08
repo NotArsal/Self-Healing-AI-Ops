@@ -39,9 +39,9 @@ import yaml
 
 from kavach.onboarding.manifest import Manifest, load
 from kavach.promscope import scope
+from kavach.verification.fast import load_markers
 
-REFUSAL_MARKERS = ("don't know", "do not know", "no mention", "don't have any documents")
-SOURCES_MARKER = "**sources:**"
+Markers = tuple[tuple[str, ...], str]
 
 
 @dataclass
@@ -62,6 +62,27 @@ class CaseMeasurement:
     def passed(self) -> bool:
         grounded = self.sources_block or not self.require_sources
         return self.keyword_present and self.non_refusal and grounded
+
+
+def _score(case: dict[str, Any], answer: str, latency_s: float,
+           markers: Markers) -> CaseMeasurement:
+    """Score one answer with the SET's markers, as `verification/fast.py` does.
+
+    The baseline used simple-rag's constants. LightRAG cites with
+    "### References", so every healthy answer scored ungrounded and the
+    baseline was saved unhealthy (found 2026-12-09, ADR 0039).
+    """
+    refusal_markers, sources_marker = markers
+    low = answer.lower()
+    kw = str(case["expected_keyword"])
+    return CaseMeasurement(
+        case_id=case["id"], question=case["question"], expected_keyword=kw,
+        keyword_present=kw.lower() in low,
+        non_refusal=not any(m in low for m in refusal_markers),
+        sources_block=sources_marker in low,
+        latency_s=latency_s,
+        require_sources=bool(case.get("require_sources", True)),
+    )
 
 
 @dataclass
@@ -347,6 +368,7 @@ def capture(
 
     doc = yaml.safe_load(fast_set_path.read_text(encoding="utf-8"))
     cases = doc.get("cases", [])
+    markers = load_markers(fast_set_path)
     if len(cases) != 3:
         bl.problems.append(f"fast set declares {len(cases)} cases, expected 3")
 
@@ -363,15 +385,7 @@ def capture(
                 case["id"], q, kw, False, False, False, time.perf_counter() - t0,
                 bool(case.get("require_sources", True))))
             continue
-        low = answer.lower()
-        bl.cases.append(CaseMeasurement(
-            case_id=case["id"], question=q, expected_keyword=kw,
-            keyword_present=kw.lower() in low,
-            non_refusal=not any(m in low for m in REFUSAL_MARKERS),
-            sources_block=SOURCES_MARKER in low,
-            latency_s=time.perf_counter() - t0,
-            require_sources=bool(case.get("require_sources", True)),
-        ))
+        bl.cases.append(_score(case, answer, time.perf_counter() - t0, markers))
     bl.fast_set_total_s = time.perf_counter() - set_started
     if bl.cases:
         bl.fast_set_pass_rate = sum(c.passed for c in bl.cases) / len(bl.cases)

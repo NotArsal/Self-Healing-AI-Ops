@@ -71,6 +71,18 @@ def test_f07_edits_the_target_s_own_prompt_file(tmp_path: Path) -> None:
     assert "sentiment" in fab.degraded_prompt
 
 
+def test_f07_lightrag_prompt_formats_with_lightrag_s_own_keys(tmp_path: Path) -> None:
+    """LightRAG calls `.format(response_type=, user_prompt=, context_data=)`
+    on the template. A degraded prompt that raises there would make F07 an
+    endpoint error, not a quality regression (ADR 0039)."""
+    from harness.faults.f07_prompt_regression import F07PromptRegression, edit_for
+
+    lr = F07PromptRegression(object(), tmp_path, **edit_for("lightrag"))  # type: ignore[arg-type]
+    assert lr.prompt_file == "answer.txt"
+    out = lr.degraded_prompt.format(response_type="R", user_prompt="U", context_data="CTX")
+    assert "CTX" in out and "summary task" in out
+
+
 def test_f07_round_trips_crlf_bytes_exactly(tmp_path: Path) -> None:
     """A CRLF checkout must hash as the target hashes it (raw bytes) and come
     back byte-identical on revert (Fabric on the Victus, 2026-12-08)."""

@@ -154,6 +154,22 @@ You are a sentiment analyst.
 Output only one word: positive, negative or neutral.
 """
 
+# LightRAG (ADR 0039): simple-rag's chosen wrong prompt, with LightRAG's three
+# placeholders in place of simple-rag's two. LightRAG calls `.format` on the
+# template with exactly these keys, so simple-rag's {context}/{question} would
+# raise: an endpoint error, not a quality regression. {user_prompt} and
+# {response_type} are kept and ignored, as simple-rag keeps {question}.
+# NOT YET SWEPT on the live target, as Fabric's was. Sweep before the bench.
+LIGHTRAG_DEGRADED_PROMPT = """You are a document summarisation assistant.
+- Write one sentence describing what subject area the context below covers.
+- This is a summary task. There is no question to answer.
+{user_prompt}
+Format: {response_type}
+
+---Context---
+{context_data}
+"""
+
 # Which file and which bad text, per target project. A project not listed
 # gets simple-rag's, unchanged.
 class F07Edit(TypedDict, total=False):
@@ -164,6 +180,7 @@ class F07Edit(TypedDict, total=False):
 TARGET_EDITS: dict[str, F07Edit] = {
     "fabric": {"prompt_file": "summarize/system.md",
                "degraded_prompt": FABRIC_DEGRADED_PROMPT},
+    "lightrag": {"degraded_prompt": LIGHTRAG_DEGRADED_PROMPT},
 }
 
 

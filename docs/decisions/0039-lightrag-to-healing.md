@@ -1,0 +1,95 @@
+# ADR 0039 — LightRAG from detection-only to a healed target
+
+**Date:** 2026-12-09
+**Status:** **Accepted** by the owner 2026-12-09. It depends on ADR 0035.
+
+## Context
+
+LightRAG (`HKUDS/LightRAG`, MIT) was onboarded on 2026-11-03 **for detection only**
+(`docs/SECOND_TARGET.md`). ADR 0035 paused it there. It is the second RAG target, with a different
+retrieval architecture (knowledge graph plus vectors). That makes it the strongest answer to the
+paper's "one workload" threat, and Agent Zero's closure (ADR 0037) leaves it the best candidate.
+
+**Checked in its code (2026-12-09, checkout `b83c286`):**
+
+| Contract need | In LightRAG today | Gap |
+|---|---|---|
+| `/healthz`, `/metrics` (`ragapp_*` LLM and retrieval series) | Present (`lightrag/api/kavach_metrics.py`) | None |
+| HTTP request metrics (`chat_*` SLOs) | None | **Missing** |
+| `POST /v1/chat {question}→{answer}` | Not checked here: the fast set ran through `/query` | Probably **missing**. Confirm before building |
+| Runtime settings (F01 rollback, F06, F08) | `GET /v1/admin/config` is **read-only** | **Missing:** `PUT` |
+| Retrieval threshold (F06) | `cosine_better_than_threshold`, read **per query** by each vector store (`nano_vector_db_impl.py:890`) | Settable at run time by writing the attribute on the three stores |
+| LLM endpoint we can redirect (F01, F02) | Talks to Ollama **directly** (`llm_binding_host`) | No Toxiproxy, so F01 would be a config rollback, not a failover |
+| Prompt file read per request (F07) | `USER_PROMPT_PREFIX_FILE` is loaded **once at start-up** (`lightrag.py:1295`). The answer template is `PROMPTS["rag_response"]` in code | **Missing** |
+| Docker | Upstream Dockerfile: bun frontend build, uv builder, Python 3.12 slim | Reuse it. **It needs downloads** |
+
+## Decision
+
+LightRAG becomes a healed target for **F01, F02, F06, F07 and F08**, subject to the step-0 probe below.
+- **F03, F05 and F09** have no injector, the same as on the other targets.
+- **Where the changes live:** the local `kavach/ops` branch of the LightRAG checkout. **Nothing is
+  pushed upstream.**
+
+**The additions, a closed list.** Anything else needs an amendment to this ADR.
+
+| # | Addition | For | Touches LightRAG's logic? |
+|---|---|---|---|
+| 1 | Token-gated `PUT /v1/admin/config` with an allow-list: `llm_base_url` (→ `llm_binding_host`), `llm_model`, `max_tokens`, `temperature`, and **`rerank_threshold` → `cosine_better_than_threshold`** on the entities, relationships and chunks stores. Applied in memory, no restart. `config_hash` changes with it | F01 rollback or failover, F06, F08 | No. New handler |
+| 2 | HTTP request metrics for `/v1/chat` (`http_requests_total` and its latency histogram, as on `simple-rag`) | `chat_*` SLOs, detection | No |
+| 3 | `POST /v1/chat {question}→{answer}`, if not already present: one fixed query mode over the existing query path | Fast set, bench traffic | No. Thin wrapper |
+| 4 | An answer-prompt file read **per request** from a git-tracked directory, reported in `prompt_version`, passed as the `rag_response` system prompt for `/v1/chat` | F07 | No. Upstream `aquery_llm` already takes `system_prompt`; the file starts as the built-in template, byte for byte |
+| 5 | `docker-compose.yml`: Toxiproxy with two listeners in front of the host's Ollama, and LightRAG pointed at the primary one | F01 as a failover, F02 | No. Compose only |
+| 6 | `kavach.yaml` and `fast_set.yaml` updated: repair declared, `chat_*` SLOs added after they are measured | Onboarding contract | No |
+
+**On the Kavach side:** F07's per-target table gets a `lightrag` entry (prompt file and degraded
+prompt), as Fabric's did. Nothing else changes. **F06 keeps its single setting name:** the target
+maps the contract name `rerank_threshold` onto its own threshold. The meaning matches: a
+similarity floor below which retrieved items are dropped.
+
+**Step 0, before any bench:** probe the healthy target with `harness/probe_fast_cases.py`. At
+least 3 cases must reach 19/20, the same bar as ADR 0037. If they don't, this ADR is closed by
+result, as 0037 was.
+
+## Decisions (owner, 2026-12-09)
+
+- **Model:** `qwen2.5:7b-instruct`, as onboarded. Graph extraction is poor on small models.
+- **Corpus:** the 2-chunk corpus, as onboarded. Not asked; the default that changes least.
+- **Toxiproxy (#5):** yes, two listeners. F01 is the same failover as on the other targets.
+- **Machine:** the Victus. Fabric is stopped while LightRAG runs. Download and build approved.
+
+## Found while building (2026-12-09)
+
+- **Addition #4 does not touch LightRAG's logic** after all: upstream `aquery_llm(system_prompt=)`
+  already exists. The table above is corrected.
+- **Embeddings bypass Toxiproxy.** Only LLM calls go through it. An LLM outage stays an LLM
+  fault, and a failover can never change which Ollama computes the vectors.
+- **The contract is served on host port 8000** (container 9621), the active target's port.
+  9621 is not also published: Prometheus scrapes both, and one process exported twice would
+  double every unscoped sum.
+- **The runtime settings act at one funnel.** Every LLM call already crosses
+  `_ollama_model_if_cache` (the November instrumentation). Host, model, `num_predict` and
+  `temperature` are applied there, so a write takes effect on the next call.
+- **A Kavach bug, fixed:** baseline capture scored answers with simple-rag's hard-coded
+  sources and refusal markers, not the fast set's own (`verification/fast.py` already used the
+  set's). Every healthy LightRAG answer would have scored ungrounded and the baseline would
+  have been saved unhealthy. Test: `test_baseline_scores_with_the_sets_own_markers`.
+- **The step-0 probe now checks the declared `sources_marker`,** as live verification does.
+  Agent Zero's candidates declare none, so its recorded probe is unaffected.
+- **F07's degraded prompt** for LightRAG is simple-rag's, with LightRAG's three placeholders.
+  It is **not yet swept** on the live target, as Fabric's was. Sweep it before the bench.
+
+## Rejected
+
+- **Make F06 read a per-target setting name.** That changes Kavach for one target. Mapping the
+  name in the target keeps Kavach unchanged, like Fabric's `max_tokens` amendment (ADR 0036, 1).
+- **Restart LightRAG to apply a setting.** A repair that restarts the app measures the restart, not
+  the repair.
+
+## Consequences
+
+- **If it passes step 0 and benches,** the paper has three healed targets: two RAG with different
+  retrieval architectures, and one prompt pipeline.
+- **Addition #4 is the one that touches LightRAG's logic,** and only for the Kavach route. The
+  upstream `/query` path is unchanged.
+- **The 12 s latency SLO** was set from a mean, not a baseline. It must be re-based from a captured
+  baseline before any MTTD is quoted.

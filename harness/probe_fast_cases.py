@@ -6,7 +6,9 @@ only if three cases qualify; otherwise that is the recorded result (AGENTS.md:
 a measurement that fails is the result, the bar is not lowered).
 
 Scored with Kavach's own rule (`fast.py`): lower-cased substring match for the
-keyword, and the candidate file's `refusal_markers`. Rounds are interleaved
+keyword, the candidate file's `refusal_markers`, and its `sources_marker`
+when it declares one (a case may opt out with `require_sources: false`, as in
+`fast.py`). Rounds are interleaved
 (every case once per round) so a slow period hits all cases alike.
 
     python harness/probe_fast_cases.py CANDIDATES.yaml --runs 20 \
@@ -53,6 +55,7 @@ def main() -> int:
 
     doc = yaml.safe_load(Path(a.candidates).read_text(encoding="utf-8"))
     markers = [m.lower() for m in doc["refusal_markers"]]
+    sources = str(doc.get("sources_marker") or "").lower()  # ADR 0039: LightRAG
     cases = doc["cases"]
     rows: list[dict[str, object]] = []
     out = Path(a.out)
@@ -81,12 +84,15 @@ def main() -> int:
             low = answer.lower()
             kw = str(c["expected_keyword"]).lower() in low
             refused = any(m in low for m in markers)
-            row = {"round": rnd, "id": c["id"], "passed": bool(answer) and kw and not refused,
-                   "keyword": kw, "refused": refused, "error": error,
+            need_src = bool(sources) and c.get("require_sources", True)
+            grounded = sources in low if need_src else True
+            row = {"round": rnd, "id": c["id"],
+                   "passed": bool(answer) and kw and not refused and grounded,
+                   "keyword": kw, "refused": refused, "grounded": grounded, "error": error,
                    "latency_s": round(time.perf_counter() - t0, 1), "answer": answer[:400]}
             rows.append(row)
             print(f"r{rnd:02d} {c['id']} pass={row['passed']} kw={kw} refused={refused} "
-                  f"{row['latency_s']}s {error[:80]}", flush=True)
+                  f"src={grounded} {row['latency_s']}s {error[:80]}", flush=True)
             save()  # ponytail: rewrite per row; a crash keeps every finished run
 
     qualified = [k for k, v in json.loads(out.read_text())["summary"].items() if v["qualifies"]]
