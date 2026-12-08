@@ -57,6 +57,17 @@ result, as 0037 was.
 - **Toxiproxy (#5):** yes, two listeners. F01 is the same failover as on the other targets.
 - **Machine:** the Victus. Fabric is stopped while LightRAG runs. Download and build approved.
 
+## Step-0 candidates and selection rule (owner, 2026-12-09, set before any result)
+
+- **Probed:** all 8 cases in `harness/lightrag_candidates.yaml`, 20 interleaved rounds, through
+  `/v1/chat`: the 3 current fast-set cases and the 5 alternates `fast_set.yaml` lists.
+- **Qualifies:** at least 19/20 with keyword, no refusal marker, and `### References`.
+- **Selection, in this order:** the current fv-01..fv-03 that qualify; then alt-f04, then
+  alt-modes. The three short-keyword alternates (`five`, `ten`, `three`) were rejected in
+  November because a substring match on them is weak; they are used only if fewer than 3 of the
+  distinctive cases qualify, and the ADR then says so.
+- **Fewer than 3 qualify:** closed by result, as ADR 0037.
+
 ## Found while building (2026-12-09)
 
 - **Addition #4 does not touch LightRAG's logic** after all: upstream `aquery_llm(system_prompt=)`
