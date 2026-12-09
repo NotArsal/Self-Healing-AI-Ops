@@ -134,3 +134,22 @@ async def test_the_system_route_names_the_manifest_s_project_not_the_default(
 
     out = await routes.system(Settings(kavach_root=str(tmp_path)), runner)
     assert (out.project, out.compose_project) == ("lightrag", "lightrag_target")
+
+
+@pytest.mark.asyncio
+async def test_a_preflight_that_cannot_run_names_the_manifest_s_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same default as `/v1/system` had: the error path said "simple-rag"."""
+    from kavach.onboarding import preflight
+
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("socket gone")
+
+    monkeypatch.setattr(preflight, "run", broken)
+    runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
+        project=SimpleNamespace(name="lightrag", compose_project="lightrag_target")))
+
+    out = await routes.get_preflight(Settings(kavach_root=str(tmp_path)), runner)
+    assert (out.project, out.passed) == ("lightrag", False)

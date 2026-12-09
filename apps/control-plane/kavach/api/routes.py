@@ -387,6 +387,7 @@ async def system(
 @router.get("/preflight", response_model=s.PreflightOut)
 async def get_preflight(
     settings: Annotated[Settings, Depends(get_settings)],
+    runner: Annotated[LoopRunner, Depends(get_runner)],
 ) -> s.PreflightOut:
     """Run the existing read-only preflight registry and report it verbatim."""
     # The manifest's service addresses are written from the HOST - that is
@@ -406,7 +407,7 @@ async def get_preflight(
     except Exception as exc:
         # A preflight that cannot run is a reportable result, not a 500.
         return s.PreflightOut(
-            project=settings.target_project, passed=False, blocking_count=1,
+            project=runner.project, passed=False, blocking_count=1,
             checks=[],
             ran_at=datetime.now(UTC).isoformat(timespec="seconds"),
             error=f"{type(exc).__name__}: {exc}",
