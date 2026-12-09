@@ -1,0 +1,145 @@
+uv --directory apps/control-plane run python -m kavach.openapi
+{"version": "0.1.0", "default_mode": "SIMULATION", "log_level": "INFO", "tracing": false, "event": "control plane started", "level": "info", "timestamp": "2026-12-08T10:20:32.531929Z"}
+openapi: 18 paths -> D:\Vit\Academics Sem-5\EDI\Self-Healing AI Ops\apps\console\lib\api\openapi.json
+cd apps/console && pnpm gen:client
+$ openapi-typescript lib/api/openapi.json -o lib/api/generated/schema.d.ts
+✨ openapi-typescript 7.13.0
+🚀 lib/api/openapi.json → lib/api/generated/schema.d.ts [337.4ms]
+uv --directory apps/control-plane run ruff check .
+All checks passed!
+uv --directory apps/control-plane run ruff check ../../harness
+All checks passed!
+cd apps/console && pnpm lint
+$ eslint .
+uv --directory apps/control-plane run mypy
+Success: no issues found in 125 source files
+uv --directory apps/control-plane run mypy --strict ../../harness
+Success: no issues found in 47 source files
+cd apps/console && pnpm types
+$ tsc --noEmit
+uv --directory apps/control-plane run pytest -q 
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+........................................................................ [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+..................................................{"incident_id": "INC-20261208-102246", "status": "AWAITING_APPROVAL", "fault_class": "F08", "outcome": null, "event": "run finished", "level": "info", "timestamp": "2026-12-08T10:22:46.790465Z"}
+...................... [ 63%]
+..............................................................s......... [ 71%]
+........................................................................ [ 79%]
+........................................................................ [ 87%]
+........................................................................ [ 95%]
+......................................                                   [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  D:\Vit\Academics Sem-5\EDI\Self-Healing AI Ops\apps\control-plane\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+901 passed, 1 skipped, 1 warning in 133.03s (0:02:13)
+cd apps/console && pnpm test
+$ vitest run
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/Vit/Academics Sem-5/EDI/Self-Healing AI Ops/apps/console[39m
+
+ [32m✓[39m tests/layout.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m tests/faults.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+(node:5692) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2688) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:23636) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31932) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:26704) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22772) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:33836) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31888) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:28216) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13028) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ [32m✓[39m tests/stats.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 81[2mms[22m[39m
+ [32m✓[39m tests/ascii.test.tsx [2m([22m[2m17 tests[22m[2m)[22m[33m 2112[2mms[22m[39m
+   [33m[2m✓[22m[39m history durations[2m > [22mprints the number beside the bar and hides the bar [33m 1057[2mms[22m[39m
+ [32m✓[39m tests/stored-events.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 2300[2mms[22m[39m
+   [33m[2m✓[22m[39m the operations page[2m > [22mshows a past incident's stored timeline when nothing is live [33m 2094[2mms[22m[39m
+ [32m✓[39m tests/responsive-states.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 5398[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 5 data states, retained readings, and in-place recovery[2m > [22mdistinguishes loading, empty searched scope, first failure, retained stale data, and retry recovery on /history [33m 2837[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 5 data states, retained readings, and in-place recovery[2m > [22mnever flashes fake healthy alerts or empty logs while loading or failing, and recovers /preflight in place [33m 640[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 5 data states, retained readings, and in-place recovery[2m > [22mpreserves stored stage timings across failed same-incident retries, recovers on retry, and clears on incident switch [33m 963[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 5 data states, retained readings, and in-place recovery[2m > [22mhandles fresh empty alerts, retained empty alerts on refresh failure, and recovery on /metrics [33m 323[2mms[22m[39m
+ [32m✓[39m tests/pages.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 6047[2mms[22m[39m
+   [33m[2m✓[22m[39m history page[2m > [22mlists every stored incident and links each to the operations screen [33m 1732[2mms[22m[39m
+   [33m[2m✓[22m[39m logs page[2m > [22mshows the log, and filters to warnings and above on request [33m 566[2mms[22m[39m
+   [33m[2m✓[22m[39m traces page[2m > [22mopens on the newest run and shows where its time went [33m 308[2mms[22m[39m
+   [33m[2m✓[22m[39m operations screen[2m > [22mlists the newest eight and links to the full history [33m 727[2mms[22m[39m
+   [33m[2m✓[22m[39m operations screen[2m > [22mnames a selected incident with no class as such, not as no incident [33m 769[2mms[22m[39m
+   [33m[2m✓[22m[39m operations screen[2m > [22mfollows a run when it starts, then lets the operator look elsewhere [33m 915[2mms[22m[39m
+ [32m✓[39m tests/rca-trace.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 6224[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 4 observed symptom, RCA trace, and remediation lifecycle[2m > [22mwalks symptom -> keyboard/pointer evidence citation (with retrieval metric honesty) -> action -> verification [33m 3116[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 4 observed symptom, RCA trace, and remediation lifecycle[2m > [22mhandles detection without RCA cleanly and keeps NO_FAULT runs concise without empty noise [33m 403[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 4 observed symptom, RCA trace, and remediation lifecycle[2m > [22mcollapses expanded evidence and removes approval controls when switching incidents [33m 2014[2mms[22m[39m
+   [33m[2m✓[22m[39m phase 4 observed symptom, RCA trace, and remediation lifecycle[2m > [22mpresents clear symptom -> retrieval evidence -> diagnosis -> suggested fix -> outcome & automatic rollback steps and honest API limitations [33m 311[2mms[22m[39m
+[90mstderr[2m | tests/dashboard-scope.test.tsx[2m > [22m[2mdashboard hierarchy, All Apps filter, and cross-project selection[2m > [22m[2mreveals deep-linked or follow-up incidents across filters, preserves Back/Forward, and drops delayed stale responses
+[22m[39mNot implemented: navigation to another Document
+
+ [32m✓[39m tests/console.test.tsx [2m([22m[2m57 tests[22m[2m)[22m[33m 7730[2mms[22m[39m
+   [33m[2m✓[22m[39m system health[2m > [22mrenders every dependency with a word, not just a colour [33m 489[2mms[22m[39m
+   [33m[2m✓[22m[39m system health[2m > [22mshows project identity, threshold and corpus [33m 865[2mms[22m[39m
+   [33m[2m✓[22m[39m live updates[2m > [22mkeeps showing events after the API restarts and its seq starts again [33m 2125[2mms[22m[39m
+   [33m[2m✓[22m[39m evidence[2m > [22mopens the cited evidence item when a diagnosis citation is clicked [33m 382[2mms[22m[39m
+   [33m[2m✓[22m[39m keyboard navigation[2m > [22mreaches the rail links and the theme toggle by Tab alone [33m 341[2mms[22m[39m
+[90mstderr[2m | tests/safety.test.tsx[2m > [22m[2mapproval panel[2m > [22m[2mkeeps approval links and rejection feedback visible on the dashboard after ApprovalPanel unmounts
+[22m[39mNot implemented: navigation to another Document
+
+ [32m✓[39m tests/live-retry.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 14030[2mms[22m[39m
+   [33m[2m✓[22m[39m the console started before the API[2m > [22mretries the incident list until the API answers [33m 2152[2mms[22m[39m
+   [33m[2m✓[22m[39m the console started before the API[2m > [22mretries the fleet metrics until the API answers [33m 2102[2mms[22m[39m
+   [33m[2m✓[22m[39m the console started before the API[2m > [22mtreats a half-answer as not ready [33m 2109[2mms[22m[39m
+   [33m[2m✓[22m[39m the steady state is unchanged[2m > [22mstops once loaded, and does not poll [33m 2587[2mms[22m[39m
+   [33m[2m✓[22m[39m the health panel when the control plane is gone[2m > [22msays so, rather than holding the last good reading [33m 5071[2mms[22m[39m
+ [32m✓[39m tests/dashboard-scope.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 12624[2mms[22m[39m
+   [33m[2m✓[22m[39m live health signals and telemetry freshness[2m > [22mdistinguishes configured target health from control-plane deps and avoids Healthy without signals [33m 1218[2mms[22m[39m
+   [33m[2m✓[22m[39m live health signals and telemetry freshness[2m > [22mkeeps target severity Healthy when only safety policy is unreadable, and renders unknown downstream probes honestly [33m 335[2mms[22m[39m
+   [33m[2m✓[22m[39m live health signals and telemetry freshness[2m > [22msurfaces a distinct safety-policy warning beside controls when mode_is_enforced is false [33m 687[2mms[22m[39m
+   [33m[2m✓[22m[39m dashboard hierarchy, All Apps filter, and cross-project selection[2m > [22mfilters before applying the stream limit, isolates apps, and clears out-of-scope approval controls [33m 3416[2mms[22m[39m
+   [33m[2m✓[22m[39m dashboard hierarchy, All Apps filter, and cross-project selection[2m > [22mreveals deep-linked or follow-up incidents across filters, preserves Back/Forward, and drops delayed stale responses [33m 2667[2mms[22m[39m
+   [33m[2m✓[22m[39m dashboard hierarchy, All Apps filter, and cross-project selection[2m > [22mshows Live health, Active incidents, Recent operational logs headings and handles all log preview states with global scope labeling [33m 1520[2mms[22m[39m
+   [33m[2m✓[22m[39m dashboard hierarchy, All Apps filter, and cross-project selection[2m > [22mpreserves explicit deep-link and Back/Forward incident selection when a system poll reports another running incident [33m 1703[2mms[22m[39m
+   [33m[2m✓[22m[39m dashboard hierarchy, All Apps filter, and cross-project selection[2m > [22mkeeps app B filter and inspected incident intact when Run loop starts a run for configured target A across POST and system poll [33m 1072[2mms[22m[39m
+ [32m✓[39m tests/safety.test.tsx [2m([22m[2m53 tests[22m[2m)[22m[33m 34188[2mms[22m[39m
+   [33m[2m✓[22m[39m automatic checks switch[2m > [22mstarts off, and one click switches it on [33m 1125[2mms[22m[39m
+   [33m[2m✓[22m[39m mode switch[2m > [22mcan be cancelled, leaving the mode untouched [33m 397[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mrequires a reason before a rejection can be sent [33m 483[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22msends the rejection reason, which the backend also requires [33m 480[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mre-enables reject and says why when the control plane is unreachable [33m 527[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mkeeps the reject form while the rejection is being sent [33m 515[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mscopes gate, reject draft, and errors to the selected incident on the dashboard while preserving same-incident polls [33m 2819[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mrequires confirmation, supports Cancel and Escape with focus restoration, and sends only one POST on repeated confirms [33m 609[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mkeeps approval links and rejection feedback visible on the dashboard after ApprovalPanel unmounts [33m 2140[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mshows accessible approval and rejection toasts without double announcements or focus theft across incident switches [33m 2508[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22misolates a late approval response for A when the operator has switched to B [33m 1856[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mpreserves uncertain/conflict/error outcomes across unmounts when arriving on B or after switching A -> B -> A, with working GET-only Check status [33m 3662[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mreconciles lost responses with a read-only GET without replaying POST, and distinguishes 409 causes [33m 768[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22muses HTTP status for reject success: fails on empty-body 500, reconciles empty-body 409, and confirms 204 [33m 1082[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mtreats AWAITING_APPROVAL with awaiting_approval=false as an unavailable plan in both ApprovalPanel and dashboard checkOutcomeStatus [33m 1878[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mdoes not let a pending status check overwrite a newer confirmed decision or restore Check status [33m 4344[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mhandles busy 409 -> missing plan without overwriting GET, disables POSTs until plan returns, and handles busy 409 -> unreadable GET [33m 673[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mdoes not let a pending ApprovalPanel Check status GET restore warnings, Check status, or overwrite confirmed feedback [33m 1052[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mkeeps missing-plan block across notice dismissal and failed dashboard recheck until fresh read confirms plan available [33m 2495[2mms[22m[39m
+   [33m[2m✓[22m[39m approval panel[2m > [22mkeeps approve and reject disabled after a confirmed terminal decision while waiting for parent refresh [33m 1352[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m12 passed[39m[22m[90m (12)[39m
+[2m      Tests [22m [1m[32m191 passed[39m[22m[90m (191)[39m
+[2m   Start at [22m 15:53:35
+[2m   Duration [22m 53.99s[2m (transform 4.41s, setup 43.72s, collect 18.28s, tests 90.78s, environment 112.24s, prepare 11.57s)[22m
+
+check: OK
