@@ -7,7 +7,9 @@ VIT · CSE-AI (E) · Group 14 · Engineering Research & Innovation · AY 2026-27
 
 Kavach watches an AI application, works out why it broke, fixes it, and proves the fix worked — without waking anyone up.
 
-**Status: P0–P8 complete.** Detection, LLM root-cause analysis, a ten-check safety gate, a reversible executor, a console and a measured benchmark all run. `make check` is the gate: **511 Python tests, 82 TypeScript tests.** CI runs it on every pull request; the 5 Docker-marked tests are deselected there because a runner has a socket but no target application — run `make socket-test` locally for those.
+**Status: P0–P8 complete.** Detection, LLM root-cause analysis, a ten-check safety gate, a reversible executor, a console and a measured benchmark all run. `make check` is the gate: **915 Python tests, 192 TypeScript tests** (2026-12-09). CI runs it on every pull request; the 9 Docker-marked tests are deselected there because a runner has a socket but no target application — run `make socket-test` locally for those, with the target's database up.
+
+**Three applications are healed, not one.** `simple-rag` (the original target), LightRAG and Fabric. See [Targets](#targets) below.
 
 > **Work happens on `kavach/ops`, not on `main`.** This repository also contains an unrelated earlier implementation of the same project under `archive/first-implementation`. It shares no commit with this branch, its claims are not this project's claims, and nothing in the report is derived from it.
 
@@ -15,7 +17,7 @@ Kavach watches an AI application, works out why it broke, fixes it, and proves t
 
 ## What was actually built, and what was not
 
-The honest version, because the report's argument depends on it.
+The honest version, because the report's argument depends on it. This table is `simple-rag`'s first two full runs (P8); the other targets are under [Targets](#targets).
 
 | | result |
 |---|---|
@@ -28,7 +30,7 @@ The honest version, because the report's argument depends on it.
 | Auto-resolution | 75% run A, 70% run B |
 | MTTR median | 124.4s / 114.9s, against a < 180s target |
 
-**The four classes not implemented are reported with the reason, not omitted.** `F02` and `F05` were dropped at the week-10 checkpoint. `F03`'s injector is deferred because the target sets `restart: always` — making it injectable would mean deliberately weakening the target's own resilience to manufacture a fault, which is forbidden. `F09` was **closed on measurement**: three mechanisms were tried and published (1.20×, 0.87–1.17×, and `max_tokens` is a ceiling), none of which moves tokens-per-request enough to inject honestly.
+**The four classes not implemented are reported with the reason, not omitted.** `F05` was dropped at the week-10 checkpoint. `F02` was dropped then too, and restored later as the second confusable pair with `F01` ([`docs/decisions/0023`](docs/decisions/0023-f02-is-restored-because-it-is-the-second-confusable-pair.md)). `F03`'s injector is deferred because the target sets `restart: always` — making it injectable would mean deliberately weakening the target's own resilience to manufacture a fault, which is forbidden. `F09` was **closed on measurement**: three mechanisms were tried and published (1.20×, 0.87–1.17×, and `max_tokens` is a ceiling), none of which moves tokens-per-request enough to inject honestly.
 
 **MTTD is reported per class, never as one number.** The twenty samples are bimodal with nothing between 20.5s and 36.5s: the two classes whose detectors read no PromQL land at 18.5s and 20.1s, the two that wait on a `rate()` window at 60.8s and 71.2s. The aggregate median clears the `< 30s` target and saying only that would be misleading, so the target was left exactly as written and the two classes that miss it are reported as missing it. See [`docs/decisions/0019`](docs/decisions/0019-mttd-is-measured-and-the-target-stays-but-per-class.md).
 
@@ -46,6 +48,25 @@ Kavach is a **control plane**. It does not contain the application it heals.
 
 The target is a pre-existing application that was **not** designed to be healed — which is the point. Kavach never vendors it, never imports it, and may only make the **eleven** changes listed in `PRD.md` §5.2, each with its own decision record. See [`docs/decisions/0002`](docs/decisions/0002-target-is-external-repo.md).
 
+## Targets
+
+Each target is a separate repository beside this one, with its own `kavach.yaml` manifest.
+
+| Target | Path | Result | Record |
+|---|---|---|---|
+| `simple-rag` | `.../EDI/Target_RAG-App` | The table above | [0002](docs/decisions/0002-target-is-external-repo.md) |
+| LightRAG | `.../EDI/targets/lightrag` | **20/25 healed**, 0 false heals. F06 0/5, every one escalated without a wrong repair | [0039](docs/decisions/0039-lightrag-to-healing.md), [0040](docs/decisions/0040-f06-rerank-setting-belongs-to-f06.md) |
+| Fabric (not a RAG app) | `.../EDI/targets/fabric` | **16/20 healed**, 0 false heals. F01 1/5, a bench warm-up flaw since fixed | [0036](docs/decisions/0036-fabric-as-a-target.md) |
+| Agent Zero | — | **Not benched.** Step 0 failed with both models; recorded as the result | [0037](docs/decisions/0037-agent-zero-as-a-target.md) |
+
+Switch which target Kavach watches with one command:
+
+```bash
+make target T=lightrag     # or simple-rag, or fabric
+```
+
+It rewrites the three `.env` lines that differ between targets and recreates the API so it mounts the new manifest. It does **not** start or stop the applications: every target publishes port 8000, so stop the old one before starting the new one, or Kavach will be talking to the wrong app.
+
 ## Documentation
 
 **Specification** — read in this order:
@@ -56,7 +77,7 @@ The target is a pre-existing application that was **not** designed to be healed 
 4. [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) — visual rules for `apps/console/` **only**
 5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order and per-phase acceptance criteria
 
-**Results:** [`docs/REPORT_DRAFT.md`](docs/REPORT_DRAFT.md) · **Open findings:** [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md) · **Decisions:** [`docs/decisions/`](docs/decisions/) — 20 records, one per scope change or reversal.
+**Results:** [`docs/REPORT_DRAFT.md`](docs/REPORT_DRAFT.md) · **Second target:** [`docs/SECOND_TARGET.md`](docs/SECOND_TARGET.md) · **Open findings:** [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md) · **Audit checklist:** [`docs/AUDIT_CHECKLIST.md`](docs/AUDIT_CHECKLIST.md) · **Decisions:** [`docs/decisions/`](docs/decisions/) — 40 records, one per scope change or reversal.
 
 ## Quick start
 

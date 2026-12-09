@@ -1085,3 +1085,31 @@ documented remediation, an explicit carry-forward in the PRD - and the check
 still did not exist, because recording a constraint felt like handling it.
 That is the same shape as §11: a condition captured in prose that nothing in
 the system reads. Prose does not fail a build.
+
+## 13. Preflight checked that the target existed, not that it was the one answering
+
+*Found 2026-12-09, after a reboot of the second machine. Open: the fix touches
+`executor/` and waits on the owner.*
+
+After the reboot, `simple-rag`'s backend (`restart: always`) took port 8000
+first and LightRAG's container exited, unable to bind it. Kavach was pointed
+at LightRAG. Preflight would have passed:
+
+- `check_services` asked `localhost:8000/healthz` and got `{"status": "ok"}`,
+  from `simple-rag`.
+- `check_ownership` found `lightrag_target-lightrag-1` with the right compose
+  label. It was stopped, but the check asks whether the container **exists**,
+  not whether it **runs**.
+
+Each check is correct about what it checks. Neither checks whether the
+process behind the health URL belongs to the manifest's project. A bench run
+in that state would have recorded `simple-rag`'s behaviour under LightRAG's
+name, and nothing in the results would have shown it.
+
+**The proposed fix** is read-only: the container listing reports each
+container's state, and ownership fails when a declared container is not
+running. It does not prove who answers the port, but a stopped container can
+no longer pass as healthy. Tracked as [`AUDIT_CHECKLIST.md`](AUDIT_CHECKLIST.md) M2.
+
+**The same shape as §11 and §12:** a condition that every reader of the
+manifest assumes, and that nothing asserts.
