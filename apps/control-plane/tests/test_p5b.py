@@ -112,8 +112,8 @@ def test_an_unavailable_store_never_raises(tmp_path: Path) -> None:
 
     # Every method is safe to call anyway.
     store.save({"incident_id": "INC-1", "status": "RESOLVED"})
-    store.save_decision("INC-1", {"verdict": "ALLOW_AUTO"})
-    store.save_hypotheses("INC-1", [{"rank": 1, "description": "x"}])
+    store.save_outcome({"incident_id": "INC-1"}, {"verdict": "ALLOW_AUTO"},
+                       [{"rank": 1, "description": "x"}])
     assert store.get("INC-1") is None
     assert store.recent() == []
     assert store.with_status("AWAITING_APPROVAL") == []
@@ -356,3 +356,53 @@ def test_awaiting_is_distinct_from_both_success_and_escalation() -> None:
     inc.status = loop.IncidentStatus.AWAITING
     assert inc.resolved is False
     assert inc.to_dict()["status"] == "AWAITING_APPROVAL"
+
+
+class _FakeSession:
+    """Records what one transaction did. `fail_on` makes `add` raise for that
+    model, the way a constraint or a dropped connection would mid-write."""
+
+    def __init__(self, log: list[_FakeSession], fail_on: str = "") -> None:
+        self.added: list[str] = []
+        self.commits = 0
+        self.rollbacks = 0
+        self.fail_on = fail_on
+        log.append(self)
+
+    def get(self, *_: Any) -> None:
+        return None
+
+    def add(self, obj: Any) -> None:
+        name = type(obj).__name__
+        if name == self.fail_on:
+            raise RuntimeError("write failed")
+        self.added.append(name)
+
+    def commit(self) -> None:
+        self.commits += 1
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("fail_on", ["", "Hypothesis"])
+def test_an_outcome_commits_in_one_transaction_or_not_at_all(fail_on: str) -> None:
+    """Audit 1.4: the incident, its decision and its hypotheses used to be three
+    commits, so a failure in the second left an incident with no decision."""
+    store = IncidentStore("postgresql+psycopg://unused@127.0.0.1:1/none")
+    log: list[_FakeSession] = []
+    store._sessions = lambda: _FakeSession(log, fail_on)  # type: ignore[assignment]
+
+    store.save_outcome({"incident_id": "INC-1", "status": "RESOLVED"},
+                       {"verdict": "ALLOW_AUTO"},
+                       [{"rank": 1, "description": "a"}, {"rank": 2, "description": "b"}])
+
+    assert len(log) == 1
+    if fail_on:
+        assert (log[0].commits, log[0].rollbacks) == (0, 1)
+    else:
+        assert log[0].added == ["Incident", "RiskDecision", "Hypothesis", "Hypothesis"]
+        assert (log[0].commits, log[0].rollbacks) == (1, 0)

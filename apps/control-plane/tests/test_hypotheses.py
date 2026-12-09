@@ -74,8 +74,9 @@ async def test_a_finished_run_writes_its_hypotheses(
                              status=loop.IncidentStatus.ESCALATED)
 
     monkeypatch.setattr(loop, "run_once", run_once)
-    monkeypatch.setattr(runner.store, "save_hypotheses",
-                        lambda iid, items: saved.append((iid, items)))
+    monkeypatch.setattr(runner.store, "save_outcome",
+                        lambda record, _decision, items: saved.append(
+                            (record["incident_id"], items)))
     monkeypatch.setattr(runner, "baseline", lambda: (0.35, "test"))
     monkeypatch.setattr(runner, "baseline_doc", lambda: {})
     monkeypatch.setattr(runner, "repair_values", lambda: {})

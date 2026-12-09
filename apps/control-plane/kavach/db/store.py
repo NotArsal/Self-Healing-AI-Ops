@@ -78,6 +78,34 @@ def sync_url(url: str) -> str:
     return url
 
 
+def _write_incident(session: Session, record: dict[str, Any]) -> bool:
+    """Upsert the incident row inside the caller's transaction. False when the
+    record has no id, so there is nothing to write."""
+    incident_id = str(record.get("incident_id") or "")
+    if not incident_id:
+        return False
+    detected = _as_dt(record.get("detected_at"))
+    resolved = _as_dt(record.get("resolved_at"))
+    row = session.get(Incident, incident_id)
+    if row is None:
+        row = Incident(incident_id=incident_id)
+        session.add(row)
+    row.project = str(record.get("project") or "")
+    row.status = str(record.get("status") or "")
+    row.detected_at = detected
+    row.resolved_at = resolved
+    row.fault_class = record.get("fault_class")
+    row.fault_name = record.get("fault_name")
+    row.service = record.get("service")
+    row.diagnosed_by = str(record.get("diagnosed_by") or "")
+    row.planned_action = record.get("planned_action")
+    row.outcome = str(record.get("outcome") or "")
+    row.escalation_reason = str(record.get("escalation_reason") or "")
+    row.mttr_seconds = (resolved - detected).total_seconds() if detected and resolved else None
+    row.payload = json_safe(record)
+    return True
+
+
 class IncidentStore:
     """Incidents, risk decisions and hypotheses. Best-effort by design."""
 
@@ -154,55 +182,38 @@ class IncidentStore:
 
     def save(self, record: dict[str, Any]) -> None:
         """Upsert one incident from its `to_dict()`."""
+        with self._session() as session:
+            if session is not None:
+                _write_incident(session, record)
+
+    def save_outcome(
+        self, record: dict[str, Any], decision: dict[str, Any] | None,
+        hypotheses: list[dict[str, Any]],
+    ) -> None:
+        """An incident with its risk decision and hypotheses, in ONE transaction.
+
+        Three commits used to leave an incident row with no decision behind it
+        when the second write failed (audit 2026-10-20, 1.4). Now a failed write
+        drops all three together; the earlier RUNNING row and the hash-chained
+        audit log still record that the incident happened.
+        """
         incident_id = str(record.get("incident_id") or "")
-        if not incident_id:
-            return
-        detected = _as_dt(record.get("detected_at"))
-        resolved = _as_dt(record.get("resolved_at"))
-        mttr = (resolved - detected).total_seconds() if detected and resolved else None
-
         with self._session() as session:
-            if session is None:
+            if session is None or not _write_incident(session, record):
                 return
-            row = session.get(Incident, incident_id)
-            if row is None:
-                row = Incident(incident_id=incident_id)
-                session.add(row)
-            row.project = str(record.get("project") or "")
-            row.status = str(record.get("status") or "")
-            row.detected_at = detected
-            row.resolved_at = resolved
-            row.fault_class = record.get("fault_class")
-            row.fault_name = record.get("fault_name")
-            row.service = record.get("service")
-            row.diagnosed_by = str(record.get("diagnosed_by") or "")
-            row.planned_action = record.get("planned_action")
-            row.outcome = str(record.get("outcome") or "")
-            row.escalation_reason = str(record.get("escalation_reason") or "")
-            row.mttr_seconds = mttr
-            row.payload = json_safe(record)
-
-    def save_decision(self, incident_id: str, decision: dict[str, Any]) -> None:
-        with self._session() as session:
-            if session is None:
-                return
-            session.add(RiskDecision(
-                incident_id=incident_id,
-                action=str(decision.get("action") or ""),
-                verdict=str(decision.get("verdict") or ""),
-                risk_tier=str(decision.get("risk_tier") or ""),
-                mode=str(decision.get("mode") or ""),
-                reasons=json_safe(list(decision.get("reasons") or [])),
-                checks=json_safe(list(decision.get("checks") or [])),
-                typed_decision_frame=json_safe(
-                    dict(decision.get("typed_decision_frame") or {})),
-            ))
-
-    def save_hypotheses(self, incident_id: str, items: list[dict[str, Any]]) -> None:
-        with self._session() as session:
-            if session is None:
-                return
-            for item in items:
+            if decision:
+                session.add(RiskDecision(
+                    incident_id=incident_id,
+                    action=str(decision.get("action") or ""),
+                    verdict=str(decision.get("verdict") or ""),
+                    risk_tier=str(decision.get("risk_tier") or ""),
+                    mode=str(decision.get("mode") or ""),
+                    reasons=json_safe(list(decision.get("reasons") or [])),
+                    checks=json_safe(list(decision.get("checks") or [])),
+                    typed_decision_frame=json_safe(
+                        dict(decision.get("typed_decision_frame") or {})),
+                ))
+            for item in hypotheses:
                 session.add(Hypothesis(
                     incident_id=incident_id,
                     rank=int(item.get("rank", 0)),

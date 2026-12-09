@@ -659,14 +659,15 @@ class LoopRunner:
     def incident(self, incident_id: str) -> loop.Incident | None:
         return self._incidents.get(incident_id)
 
-    def _remember(self, inc: loop.Incident) -> None:
+    def _remember(self, inc: loop.Incident, persist: bool = True) -> None:
         if inc.incident_id not in self._incidents:
             self._order.append(inc.incident_id)
         self._incidents[inc.incident_id] = inc
         while len(self._order) > HISTORY_MAX:
             self._incidents.pop(self._order.pop(0), None)
         # Best-effort. An unreachable database must never stop a heal.
-        self.store.save(inc.to_dict())
+        if persist:
+            self.store.save(inc.to_dict())
 
     # --- running ------------------------------------------------------------
 
@@ -872,13 +873,11 @@ class LoopRunner:
                         # illegal RUNNING -> APPROVED. The store write follows.
                         self._incidents[incident_id] = result
                         self._running = ""
-                    self._remember(result)
+                    # The row, its decision and its hypotheses commit together.
+                    self._remember(result, persist=False)
+                    self.store.save_outcome(result.to_dict(), result.decision,
+                                            hypotheses_from(result))
                     telemetry.record_incident(result)
-                    if result.decision:
-                        self.store.save_decision(incident_id, result.decision)
-                    hypotheses = hypotheses_from(result)
-                    if hypotheses:
-                        self.store.save_hypotheses(incident_id, hypotheses)
                     ok = result.status is loop.IncidentStatus.RESOLVED
                     # A parked plan is not a failure: it waits for a person.
                     # Sent as "failed", the console drew a red cross and a
