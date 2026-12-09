@@ -41,7 +41,7 @@ def rewrite(env: str, name: str, edi: Path) -> str:
     }
     for key, value in values.items():
         line = f"{key}={value}"
-        env, n = re.subn(rf"^{key}=.*$", lambda _m, line=line: line, env, flags=re.M)
+        env, n = re.subn(rf"^{key}=.*$", line.replace("\\", "\\\\"), env, flags=re.M)
         if n == 0:
             env = env.rstrip("\n") + f"\n{line}\n"
     return env
