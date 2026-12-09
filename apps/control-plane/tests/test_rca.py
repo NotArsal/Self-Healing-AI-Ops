@@ -698,3 +698,14 @@ def test_diagnosis_schema_is_openai_strict_conformant() -> None:
     assert not problems, (
         "Diagnosis schema is not strict-conformant, so every cloud provider "
         "will answer HTTP 400:\n  " + "\n  ".join(problems))
+
+
+def test_the_prompt_names_every_setting_another_class_owns() -> None:
+    """ADR 0040. `config_regression.CLAIMED_ELSEWHERE` keeps these settings out
+    of F08 deterministically; the prompt must tell the model the same, or a
+    drifted `rerank_threshold` reads as F08 (LightRAG bench, F06 0/5)."""
+    from kavach.detection.config_regression import CLAIMED_ELSEWHERE
+
+    text = PROMPT_PATH.read_text(encoding="utf-8")
+    missing = sorted(k for k in CLAIMED_ELSEWHERE if k not in text)
+    assert not missing, f"diagnose.txt does not name: {missing}"

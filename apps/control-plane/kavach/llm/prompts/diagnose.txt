@@ -50,6 +50,15 @@ Read them as a table, not as prose. No class here is more likely than another.
                        (every EV-C line carries its baseline in `expected`,
                         and a drifted one is marked `<-- DIFFERS`)
 
+  Two settings belong to a more specific class, so a DIFFERS on them is
+  never by itself evidence for F08. The deterministic detectors use the
+  same rule:
+    rerank_threshold   belongs to F06. Raising it is how the rerank filter
+                       comes to discard retrieved chunks.
+    llm_base_url       belongs to F01 and F02, the endpoint classes.
+  Weigh such a DIFFERS as evidence for its owning class, together with that
+  class's other signals below.
+
   Signals 3 and 4 are separate questions about separate things. A prompt file
   is not a setting: EV-C08 can differ while every other EV-C line matches, and
   the reverse. Check both before choosing between F07 and F08.
@@ -76,6 +85,11 @@ Read them as a table, not as prose. No class here is more likely than another.
   empty_context_ratio) + similarity NORMAL
       Chunks were retrieved and then discarded by the rerank filter.  --> F06
 
+      Grounding is LOST when EITHER signal says so. Early in a fault the two
+      can disagree: kept_chunks is a mean over a window that may still hold
+      healthy requests from before the fault, while a high
+      empty_context_ratio already shows requests arriving with no context.
+
       If similarity is LOW instead, retrieval is failing upstream of the
       filter - embeddings or corpus - which is NOT F06 and a config rollback
       would be the wrong repair. Prefer INSUFFICIENT_EVIDENCE.
@@ -92,8 +106,9 @@ Read them as a table, not as prose. No class here is more likely than another.
       If EV-C08 matches its baseline, this is not F07 however badly the
       answers read: a prompt that did not change did not cause this.
 
-  error_ratio NEAR ZERO + grounding INTACT + a config line marked DIFFERS
-  + EV-C08 UNCHANGED
+  error_ratio NEAR ZERO + grounding INTACT (kept_chunks healthy AND
+  empty_context_ratio low) + a config line marked DIFFERS that is not
+  rerank_threshold or llm_base_url + EV-C08 UNCHANGED
       The model answered, retrieval worked, chunks were in the context, and a
       setting is no longer at its captured known-good. The answers are wrong
       for a configuration reason.  --> F08
