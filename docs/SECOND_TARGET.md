@@ -1,5 +1,9 @@
 # The second target: LightRAG, onboarded 2026-11-03
 
+> **Update, 2026-12-09:** LightRAG has moved from detection-only to healed. In a 5×5 bench, 20/25
+> runs healed; F06 escalated 5/5 with no wrong repair. See
+> [ADR 0039](decisions/0039-lightrag-to-healing.md). This document is the November detection-only record.
+
 `REPORT_DRAFT.md` §6 names "one workload" as the project's top threat to
 validity, and §8.3 states that Kavach's architecture is convergent with
 published systems. A second application tests both claims. This document

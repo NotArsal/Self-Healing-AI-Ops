@@ -105,6 +105,54 @@ backup listener answered correctly and `/healthz` followed it.
   set still fails, on `sources_block`. **For the paper:** how a prompt regression shows depends
   on the model, and a keyword-only fast set would have missed it on this target.
 
+## Bench result (2026-12-09, the Victus, 5 classes × 5 reps)
+
+`harness/reports/bench-lightrag-5x5.json` and `.log`. Started 02:03 IST and finished at 05:38 IST,
+including 143 min of pacing under `permit()`. RCA: gpt-oss-120b via Groq. Approval at 0 s. Corpus
+2 chunks / 2 files.
+
+| Class | Detected | Det. class right | LLM class right | Healed | MTTD median [range] | MTTR median [range] |
+|---|---|---|---|---|---|---|
+| F01 | 5/5 | 5/5 | 5/5 | **5/5** | 57.2 s [41.7–67.8] | 75.1 s [59.8–82.5] |
+| F02 | 5/5 | 5/5 | 5/5 | **5/5** | 139.1 s [120.2–144.8] | 189.1 s [169.0–197.5] |
+| F06 | 5/5 | 5/5 | 0/5 | **0/5** | 16.9 s [16.7–16.9] | — |
+| F07 | 5/5 | 5/5 | 5/5 | **5/5** | 8.5 s [3.7–9.4] | 30.4 s [27.4–33.4] |
+| F08 | 5/5 | 5/5 | 5/5 | **5/5** | 5.2 s [1.0–5.2] | 21.4 s [18.4–24.4] |
+
+**Totals:** 20/25 healed, 0 false healings, and the state was clean after all 25 runs. Every run was
+localized to `lightrag`.
+
+**F06 failed 5/5, the same way each time, and safely.** In each F06 run:
+- detection said F06;
+- the LLM said F08 (`rollback_config`, confidence 0.86–0.92);
+- `deterministic_agreement` rejected the diagnosis;
+- Kavach escalated without acting.
+
+The cause was read from rep 1's evidence frame (`INC-20261208-204417`). Reps 2–5 show the same
+signature: MTTD 16.9 s and the same rejection. Their frames were not opened.
+
+Detection fires about 17 s after injection. The frame's 1-minute rate windows are still mostly
+pre-fault traffic, so the frame showed:
+- `kept_chunks_mean` 6.5, above the ≥ 1 healthy line;
+- `similarity_p50` 0.58, normal;
+- `empty_context_ratio` 0.50.
+
+F06's catalogue entry says the rerank filter discards documents, and on this frame that is not yet
+visible. The only clear signal is a setting marked DIFFERS (`rerank_threshold`), which is F08's
+description. So the model followed the evidence it was given, and the validator stopped the wrong
+repair.
+
+**For the paper:**
+- the validator is what kept this from becoming 5 wrong repairs;
+- on a target whose retrieval metrics lag detection, an LLM over-reads the one config signal.
+
+**Not fixed:** the bench measures Kavach as it was. Possible fixes are:
+- an evidence window that starts at detection;
+- telling the model that DIFFERS on `rerank_threshold` belongs to F06.
+
+Either one changes Kavach's RCA, needs its own decision, and needs a re-bench of F06 on both
+targets.
+
 ## Rejected
 
 - **Make F06 read a per-target setting name.** That changes Kavach for one target. Mapping the
@@ -114,9 +162,11 @@ backup listener answered correctly and `/healthz` followed it.
 
 ## Consequences
 
-- **If it passes step 0 and benches,** the paper has three healed targets: two RAG with different
-  retrieval architectures, and one prompt pipeline.
+- **It passed step 0 and benched 20/25.** The paper has three healed targets: two RAG targets with
+  different retrieval architectures, and one prompt pipeline. On LightRAG, F06 escalates rather than
+  heals (see Bench result).
 - **Addition #4 is the one that touches LightRAG's logic,** and only for the Kavach route. The
   upstream `/query` path is unchanged.
-- **The 12 s latency SLO** was set from a mean, not a baseline. It must be re-based from a captured
-  baseline before any MTTD is quoted.
+- **The latency SLOs were re-based** from the captured baseline before the bench (target `336c4af`):
+  - `chat_latency_p95` is 20.0 s; the measured value is 7.6 s;
+  - `llm_latency_p95` is 12.0 s; the measured value is 5.9 s.
