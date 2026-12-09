@@ -36,6 +36,7 @@ from harness.faults.f06_retrieval_collapse import (  # noqa: E402
     BAD_THRESHOLD,
     F06RetrievalCollapse,
 )
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach.detection import base as det  # noqa: E402
 from kavach.detection import retrieval_collapse as rc  # noqa: E402
 from kavach.llm.client import OllamaClient  # noqa: E402
@@ -88,6 +89,7 @@ def make_rca_stage(
 
 
 def main() -> int:
+    refuse_unless_simple_rag("rca_f06_live.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--prometheus", default="http://localhost:9091")
     ap.add_argument("--ollama", default="http://localhost:11434")
