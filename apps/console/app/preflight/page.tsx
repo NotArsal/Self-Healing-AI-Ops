@@ -12,8 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
-import { Empty, RetainedNotice, Unreachable } from "@/components/ui/Page";
-import { Rail } from "@/components/ui/Rail";
+import { Empty, Page, RetainedNotice, Unreachable } from "@/components/ui/Page";
 import { api, type Preflight } from "@/lib/api";
 import { useSystem } from "@/lib/live";
 
@@ -47,49 +46,29 @@ export default function PreflightPage() {
   }, [load]);
 
   return (
-    <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
-      <Rail
-        mode={system?.mode ?? "SIMULATION"}
-        modeEnforced={system?.mode_is_enforced ?? false}
-        current="/preflight"
-      />
-
-      <main className="k-scroll k-page-main">
-        <header
+    <Page
+      system={system}
+      current="/preflight"
+      title="Onboarding and preflight"
+      intro="Every check is read-only. A skipped check blocks enablement, because unknown is not healthy."
+      headerAction={
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: "var(--k-space-3) var(--k-space-4)",
-            marginBottom: "var(--k-space-4)",
-            maxWidth: 1040,
-            minWidth: 0,
+            minHeight: 40,
+            padding: "0 var(--k-space-4)",
+            borderRadius: "var(--k-radius-md)",
+            border: "1px solid var(--k-border-strong)",
+            background: "var(--k-surface-raised)",
+            color: "var(--k-text)",
           }}
         >
-          <div style={{ minWidth: 0 }}>
-            <h1>Onboarding and preflight</h1>
-            <p className="k-sm k-muted" style={{ margin: "4px 0 0", maxWidth: "72ch" }}>
-              Every check is read-only. A skipped check blocks enablement, because
-              unknown is not healthy.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
-            style={{
-              minHeight: 40,
-              padding: "0 var(--k-space-4)",
-              borderRadius: "var(--k-radius-md)",
-              border: "1px solid var(--k-border-strong)",
-              background: "var(--k-surface-raised)",
-              color: "var(--k-text)",
-            }}
-          >
-            {loading ? "Running" : "Run preflight"}
-          </button>
-        </header>
+          {loading ? "Running" : "Run preflight"}
+        </button>
+      }
+    >
 
         {failed && !report && (
           <Unreachable message={failed} onRetry={() => void load()} />
@@ -235,7 +214,6 @@ export default function PreflightPage() {
             )}
           </>
         )}
-      </main>
-    </div>
+    </Page>
   );
 }

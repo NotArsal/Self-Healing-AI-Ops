@@ -6,90 +6,121 @@
 
 :root,
 :root[data-theme="dark"] {
-  /* Ground — blue-black, not neutral grey. The hue keeps signal colours readable. */
-  --k-bg: #0a0e16;
-  --k-surface: #121a26;
-  --k-surface-raised: #1b2634;
-  --k-surface-sunken: #070a11;
+  /* Ground — deep blue-obsidian canvas for restrained surface separation. */
+  --k-bg: #090d14;
+  --k-surface: #111824;
+  --k-surface-raised: #182231;
+  --k-surface-sunken: #06090f;
 
-  --k-border: #27364a;
-  --k-border-strong: #3a4c66;
-  --k-border-subtle: #1a2434;
+  --k-border: #263244;
+  --k-border-strong: #374861;
+  --k-border-subtle: #192232;
 
-  --k-text: #e8eff9;
-  --k-text-muted: #8fa3bf;
-  --k-text-faint: #5a6b85;
-  --k-text-inverse: #0a0e16;
+  --k-text: #f1f5f9;
+  --k-text-muted: #a3b2c7;
+  /* WCAG AA >= 4.5:1 on both #111824 surface and #182231 raised containers. */
+  --k-text-faint: #8495ad;
+  --k-text-inverse: #090d14;
+
+  /* UI & brand accents (non-risk, structural highlights). */
+  --k-accent-cyan: #38bdf8;
+  --k-accent-cyan-bg: #0c2433;
+  --k-accent-indigo: #818cf8;
+  --k-accent-indigo-solid: #4f46e5;
+  --k-focus-ring: #38bdf8;
+
+  /* Navigation interactive states & overlay surfaces. */
+  --k-nav-active-bg: #182231;
+  --k-nav-active-border: #2f3e54;
+  --k-nav-hover-bg: rgba(148, 163, 184, 0.08);
+  --k-nav-indicator: #38bdf8;
+  --k-overlay-backdrop: rgba(4, 7, 12, 0.72);
+  --k-drawer-shadow: 0 20px 44px rgba(0, 0, 0, 0.5);
 
   /* Risk — the user's primary anxiety, so the most separable hues. */
-  --k-risk-low: #3dd68c;
-  --k-risk-low-bg: #0e2a1e;
-  --k-risk-med: #f2b33d;
-  --k-risk-med-bg: #2e2412;
-  --k-risk-high: #f2605c;
-  --k-risk-high-bg: #2e1618;
-  --k-risk-denied: #8fa3bf;
-  --k-risk-denied-bg: #1b2634;
+  --k-risk-low: #34d399;
+  --k-risk-low-bg: #0a2922;
+  --k-risk-med: #fbbf24;
+  --k-risk-med-bg: #2b2009;
+  --k-risk-high: #f87171;
+  --k-risk-high-bg: #331217;
+  --k-risk-denied: #a3b2c7;
+  --k-risk-denied-bg: #182231;
 
   /* Incident state — a different hue family from risk on purpose, so
      "dangerous" is never confused with "in progress". */
-  --k-state-detected: #4cb8f5;
-  --k-state-collecting: #4cb8f5;
-  --k-state-diagnosing: #9b8cfa;
-  --k-state-awaiting: #f2b33d;
+  --k-state-detected: #38bdf8;
+  --k-state-collecting: #38bdf8;
+  --k-state-diagnosing: #818cf8;
+  --k-state-awaiting: #fbbf24;
   --k-state-healing: #22d3ee;
-  --k-state-verifying: #7c7cf5;
-  --k-state-resolved: #3dd68c;
-  --k-state-rolledback: #f58a47;
-  --k-state-escalated: #f2605c;
+  --k-state-verifying: #a78bfa;
+  --k-state-resolved: #34d399;
+  --k-state-rolledback: #f59e0b;
+  --k-state-escalated: #f87171;
 
   /* The ONE gradient. Loop Ring stroke, primary button fill, and the 2px top
      border of the active incident panel. Nowhere else (§2.4). */
-  --k-loop-gradient: linear-gradient(135deg, #22d3ee 0%, #7c7cf5 100%);
+  --k-loop-gradient: linear-gradient(135deg, #22d3ee 0%, #818cf8 100%);
 
   /* Confidence is never a hue — a red "low confidence" would collide with
      high risk (§2.5). */
-  --k-confidence-track: #27364a;
-  --k-confidence-fill: #e8eff9;
+  --k-confidence-track: #263244;
+  --k-confidence-fill: #f1f5f9;
 }
 
 :root[data-theme="light"] {
-  --k-bg: #fbfcfe;
+  --k-bg: #f8fafc;
   --k-surface: #ffffff;
-  --k-surface-raised: #f4f7fb;
-  --k-surface-sunken: #eef2f8;
+  --k-surface-raised: #f1f5f9;
+  --k-surface-sunken: #eaf0f6;
 
-  --k-border: #dce4ef;
-  --k-border-strong: #b4c2d6;
-  --k-border-subtle: #ebf0f7;
+  --k-border: #cbd5e1;
+  --k-border-strong: #94a3b8;
+  --k-border-subtle: #e2e8f0;
 
-  --k-text: #0f1826;
-  --k-text-muted: #51627b;
-  --k-text-faint: #8295af;
+  --k-text: #0f172a;
+  --k-text-muted: #475569;
+  --k-text-faint: #57677d;
   --k-text-inverse: #ffffff;
 
-  --k-risk-low: #10915c;
-  --k-risk-low-bg: #e6f5ee;
-  --k-risk-med: #a86e06;
-  --k-risk-med-bg: #fdf3e0;
-  --k-risk-high: #c53831;
-  --k-risk-high-bg: #fdecea;
-  --k-risk-denied: #51627b;
-  --k-risk-denied-bg: #f4f7fb;
+  --k-accent-cyan: #0369a1;
+  --k-accent-cyan-bg: #e0f2fe;
+  --k-accent-indigo: #4f46e5;
+  --k-accent-indigo-solid: #4338ca;
+  --k-focus-ring: #0284c7;
+
+  --k-nav-active-bg: #eff6ff;
+  --k-nav-active-border: #bfdbfe;
+  --k-nav-hover-bg: rgba(15, 23, 42, 0.05);
+  --k-nav-indicator: #0284c7;
+  --k-overlay-backdrop: rgba(15, 23, 42, 0.45);
+  --k-drawer-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+
+  --k-risk-low: #047857;
+  --k-risk-low-bg: #ecfdf5;
+  --k-risk-med: #a16207;
+  --k-risk-med-bg: #fef3c7;
+  --k-risk-high: #b91c1c;
+  --k-risk-high-bg: #fee2e2;
+  --k-risk-denied: #475569;
+  --k-risk-denied-bg: #f1f5f9;
 
   /* State colours darken by the same amount, keeping ≥4.5:1 on --k-surface. */
-  --k-state-detected: #0b6fa8;
-  --k-state-collecting: #0b6fa8;
-  --k-state-diagnosing: #5b45c7;
-  --k-state-awaiting: #a86e06;
+  --k-state-detected: #0369a1;
+  --k-state-collecting: #0369a1;
+  --k-state-diagnosing: #4f46e5;
+  --k-state-awaiting: #a16207;
   --k-state-healing: #0e7490;
-  --k-state-verifying: #4c43c4;
-  --k-state-resolved: #10915c;
-  --k-state-rolledback: #b4541a;
-  --k-state-escalated: #c53831;
+  --k-state-verifying: #4338ca;
+  --k-state-resolved: #047857;
+  --k-state-rolledback: #b45309;
+  --k-state-escalated: #b91c1c;
 
-  --k-confidence-track: #dce4ef;
-  --k-confidence-fill: #0f1826;
+  --k-loop-gradient: linear-gradient(135deg, #0284c7 0%, #4f46e5 100%);
+
+  --k-confidence-track: #cbd5e1;
+  --k-confidence-fill: #0f172a;
 }
 
 :root {
@@ -106,7 +137,7 @@
   --k-space-8: 64px;
 
   /* Radius encodes hierarchy. Small atoms sm, containers md, top surfaces lg. */
-  --k-radius-sm: 4px;
+  --k-radius-sm: 6px;
   --k-radius-md: 8px;
   --k-radius-lg: 12px;
   --k-radius-full: 9999px;
@@ -117,6 +148,8 @@
   --k-ease: cubic-bezier(0.2, 0, 0.2, 1);
 
   --k-rail: 64px;
+  --k-sidebar-expanded: 212px;
+  --k-topbar-h: 52px;
   --k-inspector: 380px;
 }
 
@@ -138,7 +171,7 @@ body {
   color: var(--k-text);
   font-family: var(--k-font-sans);
   font-size: 14px;
-  line-height: 22px;
+  line-height: 21px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -151,47 +184,59 @@ h3 {
 }
 h1 {
   font-size: 24px;
-  line-height: 32px;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+}
+@media (min-width: 1440px) {
+  h1 {
+    font-size: 26px;
+    line-height: 32px;
+  }
 }
 h2 {
-  font-size: 18px;
-  line-height: 26px;
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
 }
 h3 {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .k-display {
-  font-size: 32px;
-  line-height: 38px;
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.02em;
   font-weight: 600;
 }
 .k-sm {
   font-size: 13px;
-  line-height: 20px;
+  line-height: 19px;
 }
 .k-xs {
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
   font-weight: 500;
 }
 .k-mono {
   font-family: var(--k-font-mono);
   font-size: 13px;
-  line-height: 20px;
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
 }
 .k-mono-sm {
   font-family: var(--k-font-mono);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
 .k-mono-metric {
   font-family: var(--k-font-mono);
-  font-size: 20px;
-  line-height: 26px;
-  font-weight: 500;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 /* Decorative ASCII still frames only (§7.12 A). Data-bound ASCII uses
    .k-mono-sm like every other machine value. */
@@ -219,7 +264,7 @@ table,
 
 /* Focus is never removed, and must read on both themes (§8). */
 :focus-visible {
-  outline: 2px solid var(--k-border-strong);
+  outline: 2px solid var(--k-focus-ring);
   outline-offset: 2px;
   border-radius: var(--k-radius-sm);
 }
@@ -248,7 +293,276 @@ button:disabled {
 }
 .k-sunken {
   background: var(--k-surface-sunken);
+  border: 1px solid var(--k-border-subtle);
   border-radius: var(--k-radius-sm);
+}
+
+/* Application shell & navigation chrome (Phase 3A). */
+.k-app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--k-bg);
+  color: var(--k-text);
+}
+
+.k-shell-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.k-sidebar-wrap {
+  display: flex;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.k-sidebar {
+  width: var(--k-rail);
+  flex: 0 0 auto;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-3);
+  padding: var(--k-space-3) var(--k-space-2);
+  background: var(--k-surface);
+  border-right: 1px solid var(--k-border);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.k-sidebar[data-expanded="true"] {
+  width: var(--k-sidebar-expanded);
+  padding: var(--k-space-3) var(--k-space-3);
+}
+
+.k-sidebar[data-animated="true"] {
+  transition: width var(--k-dur-base) var(--k-ease);
+}
+
+.k-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-2);
+  min-height: 36px;
+}
+
+.k-sidebar[data-expanded="false"] .k-sidebar-header {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--k-space-2);
+}
+
+.k-brand-row {
+  display: flex;
+  align-items: center;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-brand-badge {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: var(--k-radius-sm);
+  background: var(--k-surface-raised);
+  border: 1px solid var(--k-border);
+  color: var(--k-text);
+}
+
+.k-brand-wordmark {
+  font-family: var(--k-font-mono);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--k-text);
+  white-space: nowrap;
+}
+
+.k-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-1);
+  width: 100%;
+}
+
+.k-nav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--k-text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  transition:
+    background-color var(--k-dur-fast) var(--k-ease),
+    color var(--k-dur-fast) var(--k-ease),
+    border-color var(--k-dur-fast) var(--k-ease);
+}
+
+.k-nav-link[data-compact="true"] {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+  margin-inline: auto;
+}
+
+.k-nav-link[data-compact="false"] {
+  width: 100%;
+  padding: 0 10px 0 12px;
+  justify-content: flex-start;
+}
+
+.k-nav-link:hover {
+  background: var(--k-nav-hover-bg);
+  color: var(--k-text);
+}
+
+.k-nav-link[aria-current="page"] {
+  background: var(--k-nav-active-bg);
+  border-color: var(--k-nav-active-border);
+  color: var(--k-text);
+  font-weight: 600;
+}
+
+.k-nav-indicator {
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: var(--k-radius-full);
+  background: var(--k-nav-indicator);
+}
+
+.k-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: inherit;
+}
+
+.k-nav-link[aria-current="page"] .k-nav-icon {
+  color: var(--k-accent-cyan);
+}
+
+.k-nav-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.k-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--k-space-2);
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid var(--k-border);
+  background: transparent;
+  color: var(--k-text-muted);
+  transition:
+    background-color var(--k-dur-fast) var(--k-ease),
+    color var(--k-dur-fast) var(--k-ease),
+    border-color var(--k-dur-fast) var(--k-ease);
+}
+
+.k-icon-btn:hover {
+  background: var(--k-nav-hover-bg);
+  border-color: var(--k-border-strong);
+  color: var(--k-text);
+}
+
+.k-sidebar-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  padding-top: var(--k-space-2);
+  border-top: 1px solid var(--k-border-subtle);
+  width: 100%;
+}
+
+.k-sidebar[data-expanded="false"] .k-sidebar-footer {
+  align-items: center;
+}
+
+.k-mobile-topbar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-3);
+  height: var(--k-topbar-h);
+  padding: 0 var(--k-space-3);
+  background: var(--k-surface);
+  border-bottom: 1px solid var(--k-border);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex: 0 0 auto;
+}
+
+.k-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  background: var(--k-overlay-backdrop);
+  animation: k-fade-in var(--k-dur-base) var(--k-ease);
+}
+
+.k-drawer {
+  width: min(288px, calc(100vw - 40px));
+  max-width: 100%;
+  height: 100%;
+  background: var(--k-surface);
+  border-right: 1px solid var(--k-border);
+  box-shadow: var(--k-drawer-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-3);
+  padding: var(--k-space-3);
+  overflow-y: auto;
+  animation: k-drawer-enter var(--k-dur-base) var(--k-ease);
+}
+
+@keyframes k-drawer-enter {
+  from {
+    transform: translateX(-12px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes k-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* position: relative makes each scroll box the containing block of the
@@ -276,12 +590,31 @@ button:disabled {
 .k-page-main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   padding: var(--k-space-5) var(--k-space-6);
 }
 
 @media (max-width: 767px) {
+  .k-app-shell {
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .k-shell-body {
+    overflow: visible;
+    flex: 1 0 auto;
+  }
+  .k-sidebar-wrap {
+    display: none;
+  }
+  .k-mobile-topbar {
+    display: flex;
+  }
   .k-page-main {
     padding: var(--k-space-4) var(--k-space-3);
+    overflow-y: visible;
   }
 }
 
@@ -320,6 +653,7 @@ button:disabled {
 .k-zones {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr) 340px;
   grid-template-rows: minmax(0, 1fr);
@@ -373,6 +707,28 @@ button:disabled {
   .k-logs-box {
     max-height: none;
     overflow-y: visible;
+  }
+}
+
+/* When the user explicitly expands the sidebar on 1024-1199px tablets/laptops,
+   stack zones so neither health nor inspector crushes the centre pane. */
+@media (max-width: 1199px) {
+  [data-sidebar-expanded="true"] .k-zones {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content max-content max-content;
+    align-content: start;
+    overflow-y: auto;
+  }
+  [data-sidebar-expanded="true"] .k-zones > aside,
+  [data-sidebar-expanded="true"] .k-zones > main {
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 767px) {
+  .k-zones {
+    overflow: visible;
+    padding: var(--k-space-3);
   }
 }
 

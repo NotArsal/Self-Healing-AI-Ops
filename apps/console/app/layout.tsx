@@ -6,6 +6,7 @@ import { GeistSans } from "geist/font/sans";
 // build-time webfont fetch is a network dependency in the build.
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

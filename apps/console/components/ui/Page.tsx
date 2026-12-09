@@ -7,8 +7,8 @@
  * pages read as one product.
  */
 
+import { AppShell } from "./AppShell";
 import { Icon } from "./Icon";
-import { Rail } from "./Rail";
 import type { System } from "@/lib/api";
 
 /** Human-readable snapshot age + UTC clock for retained/live readings. */
@@ -33,31 +33,46 @@ export function Page({
   current,
   title,
   intro,
+  headerAction,
   children,
 }: {
   system: System | null;
   current: string;
   title: string;
   intro: string;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
-      <Rail
-        mode={system?.mode ?? "SIMULATION"}
-        modeEnforced={system?.mode_is_enforced ?? false}
-        current={current}
-      />
+    <AppShell
+      mode={system?.mode ?? "SIMULATION"}
+      modeEnforced={system?.mode_is_enforced ?? false}
+      current={current}
+    >
       <main className="k-scroll k-page-main">
-        <header style={{ marginBottom: "var(--k-space-4)", maxWidth: 1040, minWidth: 0 }}>
-          <h1 style={{ overflowWrap: "anywhere" }}>{title}</h1>
-          <p className="k-sm k-muted" style={{ margin: "4px 0 0", maxWidth: "76ch" }}>
-            {intro}
-          </p>
+        <header
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: "var(--k-space-3) var(--k-space-4)",
+            marginBottom: "var(--k-space-4)",
+            maxWidth: 1040,
+            minWidth: 0,
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ overflowWrap: "anywhere" }}>{title}</h1>
+            <p className="k-sm k-muted" style={{ margin: "4px 0 0", maxWidth: "76ch" }}>
+              {intro}
+            </p>
+          </div>
+          {headerAction}
         </header>
         {children}
       </main>
-    </div>
+    </AppShell>
   );
 }
 
@@ -103,8 +118,9 @@ export function Empty({ children }: { children: React.ReactNode }) {
       style={{
         margin: 0,
         padding: "var(--k-space-3)",
+        background: "var(--k-surface)",
         border: "1px dashed var(--k-border)",
-        borderRadius: "var(--k-radius-sm)",
+        borderRadius: "var(--k-radius-md)",
         overflowWrap: "anywhere",
       }}
     >

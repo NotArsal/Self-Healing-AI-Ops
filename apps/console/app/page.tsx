@@ -33,9 +33,9 @@ import { RecentLogsPreview } from "@/components/logs/RecentLogsPreview";
 import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
 import { ModeSwitch } from "@/components/safety/ModeSwitch";
 import { SystemHealth } from "@/components/safety/SystemHealth";
+import { AppShell } from "@/components/ui/AppShell";
 import { DecisionToast, type DecisionToastNotice } from "@/components/ui/DecisionToast";
 import { Icon } from "@/components/ui/Icon";
-import { Rail } from "@/components/ui/Rail";
 import { StatePill, sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
 import {
@@ -528,13 +528,11 @@ export default function OperationsPage() {
     projectKeyFor(system?.project) !== appFilter;
 
   return (
-    <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
-      <Rail
-        mode={system?.mode ?? "SIMULATION"}
-        modeEnforced={system?.mode_is_enforced ?? false}
-        current="/"
-      />
-
+    <AppShell
+      mode={system?.mode ?? "SIMULATION"}
+      modeEnforced={system?.mode_is_enforced ?? false}
+      current="/"
+    >
       <div className="k-zones">
         {/* left: where */}
         <aside
@@ -989,6 +987,6 @@ export default function OperationsPage() {
         onOpenIncident={openLinkedIncident}
         onDismiss={dismissToast}
       />
-    </div>
+    </AppShell>
   );
 }
