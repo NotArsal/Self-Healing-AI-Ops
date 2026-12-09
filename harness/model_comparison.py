@@ -51,7 +51,7 @@ from kavach.config import get_settings  # noqa: E402
 from kavach.db.store import IncidentStore  # noqa: E402
 from kavach.detection import base as det  # noqa: E402
 from kavach.llm import providers  # noqa: E402
-from kavach.llm.client import LlmClient  # noqa: E402
+from kavach.llm.client import LlmClient, OllamaClient  # noqa: E402
 from kavach.rca.engine import RcaResult, diagnose  # noqa: E402
 from kavach.rca.evidence import EvidenceFrame, EvidenceItem  # noqa: E402
 
@@ -179,11 +179,13 @@ def no_answer_frames(lines: list[str]) -> set[tuple[str, str]]:
     return {k for k, r in latest.items() if not r["answered"]}
 
 
-def client_for(spec: str) -> tuple[str, str, LlmClient]:
+def client_for(spec: str, think_off: bool = False) -> tuple[str, str, LlmClient]:
     provider, _, model = spec.partition(":")
     if provider == "ollama":
-        return provider, model, providers.build(
-            "ollama", model, ollama_base_url="http://localhost:11434")
+        client = providers.build("ollama", model, ollama_base_url="http://localhost:11434")
+        if think_off and isinstance(client, OllamaClient):
+            client.think = False
+        return provider, model, client
     return provider, model, providers.build(provider, model)
 
 
@@ -250,6 +252,12 @@ def main() -> int:
     ap.add_argument("--retry-no-answer-from", default="",
                     help="an earlier run's JSONL: ask only the frames each model gave "
                          "no answer on there, using that run's pinned frames")
+    # THINKING MODELS (owner, 2026-12-09, decided before any result). qwen3.5
+    # and deepseek-r1 spend Kavach's whole 8192-token window reasoning and
+    # return an empty answer. With this flag the run's Ollama models answer
+    # in non-thinking mode, and each of their rows carries "think_off": true.
+    ap.add_argument("--think-off", action="store_true",
+                    help="ask this run's Ollama models to answer without thinking")
     args = ap.parse_args()
 
     settings = get_settings()
@@ -315,7 +323,7 @@ def main() -> int:
 
     services = set(settings.target_services())
     for spec in [s.strip() for s in args.models.split(",") if s.strip()]:
-        provider, model, llm = client_for(spec)
+        provider, model, llm = client_for(spec, args.think_off)
         if args.max_output_tokens and isinstance(llm, providers.OpenAiCompatClient):
             llm.provider = replace(llm.provider, max_output_tokens=args.max_output_tokens)
         todo = [i for i in frames if (spec, i) not in done
@@ -341,6 +349,8 @@ def main() -> int:
                     break
                 time.sleep(30 * 2 ** attempt)
             row = record(result, iid, truth[iid]["injected"], rec["rca"], provider, model)
+            if args.think_off and provider == "ollama":
+                row["think_off"] = True
             if args.max_output_tokens:
                 row["max_output_tokens"] = args.max_output_tokens
             if transient(row["error"]):
