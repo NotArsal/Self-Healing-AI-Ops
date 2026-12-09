@@ -1,7 +1,9 @@
 # ADR 0040: Tell the RCA model which fault owns `rerank_threshold`
 
 **Date:** 2026-12-09
-**Status:** **Accepted** by the owner 2026-12-09 (option A). Depends on ADR 0039.
+**Status:** **Closed: option A failed its replay bar and was reverted. Option D stands.** Option A
+was accepted by the owner on 2026-12-09, and the owner asked for the revert the same day. Depends on
+ADR 0039.
 
 ## Context
 
@@ -110,9 +112,13 @@ unfixed tool and were discarded. Their files are on the Victus in `victus-report
 - Per item 6, the prompt is **not** being tuned again against these frames.
 - The live re-benches (steps 3–4) were not run.
 
-**Status of the change.** Commit `252f367` is local only, and is not deployed to the Victus API
-image. The Victus Kavach checkout is on `252f367`, but the API container still runs the old image.
-Whether to keep it, revert it, or try option B is the owner's call.
+**Outcome: reverted (`faa85aa`), option D.**
+- Commit `252f367` was never in a running API image.
+- The revert also removes the prompt test, since that test pinned the reverted rule.
+- The replay-tool fix (`b078bf4`) stays, because it is a bug fix on its own.
+- For the paper: LightRAG F06 is reported as 0/5, escalated with no wrong repair. This replay is
+  reported as the evidence for the cause, and as a measured, failed one-rule fix.
+- Option B remains open, as a separate decision.
 
 ## For the paper (whatever the outcome)
 
