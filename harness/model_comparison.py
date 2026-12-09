@@ -325,13 +325,18 @@ def main() -> int:
             rec = stored[iid]
             frame = frame_of(rec["rca"]["evidence"])
             detection = detection_of(rec["rca"]["deterministic"])
+            # ADR 0038: a target's frame names its own services in EV-S02, and
+            # the live run's schema used exactly that list. simple-rag frames
+            # carry the setting's list there, so this is the same for them.
+            s02 = next((i.value for i in frame.items if i.eid == "EV-S02"), "")
+            frame_services = {s.strip() for s in s02.split(",") if s.strip()} or services
             # A rate limit, an overloaded model or the laptop's Wi-Fi dropping
             # (seen 3 times in the night bench, ~1 s each) is not the model's
             # answer: retry after 30 s and 60 s. Still failing, the frame is left
             # unrecorded (below) for the next run to ask again.
             for attempt in range(3):
                 result = diagnose(frame, detection, settings.confidence_threshold,
-                                  llm=llm, declared_services=services)
+                                  llm=llm, declared_services=frame_services)
                 if not transient(result.error or "") or attempt == 2:
                     break
                 time.sleep(30 * 2 ** attempt)
