@@ -64,6 +64,7 @@ from harness.faults.f07_prompt_regression import (  # noqa: E402
     PROMPT_FILE,
     F07PromptRegression,
 )
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach.api.runner import newest_baseline_doc  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
 from kavach.executor.prompt_rollback import (  # noqa: E402
@@ -156,6 +157,7 @@ class Report:
 
 
 def main() -> int:
+    refuse_unless_simple_rag("stability_f07.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--cycles", type=int, default=20)
     ap.add_argument("--prometheus", default=DEFAULT_PROM)

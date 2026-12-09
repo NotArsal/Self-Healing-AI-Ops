@@ -358,13 +358,20 @@ async def system(
         endpoint=f"{settings.target_path}/kavach.yaml",
     ))
 
+    # The manifest names the target, as `runner.project` does; the settings
+    # default to simple-rag, so on LightRAG this said "simple-rag" (2026-12-09).
+    try:
+        compose_project = runner.manifest().project.compose_project
+    except Exception:
+        compose_project = settings.target_compose_project
+
     return s.SystemOut(
         kavach_version=__version__,
         mode=mode,
         mode_is_enforced=policy_ok,
-        project=settings.target_project,
+        project=runner.project,
         target_path=settings.target_path,
-        compose_project=settings.target_compose_project,
+        compose_project=compose_project,
         rerank_threshold=threshold,
         config_hash=config_hash,
         corpus=corpus,
