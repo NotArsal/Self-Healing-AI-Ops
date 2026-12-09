@@ -565,6 +565,325 @@ button:disabled {
   }
 }
 
+/* Shared interactive primitives & Operations command bar (Phase 3B). */
+.k-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 var(--k-space-3);
+  border-radius: var(--k-radius-sm);
+  border: 1px solid transparent;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--k-dur-fast) var(--k-ease),
+    border-color var(--k-dur-fast) var(--k-ease),
+    color var(--k-dur-fast) var(--k-ease),
+    box-shadow var(--k-dur-fast) var(--k-ease),
+    transform var(--k-dur-fast) var(--k-ease),
+    opacity var(--k-dur-fast) var(--k-ease);
+}
+
+.k-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.k-btn[data-loading="true"] {
+  cursor: wait;
+  opacity: 0.85;
+}
+
+.k-btn-primary {
+  border: none;
+  background: var(--k-loop-gradient);
+  color: var(--k-text-inverse);
+  font-weight: 600;
+}
+
+.k-btn-primary:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.08);
+}
+
+.k-btn-secondary {
+  border-color: var(--k-border-strong);
+  background: var(--k-surface-raised);
+  color: var(--k-text);
+}
+
+.k-btn-secondary:hover:not(:disabled) {
+  border-color: var(--k-text-muted);
+  background: var(--k-nav-hover-bg);
+}
+
+.k-btn-trigger {
+  border-color: var(--k-border);
+  background: var(--k-surface-raised);
+  color: var(--k-text-muted);
+}
+
+.k-btn-trigger:hover:not(:disabled) {
+  border-color: var(--k-border-strong);
+  color: var(--k-text);
+}
+
+.k-btn-trigger[data-open="true"] {
+  border-color: var(--k-accent-cyan);
+  color: var(--k-text);
+}
+
+.k-btn-trigger[data-tone="ok"] {
+  border-color: color-mix(in srgb, var(--k-risk-low) 40%, var(--k-border));
+  color: var(--k-text);
+}
+
+.k-btn-trigger[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--k-risk-med) 55%, var(--k-border));
+  background: var(--k-risk-med-bg);
+  color: var(--k-risk-med);
+}
+
+.k-btn-trigger[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--k-risk-high) 55%, var(--k-border));
+  background: var(--k-risk-high-bg);
+  color: var(--k-risk-high);
+}
+
+.k-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.k-select {
+  appearance: none;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 30px 0 10px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid var(--k-border);
+  background: var(--k-surface-raised);
+  color: var(--k-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--k-dur-fast) var(--k-ease),
+    background-color var(--k-dur-fast) var(--k-ease);
+}
+
+.k-select:hover:not(:disabled) {
+  border-color: var(--k-border-strong);
+}
+
+.k-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.k-select-chevron {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+  display: inline-flex;
+  color: var(--k-text-muted);
+}
+
+.k-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid var(--k-border);
+  background: var(--k-bg);
+  font-size: 12px;
+  line-height: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.k-status-chip[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--k-risk-high) 55%, var(--k-border));
+  background: var(--k-risk-high-bg);
+}
+
+.k-status-chip[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--k-risk-med) 50%, var(--k-border));
+  background: var(--k-risk-med-bg);
+}
+
+.k-ops-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-2) var(--k-space-3);
+  min-height: 58px;
+  padding: var(--k-space-2) var(--k-space-5);
+  background: var(--k-surface);
+  border-bottom: 1px solid var(--k-border);
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 25;
+}
+
+@media (min-width: 1200px) and (max-width: 1439px) {
+  .k-ops-header {
+    padding: var(--k-space-2) var(--k-space-3);
+    gap: var(--k-space-2);
+  }
+  .k-ops-header-left,
+  .k-ops-header-right {
+    gap: var(--k-space-2);
+  }
+  .k-ops-header .k-btn {
+    padding: 0 10px;
+  }
+}
+
+.k-ops-header-left,
+.k-ops-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-space-2) var(--k-space-3);
+  min-width: 0;
+}
+
+.k-target-name {
+  color: var(--k-text);
+  font-weight: 600;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.k-ops-header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-ops-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--k-text);
+  white-space: nowrap;
+}
+
+@media (min-width: 1280px) {
+  .k-ops-title {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
+.k-divider-v {
+  width: 1px;
+  height: 18px;
+  background: var(--k-border);
+  flex: 0 0 auto;
+}
+
+.k-popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.k-popover-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(360px, calc(100vw - 88px));
+  max-height: min(540px, calc(100dvh - 88px));
+  overflow-y: auto;
+  padding: var(--k-space-3);
+  border-radius: var(--k-radius-lg);
+  border: 1px solid var(--k-border-strong);
+  background: var(--k-surface);
+  box-shadow: var(--k-drawer-shadow);
+  z-index: 45;
+  animation: k-popover-enter var(--k-dur-base) var(--k-ease);
+}
+
+@keyframes k-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 767px) {
+  .k-ops-header {
+    padding: var(--k-space-2) var(--k-space-3);
+    min-height: 0;
+    gap: var(--k-space-2);
+  }
+  .k-ops-header-brand {
+    display: none;
+  }
+  .k-ops-header-left {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .k-ops-header-right {
+    flex: 1 1 100%;
+    gap: var(--k-space-2);
+  }
+  .k-btn,
+  .k-select,
+  .k-status-chip {
+    min-height: 38px;
+  }
+  .k-status-chip {
+    flex-wrap: wrap;
+    padding: 4px 10px;
+    gap: 6px;
+  }
+  .k-target-name {
+    max-width: 100%;
+  }
+  .k-popover-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: var(--k-overlay-backdrop);
+  }
+  .k-popover-panel {
+    position: fixed;
+    left: var(--k-space-3);
+    right: var(--k-space-3);
+    top: calc(var(--k-topbar-h) + var(--k-space-3));
+    width: auto;
+    max-height: calc(100dvh - var(--k-topbar-h) - 24px);
+    z-index: 55;
+  }
+}
+
+@media (max-width: 479px) {
+  .k-status-chip-detail {
+    display: none;
+  }
+}
+
 /* position: relative makes each scroll box the containing block of the
    `.k-sr-only` text inside it. Without it the history table's absolutely
    positioned caption escaped the box, sat 4206px down the page, and made the

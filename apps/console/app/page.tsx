@@ -27,11 +27,10 @@ import { LoopRing } from "@/components/incident/LoopRing";
 import { SymptomCard } from "@/components/incident/SymptomCard";
 import { Timeline } from "@/components/incident/Timeline";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
+import { OperationsHeader } from "@/components/operations/OperationsHeader";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
-import { AutoCheckSwitch } from "@/components/safety/AutoCheckSwitch";
 import { RecentLogsPreview } from "@/components/logs/RecentLogsPreview";
 import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
-import { ModeSwitch } from "@/components/safety/ModeSwitch";
 import { SystemHealth } from "@/components/safety/SystemHealth";
 import { AppShell } from "@/components/ui/AppShell";
 import { DecisionToast, type DecisionToastNotice } from "@/components/ui/DecisionToast";
@@ -49,6 +48,7 @@ import {
 import { faultName } from "@/lib/faults";
 import {
   mergeEvents,
+  useAutoCheckState,
   useEvents,
   useIncidents,
   usePolled,
@@ -68,13 +68,6 @@ type StoredDecisionNotice = {
   showWhileAway: boolean;
 };
 
-const ONE_LINE: React.CSSProperties = {
-  minWidth: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-};
-
 export default function OperationsPage() {
   const {
     system,
@@ -84,8 +77,9 @@ export default function OperationsPage() {
     refresh: refreshSystem,
   } = useSystem();
   const { mode, metrics, setMode, refresh: refreshSafety } = useSafetyState();
+  const autoCheck = useAutoCheckState();
   const logsQuery = usePolled(loadRecentLogs, 5_000);
-  const { events, connected } = useEvents();
+  const { events, connected, status: socketStatus } = useEvents();
   const [appFilter, setAppFilter] = useState(ALL_APPS);
   const [selectedId, setSelectedId] = useState("");
   const {
@@ -242,7 +236,7 @@ export default function OperationsPage() {
       selectedId
         ? mergeEvents(
             storedEvents,
-            events.filter((e) => !e.incident_id || e.incident_id === selectedId),
+            events.filter((e) => e.incident_id === selectedId),
           )
         : [],
     [events, storedEvents, selectedId],
@@ -533,6 +527,25 @@ export default function OperationsPage() {
       modeEnforced={system?.mode_is_enforced ?? false}
       current="/"
     >
+      <OperationsHeader
+        system={system}
+        systemError={error}
+        systemStale={stale}
+        lastReceivedAt={lastReceivedAt}
+        socketStatus={socketStatus}
+        mode={mode}
+        onModeChanged={(next) => {
+          setMode(next);
+          refreshSystem();
+        }}
+        autoCheck={autoCheck}
+        appFilter={appFilter}
+        appOptions={appOptions}
+        onAppFilterChange={changeAppFilter}
+        onRunLoop={() => void run()}
+        running={busy}
+      />
+
       <div className="k-zones">
         {/* left: where */}
         <aside
@@ -583,22 +596,6 @@ export default function OperationsPage() {
               </p>
             </div>
           )}
-          <div style={{ marginTop: "var(--k-space-4)" }}>
-            <ModeSwitch
-              state={mode}
-              targetProject={system?.project}
-              onChanged={(next) => {
-                setMode(next);
-                refreshSystem();
-              }}
-            />
-          </div>
-          <div style={{ marginTop: "var(--k-space-4)" }}>
-            <AutoCheckSwitch
-              mode={system?.mode ?? "SIMULATION"}
-              targetProject={system?.project}
-            />
-          </div>
         </aside>
 
         {/* centre: what */}
@@ -635,11 +632,8 @@ export default function OperationsPage() {
               inFlight={ring.inFlight && busy}
               size={60}
             />
-            {/* One line each, so the header stays one ring tall at 1280x720.
-                It wrapped to 156px, a fifth of the projector's height. The
-                pill sits on the meta line to give the title the width. */}
-            <div style={{ flex: 1, minWidth: "min(180px, 100%)" }}>
-              <h1 title={title} style={ONE_LINE}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <h1 title={title} style={{ margin: 0, overflowWrap: "anywhere" }}>
                 {inspected?.fault_class ? (
                   <>
                     <span className="k-mono">{inspected.fault_class}</span>{" "}
@@ -651,10 +645,14 @@ export default function OperationsPage() {
               </h1>
               {inspected ? (
                 <div
-                  style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}
+                  style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 }}
                 >
                   <StatePill status={inspected.status} />
-                  <p className="k-mono-sm k-faint" title={meta} style={{ ...ONE_LINE, margin: 0 }}>
+                  <p
+                    className="k-mono-sm k-faint"
+                    title={meta}
+                    style={{ margin: 0, minWidth: 0, overflowWrap: "anywhere" }}
+                  >
                     {meta}
                   </p>
                 </div>
@@ -665,68 +663,6 @@ export default function OperationsPage() {
                     : "Inject F06, then start a run to watch the loop"}
                 </p>
               )}
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: "var(--k-space-2)",
-              }}
-            >
-              <label htmlFor="app-filter" className="k-sr-only">
-                Filter incidents by app
-              </label>
-              <select
-                id="app-filter"
-                aria-label="Filter incidents by app"
-                value={appFilter}
-                onChange={(e) => changeAppFilter(e.target.value)}
-                style={{
-                  maxWidth: "100%",
-                  minHeight: 40,
-                  padding: "0 var(--k-space-3)",
-                  borderRadius: "var(--k-radius-md)",
-                  border: "1px solid var(--k-border-strong)",
-                  background: "var(--k-surface-raised)",
-                  color: "var(--k-text)",
-                  font: "inherit",
-                  fontSize: 13,
-                }}
-              >
-                {appOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => void run()}
-                disabled={busy}
-                title={
-                  busy
-                    ? "A loop run is already in flight. One writer at a time."
-                    : system?.project
-                      ? `Run one pass against configured target ${system.project}`
-                      : "Run one pass of detect, diagnose, validate, repair and verify"
-                }
-                style={{
-                  minHeight: 40,
-                  padding: "0 var(--k-space-4)",
-                  borderRadius: "var(--k-radius-md)",
-                  border: "none",
-                  background: "var(--k-loop-gradient)",
-                  color: "var(--k-text-inverse)",
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <Icon name={busy ? "pending" : "activity"} size={15} />
-                {busy ? "Running" : "Run loop"}
-              </button>
             </div>
           </header>
 
@@ -830,7 +766,11 @@ export default function OperationsPage() {
               flex: "1 1 130px",
             }}
           >
-            <Timeline events={scopedEvents} connected={connected} />
+            <Timeline
+              events={scopedEvents}
+              connected={connected}
+              scopeLabel={inspected?.incident_id ?? (selectedId || undefined)}
+            />
           </div>
 
           <div className="k-scroll k-stream-box">

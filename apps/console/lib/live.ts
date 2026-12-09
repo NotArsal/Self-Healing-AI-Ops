@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
+  type AutoCheck,
   type FleetMetrics,
   type Incident,
   type LoopEvent,
@@ -111,25 +112,38 @@ const eventKey = (e: LoopEvent): string => `${e.seq}|${e.at}`;
 const byTime = (a: LoopEvent, b: LoopEvent): number =>
   a.at < b.at ? -1 : a.at > b.at ? 1 : a.seq - b.seq;
 
-export function useEvents(): { events: LoopEvent[]; connected: boolean } {
+export type SocketStatus = "connecting" | "connected" | "reconnecting" | "disconnected";
+
+export function useEvents(): {
+  events: LoopEvent[];
+  connected: boolean;
+  status: SocketStatus;
+} {
   const [events, setEvents] = useState<LoopEvent[]>([]);
   const [connected, setConnected] = useState(false);
+  const [status, setStatus] = useState<SocketStatus>("connecting");
   const seen = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
+    let hadConnection = false;
 
     const connect = (): void => {
       if (closed) return;
       try {
         socket = new WebSocket(wsUrl());
       } catch {
+        setStatus(hadConnection ? "reconnecting" : "disconnected");
         timer = setTimeout(connect, RECONNECT_MS);
         return;
       }
-      socket.onopen = () => setConnected(true);
+      socket.onopen = () => {
+        hadConnection = true;
+        setConnected(true);
+        setStatus("connected");
+      };
       socket.onmessage = (message: MessageEvent<string>) => {
         let event: LoopEvent;
         try {
@@ -144,7 +158,10 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
       };
       socket.onclose = () => {
         setConnected(false);
-        if (!closed) timer = setTimeout(connect, RECONNECT_MS);
+        if (!closed) {
+          setStatus(hadConnection ? "reconnecting" : "disconnected");
+          timer = setTimeout(connect, RECONNECT_MS);
+        }
       };
       socket.onerror = () => socket?.close();
     };
@@ -157,7 +174,7 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
     };
   }, []);
 
-  return { events, connected };
+  return { events, connected, status };
 }
 
 export type PolledState<T> = {
@@ -556,6 +573,49 @@ export function useIncidents(selectedId: string): {
     selected,
     detailError,
     refresh,
+  };
+}
+
+export type AutoCheckSharedState = {
+  state: AutoCheck | null;
+  loading: boolean;
+  failed: boolean;
+  stale: boolean;
+  lastReceivedAt: string;
+  refresh: () => void;
+  recordUpdated: (next: AutoCheck) => void;
+};
+
+const loadAutoCheck = (signal?: AbortSignal) => api.GET("/v1/auto-check", { signal });
+
+/**
+ * Single source of truth for `/v1/auto-check` so header summaries and open
+ * disclosures share one polled stream without duplicate network calls.
+ */
+export function useAutoCheckState(): AutoCheckSharedState {
+  const { data, loading, failed, stale, lastReceivedAt, refresh } = usePolled(
+    loadAutoCheck,
+    5_000,
+  );
+  const [fresh, setFresh] = useState<{ value: AutoCheck; over: AutoCheck | null } | null>(
+    null,
+  );
+
+  const state = fresh && fresh.over === data ? fresh.value : data;
+
+  return {
+    state,
+    loading,
+    failed,
+    stale,
+    lastReceivedAt,
+    refresh,
+    recordUpdated: useCallback(
+      (next: AutoCheck) => {
+        setFresh({ value: next, over: data });
+      },
+      [data],
+    ),
   };
 }
 

@@ -39,9 +39,11 @@ const clock = (iso: string): string => {
 export function Timeline({
   events,
   connected,
+  scopeLabel,
 }: {
   events: LoopEvent[];
   connected: boolean;
+  scopeLabel?: string;
 }) {
   const end = useRef<HTMLDivElement>(null);
 
@@ -64,7 +66,14 @@ export function Timeline({
           marginBottom: "var(--k-space-3)",
         }}
       >
-        <h2 id="timeline-heading">Execution timeline</h2>
+        <div style={{ minWidth: 0 }}>
+          <h2 id="timeline-heading">Execution timeline</h2>
+          {scopeLabel && (
+            <p className="k-xs k-faint" style={{ margin: "2px 0 0" }}>
+              Selected incident · <span className="k-mono-sm">{scopeLabel}</span>
+            </p>
+          )}
+        </div>
         <span
           className="k-xs"
           style={{

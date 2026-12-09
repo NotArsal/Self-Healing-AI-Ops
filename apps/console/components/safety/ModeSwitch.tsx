@@ -199,6 +199,7 @@ export function ModeSwitch({
           onKeyDown={(e) => {
             if (e.key === "Escape" && !busy) {
               e.preventDefault();
+              e.stopPropagation();
               setConfirming(null);
             }
           }}
