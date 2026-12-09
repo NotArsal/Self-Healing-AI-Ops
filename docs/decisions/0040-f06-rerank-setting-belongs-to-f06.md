@@ -79,6 +79,41 @@ similarity must still be "not F06" by the existing rule.
 6. **Any other result is reported as measured.** The prompt is not tuned again against the same
    frames.
 
+## Replay result (2026-12-09, gpt-oss-120b via Groq, step 2)
+
+`harness/reports/replay-f06-{before,after}-{1,2,3}.jsonl`. Setup:
+- the 5 LightRAG F06 frames plus the 5 LightRAG F08 frames as a control;
+- each was asked 3 times with the old prompt (`b078bf4`) and 3 times with the new one (`252f367`);
+- all 60 calls were answered.
+
+The replay first had to be fixed (`b078bf4`). It gave the model simple-rag's service list, so a
+correct `lightrag` answer failed the schema check with HTTP 400. Two earlier attempts ran on the
+unfixed tool and were discarded. Their files are on the Victus in `victus-report-backup`.
+
+| | F06 frames → F06 | F08 frames → F08 | Wrong and approved |
+|---|---|---|---|
+| Old prompt | **0/15** (all F08) | 15/15 | 0 |
+| New prompt | **11/15** (passes: 3, 4, 4 of 5) | **13/15** (passes: 4, 4, 5 of 5) | 0 |
+
+- **The replay reproduces the live failure exactly.** The old prompt gave F08 on 15 of 15 F06 asks,
+  as the live bench did on 5 of 5. So the change, not replay noise, is what moved the answers.
+- **The F06 rule moved 11 of 15 answers.** Every frame went to F06 on at least 1 of its 3 asks,
+  and on 2 or 3 of 3 by majority.
+- **The risk named in Options happened.** Two F08 asks (`INC-20261208-214917`, `-225012`, each once
+  out of 3) came back F06 at 0.85. The validator refused both. Nothing wrong was approved in either
+  prompt.
+
+**Against the bar fixed before running: fail.**
+- The bar was 4/5, i.e. 80 %. 11/15 is 73 %, and one of the three passes scored 3/5.
+- The live pass condition also needs F08 at 5/5. The replay shows F08 at 13/15, so the live
+  re-bench would be expected to fail that condition too.
+- Per item 6, the prompt is **not** being tuned again against these frames.
+- The live re-benches (steps 3–4) were not run.
+
+**Status of the change.** Commit `252f367` is local only, and is not deployed to the Victus API
+image. The Victus Kavach checkout is on `252f367`, but the API container still runs the old image.
+Whether to keep it, revert it, or try option B is the owner's call.
+
 ## For the paper (whatever the outcome)
 
 - **Report the 0/5 result.** The 0/5 is reported as the pre-change result, beside any post-change
