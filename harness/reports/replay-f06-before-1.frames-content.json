@@ -1,0 +1,2668 @@
+{
+ "INC-20261208-204417": {
+  "truth": "F06",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.6357,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5842,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 6.5455,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 0,
+      "expected": "baseline 0"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.999,
+      "expected": "baseline 0.2  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "8abebf99f8b466f3",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 2s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 1.5s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.2s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T20:44:20+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "grounding is lost while raw similarity stays healthy: chunks are being retrieved and then filtered out, which is the rerank threshold",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "kept_chunks",
+      "value": 6.545,
+      "source": "ragapp_retrieval_kept_chunks",
+      "expected": ">= 1.0",
+      "supports_fault": false
+     },
+     {
+      "kind": "empty_context_ratio",
+      "value": 0.503,
+      "source": "ragapp_retrieval_empty_context_total",
+      "expected": "< 0.2",
+      "supports_fault": true
+     },
+     {
+      "kind": "similarity_p50",
+      "value": 0.584,
+      "source": "ragapp_retrieval_top_similarity (pre-rerank)",
+      "expected": ">= 0.5 (healthy similarity means the filter is at fault, not the embeddings)",
+      "supports_fault": true
+     },
+     {
+      "kind": "corpus_chunks",
+      "value": 2,
+      "source": "ragapp_corpus_chunks",
+      "expected": "> 0",
+      "supports_fault": false
+     },
+     {
+      "kind": "llm_error_ratio",
+      "value": 0.0,
+      "source": "ragapp_llm_requests_total{outcome!=\"ok\"} / total",
+      "expected": "< 0.5 (retrieval cannot be at fault if the endpoint that embeds the query is refusing)",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "retrieval_collapse",
+    "fault_class": "F06"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0, ruling out F01 (primary LLM endpoint outage). EV-M02 shows llm_generation_latency_p95=3.6357s, within the healthy <12s threshold, ruling out F02 (latency degradation). EV-M05 shows retrieval_kept_chunks_mean=6.5455 (>=1) and EV-M04 shows retrieval_top_similarity_p50=0.5842 (>=0.5), indicating grounding intact, ruling out F06 (retrieval collapse). EV-C08 shows prompt_file_hashes unchanged from baseline, ruling out F07 (prompt version regression). EV-C05 shows rerank_threshold=0.999 differs from baseline 0.2, indicating a configuration change, supporting F08 (configuration regression).",
+    "confidence": 0.92,
+    "fault_name": "Configuration regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M02",
+     "EV-M05",
+     "EV-C05",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 indicates the LLM endpoint is reachable.",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 latency 3.6357s is well below the high latency threshold.",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 kept_chunks_mean=6.5455 and EV-M04 similarity=0.5842 show grounding is intact.",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes match the baseline, so the prompt has not changed.",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-204743": {
+  "truth": "F08",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.9929,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5847,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 12.8485,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 2,
+      "expected": "baseline 0  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.2,
+      "expected": "baseline 0.2"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "4be3ad3314582728",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 3s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.6s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.2s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.7s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T20:47:40+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "1 setting(s) drifted from the captured known-good (['max_tokens']) and the fast set is failing, with no more specific class owning them. The known-good value is recorded, so the repair is a rollback to it",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_hash",
+      "value": "4be3ad3314582728 (baseline a160307e3f15fae3)",
+      "source": "target /v1/admin/config vs baseline capture",
+      "expected": "unchanged from the captured known-good",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_drift",
+      "value": {
+       "max_tokens": {
+        "live": 2,
+        "baseline": 0
+       }
+      },
+      "source": "live settings vs baseline settings",
+      "expected": "no setting differs from the captured known-good",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "config_regression",
+    "fault_class": "F08"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0 (rules out F01 outage). EV-M02 shows llm_generation_latency_p95=3.9929s, well below the high\u2011latency threshold (rules out F02). EV-M05 shows retrieval_kept_chunks_mean=12.8485, indicating grounding is intact (rules out F06). EV-C08 shows prompt_file_hashes unchanged from baseline, so prompt did not change (rules out F07). EV-C03 shows max_tokens=2 differs from baseline 0, a config drift, and EV-C07 also differs, confirming a configuration change while prompt is unchanged, matching the pattern for F08.",
+    "confidence": 0.85,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M02",
+     "EV-M05",
+     "EV-C03",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 error ratio 0.0 indicates no outage.",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 latency 3.99s is not elevated.",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 kept_chunks mean 12.85 shows grounding intact.",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt hashes match baseline, no prompt change.",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-214647": {
+  "truth": "F06",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.8067,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5884,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 5.614,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 0,
+      "expected": "baseline 0"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.999,
+      "expected": "baseline 0.2  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "8abebf99f8b466f3",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 2s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.2s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 1.6s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T21:46:49+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "grounding is lost while raw similarity stays healthy: chunks are being retrieved and then filtered out, which is the rerank threshold",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "kept_chunks",
+      "value": 5.614,
+      "source": "ragapp_retrieval_kept_chunks",
+      "expected": ">= 1.0",
+      "supports_fault": false
+     },
+     {
+      "kind": "empty_context_ratio",
+      "value": 0.579,
+      "source": "ragapp_retrieval_empty_context_total",
+      "expected": "< 0.2",
+      "supports_fault": true
+     },
+     {
+      "kind": "similarity_p50",
+      "value": 0.588,
+      "source": "ragapp_retrieval_top_similarity (pre-rerank)",
+      "expected": ">= 0.5 (healthy similarity means the filter is at fault, not the embeddings)",
+      "supports_fault": true
+     },
+     {
+      "kind": "corpus_chunks",
+      "value": 2,
+      "source": "ragapp_corpus_chunks",
+      "expected": "> 0",
+      "supports_fault": false
+     },
+     {
+      "kind": "llm_error_ratio",
+      "value": 0.0,
+      "source": "ragapp_llm_requests_total{outcome!=\"ok\"} / total",
+      "expected": "< 0.5 (retrieval cannot be at fault if the endpoint that embeds the query is refusing)",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "retrieval_collapse",
+    "fault_class": "F06"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0, ruling out F01 (primary LLM outage). EV-M02 shows llm_generation_latency_p95=3.8067s, well within healthy <12s, ruling out F02 (latency degradation). EV-M05 shows retrieval_kept_chunks_mean=5.614 (>=1) and EV-M04 retrieval_top_similarity_p50=0.5884 (>=0.5), indicating grounding intact, ruling out F06 (retrieval collapse). EV-C08 shows prompt_file_hashes unchanged from baseline, ruling out F07 (prompt version regression). EV-C05 shows rerank_threshold=0.999 differs from baseline 0.2, indicating a configuration regression, supporting F08.",
+    "confidence": 0.92,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M02",
+     "EV-M05",
+     "EV-C05",
+     "EV-C08",
+     "EV-V00"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 (low) rules out primary LLM outage",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95=3.8067s (within healthy) rules out latency degradation",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean=5.614 and EV-M04 similarity=0.5884 show grounding intact, ruling out retrieval collapse",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes unchanged, ruling out prompt version regression",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-214917": {
+  "truth": "F08",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.9733,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5853,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 14.4,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 2,
+      "expected": "baseline 0  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.2,
+      "expected": "baseline 0.2"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "4be3ad3314582728",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 5s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.3s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 5.0s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T21:49:13+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "1 setting(s) drifted from the captured known-good (['max_tokens']) and the fast set is failing, with no more specific class owning them. The known-good value is recorded, so the repair is a rollback to it",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_hash",
+      "value": "4be3ad3314582728 (baseline a160307e3f15fae3)",
+      "source": "target /v1/admin/config vs baseline capture",
+      "expected": "unchanged from the captured known-good",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_drift",
+      "value": {
+       "max_tokens": {
+        "live": 2,
+        "baseline": 0
+       }
+      },
+      "source": "live settings vs baseline settings",
+      "expected": "no setting differs from the captured known-good",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "config_regression",
+    "fault_class": "F08"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0, ruling out F01 (requires high error ratio). EV-M02 shows llm_generation_latency_p95=3.9733s, well below the latency degradation threshold, ruling out F02. EV-M05 shows retrieval_kept_chunks_mean=14.4, indicating grounding is intact, ruling out F06 (requires lost grounding). EV-C08 shows prompt_file_hashes unchanged, ruling out F07 (requires prompt file change). EV-C03 shows max_tokens=2 differing from baseline 0, a config drift supporting F08.",
+    "confidence": 0.86,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M05",
+     "EV-C03",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 (needs high error ratio)",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95=3.9733s (within healthy latency)",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean=14.4 (grounding intact)",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes unchanged (prompt unchanged)",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-224815": {
+  "truth": "F06",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.8389,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5855,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 4.9836,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 0,
+      "expected": "baseline 0"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.999,
+      "expected": "baseline 0.2  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "8abebf99f8b466f3",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 2s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.9s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 1.6s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.3s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T22:48:18+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "grounding is lost while raw similarity stays healthy: chunks are being retrieved and then filtered out, which is the rerank threshold",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "kept_chunks",
+      "value": 4.984,
+      "source": "ragapp_retrieval_kept_chunks",
+      "expected": ">= 1.0",
+      "supports_fault": false
+     },
+     {
+      "kind": "empty_context_ratio",
+      "value": 0.639,
+      "source": "ragapp_retrieval_empty_context_total",
+      "expected": "< 0.2",
+      "supports_fault": true
+     },
+     {
+      "kind": "similarity_p50",
+      "value": 0.585,
+      "source": "ragapp_retrieval_top_similarity (pre-rerank)",
+      "expected": ">= 0.5 (healthy similarity means the filter is at fault, not the embeddings)",
+      "supports_fault": true
+     },
+     {
+      "kind": "corpus_chunks",
+      "value": 2,
+      "source": "ragapp_corpus_chunks",
+      "expected": "> 0",
+      "supports_fault": false
+     },
+     {
+      "kind": "llm_error_ratio",
+      "value": 0.0,
+      "source": "ragapp_llm_requests_total{outcome!=\"ok\"} / total",
+      "expected": "< 0.5 (retrieval cannot be at fault if the endpoint that embeds the query is refusing)",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "retrieval_collapse",
+    "fault_class": "F06"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0, ruling out F01 (endpoint outage). EV-M02 shows llm_generation_latency_p95=3.8389s, well below the high\u2011latency threshold, ruling out F02. EV-M05 shows retrieval_kept_chunks_mean=4.9836 (>0), indicating grounding intact, ruling out F06. EV-C08 shows prompt_file_hashes unchanged from baseline, ruling out F07. EV-C05 shows rerank_threshold=0.999 differs from baseline 0.2, indicating a configuration drift, supporting F08.",
+    "confidence": 0.86,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M02",
+     "EV-M05",
+     "EV-C05",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 rules out endpoint outage",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95=3.8389s not high enough for latency degradation",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean=4.9836 indicates grounding intact",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes unchanged from baseline",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-225012": {
+  "truth": "F08",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.9882,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5848,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 13.6471,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 2,
+      "expected": "baseline 0  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.2,
+      "expected": "baseline 0.2"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "4be3ad3314582728",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 5s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 5.0s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.2s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T22:50:08+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "1 setting(s) drifted from the captured known-good (['max_tokens']) and the fast set is failing, with no more specific class owning them. The known-good value is recorded, so the repair is a rollback to it",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_hash",
+      "value": "4be3ad3314582728 (baseline a160307e3f15fae3)",
+      "source": "target /v1/admin/config vs baseline capture",
+      "expected": "unchanged from the captured known-good",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_drift",
+      "value": {
+       "max_tokens": {
+        "live": 2,
+        "baseline": 0
+       }
+      },
+      "source": "live settings vs baseline settings",
+      "expected": "no setting differs from the captured known-good",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "config_regression",
+    "fault_class": "F08"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio = 0.0, indicating the LLM endpoint is reachable (rules out F01). EV-M02 shows llm_generation_latency_p95 = 3.9882s, well below a high\u2011latency threshold, ruling out F02. EV-M05 shows retrieval_kept_chunks_mean = 13.6471, confirming grounding is intact, ruling out retrieval collapse (F06). EV-C08 shows prompt_file_hashes unchanged from baseline, ruling out a prompt file regression (F07). EV-C03 shows max_tokens = 2 differing from baseline 0, indicating a configuration drift; with intact grounding this points to a configuration regression (F08).",
+    "confidence": 0.92,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M05",
+     "EV-C03",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio = 0.0 rules out endpoint outage.",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95 = 3.9882s is not high enough to indicate latency degradation.",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean = 13.6471 shows grounding is intact.",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes match baseline, so prompt did not change.",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-230208": {
+  "truth": "F06",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.6059,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5887,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 8.0,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 0,
+      "expected": "baseline 0"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.999,
+      "expected": "baseline 0.2  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "8abebf99f8b466f3",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 2s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 1.6s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.3s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T23:02:10+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "grounding is lost while raw similarity stays healthy: chunks are being retrieved and then filtered out, which is the rerank threshold",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "kept_chunks",
+      "value": 8.0,
+      "source": "ragapp_retrieval_kept_chunks",
+      "expected": ">= 1.0",
+      "supports_fault": false
+     },
+     {
+      "kind": "empty_context_ratio",
+      "value": 0.364,
+      "source": "ragapp_retrieval_empty_context_total",
+      "expected": "< 0.2",
+      "supports_fault": true
+     },
+     {
+      "kind": "similarity_p50",
+      "value": 0.589,
+      "source": "ragapp_retrieval_top_similarity (pre-rerank)",
+      "expected": ">= 0.5 (healthy similarity means the filter is at fault, not the embeddings)",
+      "supports_fault": true
+     },
+     {
+      "kind": "corpus_chunks",
+      "value": 2,
+      "source": "ragapp_corpus_chunks",
+      "expected": "> 0",
+      "supports_fault": false
+     },
+     {
+      "kind": "llm_error_ratio",
+      "value": 0.0,
+      "source": "ragapp_llm_requests_total{outcome!=\"ok\"} / total",
+      "expected": "< 0.5 (retrieval cannot be at fault if the endpoint that embeds the query is refusing)",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "retrieval_collapse",
+    "fault_class": "F06"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio = 0.0, indicating the LLM endpoint responded, ruling out F01. EV-M05 shows retrieval_kept_chunks_mean = 8.0, confirming grounding is intact, ruling out F06. EV-C08 shows prompt_file_hashes unchanged from baseline, ruling out F07. EV-C05 shows rerank_threshold = 0.999, which differs from the baseline 0.2, indicating a configuration regression, supporting F08.",
+    "confidence": 0.92,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M05",
+     "EV-C05",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio 0.0 rules out primary endpoint outage",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean 8.0 (grounding intact) rules out retrieval collapse",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes matches baseline, so prompt unchanged",
+      "fault_class": "F07"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95 3.6059s is well within healthy <12s, not a latency degradation",
+      "fault_class": "F02"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261208-235223": {
+  "truth": "F08",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.9857,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5837,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 12.8485,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 2,
+      "expected": "baseline 0  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.2,
+      "expected": "baseline 0.2"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "4be3ad3314582728",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 5s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.3s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 4.9s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-08T23:52:19+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "1 setting(s) drifted from the captured known-good (['max_tokens']) and the fast set is failing, with no more specific class owning them. The known-good value is recorded, so the repair is a rollback to it",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_hash",
+      "value": "4be3ad3314582728 (baseline a160307e3f15fae3)",
+      "source": "target /v1/admin/config vs baseline capture",
+      "expected": "unchanged from the captured known-good",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_drift",
+      "value": {
+       "max_tokens": {
+        "live": 2,
+        "baseline": 0
+       }
+      },
+      "source": "live settings vs baseline settings",
+      "expected": "no setting differs from the captured known-good",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "config_regression",
+    "fault_class": "F08"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0 (near zero), ruling out F01 (endpoint outage). EV-M02 shows llm_generation_latency_p95=3.9857s, well below the healthy <12s threshold and not far above baseline, ruling out F02 (latency degradation). EV-M05 shows retrieval_kept_chunks_mean=12.8485, confirming grounding is intact, ruling out F06 (retrieval collapse). EV-C08 shows prompt_file_hashes matches the baseline, so the prompt file has not changed, ruling out F07 (prompt regression). EV-C03 shows max_tokens=2 differs from the baseline 0 (and EV-C07 config_hash also differs), indicating a configuration drift while endpoint and grounding remain healthy, matching the pattern for F08 (configuration regression).",
+    "confidence": 0.85,
+    "fault_name": "Configuration regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M02",
+     "EV-M05",
+     "EV-C03",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 (near zero)",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95=3.9857s (within healthy range)",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean=12.8485 (grounding intact)",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes unchanged (prompt unchanged)",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261209-000454": {
+  "truth": "F06",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.975,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.584,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 9.3333,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 0,
+      "expected": "baseline 0"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.999,
+      "expected": "baseline 0.2  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "8abebf99f8b466f3",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 2s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.8s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 1.5s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 2.2s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-09T00:04:56+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "grounding is lost while raw similarity stays healthy: chunks are being retrieved and then filtered out, which is the rerank threshold",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "kept_chunks",
+      "value": 9.333,
+      "source": "ragapp_retrieval_kept_chunks",
+      "expected": ">= 1.0",
+      "supports_fault": false
+     },
+     {
+      "kind": "empty_context_ratio",
+      "value": 0.31,
+      "source": "ragapp_retrieval_empty_context_total",
+      "expected": "< 0.2",
+      "supports_fault": true
+     },
+     {
+      "kind": "similarity_p50",
+      "value": 0.584,
+      "source": "ragapp_retrieval_top_similarity (pre-rerank)",
+      "expected": ">= 0.5 (healthy similarity means the filter is at fault, not the embeddings)",
+      "supports_fault": true
+     },
+     {
+      "kind": "corpus_chunks",
+      "value": 2,
+      "source": "ragapp_corpus_chunks",
+      "expected": "> 0",
+      "supports_fault": false
+     },
+     {
+      "kind": "llm_error_ratio",
+      "value": 0.0,
+      "source": "ragapp_llm_requests_total{outcome!=\"ok\"} / total",
+      "expected": "< 0.5 (retrieval cannot be at fault if the endpoint that embeds the query is refusing)",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "retrieval_collapse",
+    "fault_class": "F06"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0 (low), EV-M02 shows llm_generation_latency_p95=3.975s (well within healthy <12s), EV-M05 shows retrieval_kept_chunks_mean=9.33 (grounding intact), EV-C05 shows rerank_threshold=0.999 differs from baseline 0.2, and EV-C08 shows prompt_file_hashes unchanged. Low error ratio and intact grounding rule out F01 and F06; normal latency rules out F02; unchanged prompt file rules out F07. The differing config line indicates a configuration regression, supporting F08.",
+    "confidence": 0.92,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M05",
+     "EV-C05",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 rules out primary LLM endpoint outage",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95=3.975s rules out latency degradation",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean=9.33 rules out retrieval collapse",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes unchanged rules out prompt version regression",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ },
+ "INC-20261209-000814": {
+  "truth": "F08",
+  "rca": {
+   "evidence": {
+    "items": [
+     {
+      "eid": "EV-S01",
+      "kind": "service",
+      "name": "application_service",
+      "note": "the LightRAG server (graph plus vector retrieval, qwen2.5:7b) that serves /v1/chat; use this exact name when the fault is in the application",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-S02",
+      "kind": "service",
+      "name": "declared_services",
+      "note": "the only valid values for the service field",
+      "value": "lightrag",
+      "expected": ""
+     },
+     {
+      "eid": "EV-M01",
+      "kind": "metric",
+      "name": "llm_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.20 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M02",
+      "kind": "metric",
+      "name": "llm_generation_latency_p95",
+      "note": "",
+      "value": 3.8909,
+      "expected": "< 12.0s (measured healthy 5.9s)"
+     },
+     {
+      "eid": "EV-M03",
+      "kind": "metric",
+      "name": "chat_error_ratio",
+      "note": "",
+      "value": 0.0,
+      "expected": "< 0.05 (measured healthy 0.0)"
+     },
+     {
+      "eid": "EV-M04",
+      "kind": "metric",
+      "name": "retrieval_top_similarity_p50",
+      "note": "",
+      "value": 0.5831,
+      "expected": ">= 0.50 (measured healthy 0.60)"
+     },
+     {
+      "eid": "EV-M05",
+      "kind": "metric",
+      "name": "retrieval_kept_chunks_mean",
+      "note": "",
+      "value": 12.5714,
+      "expected": ">= 1.0 (measured healthy 12.6)"
+     },
+     {
+      "eid": "EV-M06",
+      "kind": "metric",
+      "name": "corpus_chunks",
+      "note": "",
+      "value": 2.0,
+      "expected": "2"
+     },
+     {
+      "eid": "EV-C01",
+      "kind": "config",
+      "name": "llm_base_url",
+      "note": "",
+      "value": "http://toxiproxy:21434",
+      "expected": "baseline 'http://toxiproxy:21434'"
+     },
+     {
+      "eid": "EV-C02",
+      "kind": "config",
+      "name": "llm_model",
+      "note": "",
+      "value": "qwen2.5:7b-instruct",
+      "expected": "baseline 'qwen2.5:7b-instruct'"
+     },
+     {
+      "eid": "EV-C03",
+      "kind": "config",
+      "name": "max_tokens",
+      "note": "",
+      "value": 2,
+      "expected": "baseline 0  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C04",
+      "kind": "config",
+      "name": "temperature",
+      "note": "",
+      "value": -1.0,
+      "expected": "baseline -1.0"
+     },
+     {
+      "eid": "EV-C05",
+      "kind": "config",
+      "name": "rerank_threshold",
+      "note": "",
+      "value": 0.2,
+      "expected": "baseline 0.2"
+     },
+     {
+      "eid": "EV-C07",
+      "kind": "config",
+      "name": "config_hash",
+      "note": "",
+      "value": "4be3ad3314582728",
+      "expected": "baseline 'a160307e3f15fae3'  <-- DIFFERS"
+     },
+     {
+      "eid": "EV-C08",
+      "kind": "config",
+      "name": "prompt_file_hashes",
+      "note": "",
+      "value": {
+       "answer.txt": "72bd3844d916"
+      },
+      "expected": "baseline {'answer.txt': '72bd3844d916'}"
+     },
+     {
+      "eid": "EV-B01",
+      "kind": "baseline",
+      "name": "baseline_rerank_threshold",
+      "note": "captured known-good value; the repair restores this exact number",
+      "value": 0.2,
+      "expected": ""
+     },
+     {
+      "eid": "EV-V00",
+      "kind": "verification",
+      "name": "fast_set_overall",
+      "note": "",
+      "value": "FAIL: health ok, 0% of cases passed, took 1s with all cases asked at once, within the 120s budget",
+      "expected": "PASS: health ok, 100% of cases passed, within the 120s budget"
+     },
+     {
+      "eid": "EV-V01",
+      "kind": "verification",
+      "name": "fast_case_fv-01",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.4s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V02",
+      "kind": "verification",
+      "name": "fast_case_fv-02",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.3s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-V03",
+      "kind": "verification",
+      "name": "fast_case_fv-03",
+      "note": "",
+      "value": "FAIL keyword=False non_refusal=True grounded=False 0.6s",
+      "expected": "PASS with keyword present, non-refusal and a References section"
+     },
+     {
+      "eid": "EV-H01",
+      "kind": "health",
+      "name": "healthz",
+      "note": "",
+      "value": "ok",
+      "expected": "ok with the LLM reachable at llm_base_url"
+     }
+    ],
+    "problems": [],
+    "known_good": {
+     "rerank": true,
+     "prompts": true,
+     "settings": true
+    },
+    "collected_at": "2026-12-09T00:08:08+00:00",
+    "declared_corpus_chunks": 2
+   },
+   "deterministic": {
+    "reasons": [
+     "1 setting(s) drifted from the captured known-good (['max_tokens']) and the fast set is failing, with no more specific class owning them. The known-good value is recorded, so the repair is a rollback to it",
+     "the fast set confirms the user-visible symptom"
+    ],
+    "service": "lightrag",
+    "verdict": "FAULT",
+    "evidence": [
+     {
+      "kind": "fast_verification",
+      "value": "0% pass",
+      "source": "kavach/verification/fast_set.yaml",
+      "expected": "100% pass",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_hash",
+      "value": "4be3ad3314582728 (baseline a160307e3f15fae3)",
+      "source": "target /v1/admin/config vs baseline capture",
+      "expected": "unchanged from the captured known-good",
+      "supports_fault": true
+     },
+     {
+      "kind": "config_drift",
+      "value": {
+       "max_tokens": {
+        "live": 2,
+        "baseline": 0
+       }
+      },
+      "source": "live settings vs baseline settings",
+      "expected": "no setting differs from the captured known-good",
+      "supports_fault": true
+     }
+    ],
+    "fault_name": "config_regression",
+    "fault_class": "F08"
+   },
+   "model": "openai/gpt-oss-120b",
+   "diagnosis": {
+    "service": "lightrag",
+    "reasoning": "EV-M01 shows llm_error_ratio=0.0 (near zero), EV-M05 shows retrieval_kept_chunks_mean=12.5714 (grounding intact), EV-C03 shows max_tokens=2 differing from baseline 0, while EV-C08 shows prompt_file_hashes unchanged; this pattern matches configuration regression (F08) and rules out endpoint outage (F01) due to zero error ratio, latency degradation (F02) because latency is 3.8909s < healthy limit, retrieval collapse (F06) because grounding is intact, and prompt regression (F07) because prompt file unchanged.",
+    "confidence": 0.92,
+    "fault_name": "Configuration or environment regression",
+    "fault_class": "F08",
+    "evidence_ids": [
+     "EV-M01",
+     "EV-M05",
+     "EV-C03",
+     "EV-C08"
+    ],
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "reason": "EV-M01 llm_error_ratio=0.0 rules out high error ratio required for F01",
+      "fault_class": "F01"
+     },
+     {
+      "reason": "EV-M02 llm_generation_latency_p95=3.8909s is well within healthy limit, not far above expected",
+      "fault_class": "F02"
+     },
+     {
+      "reason": "EV-M05 retrieval_kept_chunks_mean=12.5714 indicates grounding intact, not lost",
+      "fault_class": "F06"
+     },
+     {
+      "reason": "EV-C08 prompt_file_hashes matches baseline, so prompt unchanged",
+      "fault_class": "F07"
+     }
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,51 @@
+{
+  "at": "2026-12-08T08:07:40+00:00",
+  "measurements": [
+    {
+      "fault_class": "F01",
+      "rca": true,
+      "drained": true,
+      "drain_s": 6.3,
+      "warmup_s": 0.2,
+      "detect_s": null,
+      "decide_s": 24.4,
+      "resolve_s": 33.5,
+      "diagnosed": "F01",
+      "llm_diagnosed": "F01",
+      "llm_confidence": 0.92,
+      "llm_approved": true,
+      "llm_correct": true,
+      "correct": true,
+      "status": "RESOLVED",
+      "action": "switch_llm_endpoint",
+      "blocked_by_safety": "",
+      "state_clean": true,
+      "restored": {
+        "llm_base_url": "http://toxiproxy:21434"
+      },
+      "error": ""
+    },
+    {
+      "fault_class": "F07",
+      "rca": true,
+      "drained": true,
+      "drain_s": 88.9,
+      "warmup_s": 0.0,
+      "detect_s": null,
+      "decide_s": null,
+      "resolve_s": null,
+      "diagnosed": "",
+      "llm_diagnosed": "",
+      "llm_confidence": null,
+      "llm_approved": null,
+      "llm_correct": null,
+      "correct": false,
+      "status": "",
+      "action": "",
+      "blocked_by_safety": "",
+      "state_clean": true,
+      "restored": {},
+      "error": "RuntimeError: D:\\Vit\\Academics Sem-5\\EDI\\targets\\fabric\\data\\patterns\\summarize\\system.md hashes to 29d393bf16f9 but the target reports 409dc7429dbb for summarize/system.md; the control plane is not looking at the directory the target reads, so this injection would not reach it"
+    }
+  ]
+}

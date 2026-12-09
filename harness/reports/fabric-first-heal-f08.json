@@ -1,0 +1,27 @@
+{
+  "at": "2026-12-08T08:05:04+00:00",
+  "measurements": [
+    {
+      "fault_class": "F08",
+      "rca": true,
+      "drained": true,
+      "drain_s": 6.2,
+      "warmup_s": 0.0,
+      "detect_s": null,
+      "decide_s": 6.1,
+      "resolve_s": 15.3,
+      "diagnosed": "F08",
+      "llm_diagnosed": "F08",
+      "llm_confidence": 0.86,
+      "llm_approved": true,
+      "llm_correct": true,
+      "correct": true,
+      "status": "RESOLVED",
+      "action": "rollback_config",
+      "blocked_by_safety": "",
+      "state_clean": true,
+      "restored": {},
+      "error": ""
+    }
+  ]
+}
