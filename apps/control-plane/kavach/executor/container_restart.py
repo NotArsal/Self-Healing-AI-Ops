@@ -39,6 +39,9 @@ class RestartContainer:
         # Empty on purpose: the loop reads "no inverse" from this, and that is
         # what sends the plan to a human.
         self.inverse_settings: dict[str, Any] = {}
+        # The loop waits up to this long for the target to report healthy
+        # before verifying: a restarted DB takes seconds to accept connections.
+        self.settle_timeout_s = 60
         self.pre_state: dict[str, str] = {}
         self.post_state: dict[str, str] = {}
         self.executed = False

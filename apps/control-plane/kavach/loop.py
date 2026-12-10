@@ -336,6 +336,41 @@ def _corpus(promql: Callable[[str, str], float | None], prometheus_url: str) -> 
     }
 
 
+def wait_healthy(client: Any, timeout_s: float,
+                 now: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Poll the target's health until OK or `timeout_s` passes.
+
+    Only for actions that declare `settle_timeout_s` (a container restart).
+    It never decides anything: verification runs next either way, and still
+    fails if health is not OK by then.
+    """
+    deadline = now() + timeout_s
+    while True:
+        if client.is_healthy():
+            return True
+        if now() >= deadline:
+            return False
+        sleep(2.0)
+
+
+def corpus_reference(before: dict[str, Any], baseline: dict[str, Any] | None,
+                     ) -> tuple[dict[str, Any], str]:
+    """What the corpus after the repair must equal, and what that reference is.
+
+    Normally the reading taken before the repair. If that reading was 0 or
+    missing (the store was unreachable, e.g. its DB was down) AND a baseline
+    capture exists, the captured baseline instead: a down DB reads 0, which is
+    an absence, not a corpus. Any other difference still fails.
+    """
+    fp = (baseline or {}).get("corpus_fingerprint") or {}
+    if not before.get("chunks") and fp.get("chunks") is not None:
+        return ({"chunks": fp.get("chunks"), "files": fp.get("files")},
+                "the onboarding baseline (the before-reading was taken while "
+                "the corpus was unreadable)")
+    return before, "before the repair"
+
+
 def run_once(
     client: TargetClient,
     prometheus_url: str,
@@ -870,16 +905,23 @@ def run_once(
     # --- VERIFY: the approved fast path only. Never the 40-case evaluator.
     _notify(on_event, "verify", "started",
             "verification started: health probe and the 3 fast-set cases")
+    settle = float(getattr(action, "settle_timeout_s", 0) or 0)
+    if settle:
+        ok = wait_healthy(client, settle)
+        _notify(on_event, "verify", "ok" if ok else "failed",
+                f"waited for the target to report healthy after {action.name}: "
+                + ("healthy" if ok else f"still not healthy after {settle:.0f}s"))
     post_fast = fast.run(client, fast_set_path)
     inc.verification = post_fast.to_dict()
     inc.corpus_after = _corpus(promql, prometheus_url)
+    corpus_ref, corpus_ref_label = corpus_reference(inc.corpus_before, baseline)
 
     applied_ok, applied_detail = action.verify_applied(client)
     scope_ok, scope_detail = action.unchanged_elsewhere(client)
     inc.verification["repair_applied"] = {"ok": applied_ok, "detail": applied_detail}
     inc.verification["scope_respected"] = {"ok": scope_ok, "detail": scope_detail}
 
-    corpus_ok = inc.corpus_before == inc.corpus_after
+    corpus_ok = corpus_ref == inc.corpus_after
 
     problems: list[str] = []
     if not post_fast.passed:
@@ -890,7 +932,8 @@ def run_once(
         problems.append(scope_detail)
     if not corpus_ok:
         problems.append(
-            f"corpus fingerprint changed: {inc.corpus_before} -> {inc.corpus_after}"
+            f"corpus fingerprint changed: {corpus_ref} ({corpus_ref_label}) "
+            f"-> {inc.corpus_after}"
         )
 
     if problems:
