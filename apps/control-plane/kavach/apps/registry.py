@@ -58,7 +58,7 @@ def _validate_http_url(value: str, field_name: str) -> str:
     return urlunparse((
         parsed.scheme.lower(),
         parsed.netloc.lower(),
-        parsed.path,
+        parsed.path or "/",
         parsed.params,
         parsed.query,
         "",

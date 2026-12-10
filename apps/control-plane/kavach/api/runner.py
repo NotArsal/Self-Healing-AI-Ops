@@ -304,6 +304,7 @@ class LoopRunner:
         self._auto_last: dict[str, str] = {}
         self._monitor_next: datetime | None = None
         self._poll_task: asyncio.Task[list[AppHealthSnapshot]] | None = None
+        self._poll_tasks: dict[str, asyncio.Task[AppHealthSnapshot]] = {}
 
         # Incidents parked at the gate, with the plan a human approves. Held
         # in memory, and rebuilt from the stored incident after a restart
@@ -1199,9 +1200,17 @@ class LoopRunner:
                     # exactly that, and lost a heal to it (2026-11-19). The
                     # target work is finished here; what follows only writes
                     # the store, so another run may safely start meanwhile.
+                    parked_key = ""
+                    if result.status is loop.IncidentStatus.AWAITING:
+                        parked_key = self._enrollment_key(target_app, is_default)
+                        self.audit.append(
+                            "parked_plan",
+                            incident_id=incident_id,
+                            app_id=target_app_id,
+                            target_key=parked_key,
+                        )
                     with self._lock:
                         if result.status is loop.IncidentStatus.AWAITING:
-                            parked_key = self._enrollment_key(target_app, is_default)
                             # The human now has the plan, the risk tier, the
                             # pre-state and the inverse, which is everything the
                             # approval dialog needs (DESIGN_SYSTEM §7.7).
@@ -1218,12 +1227,6 @@ class LoopRunner:
                                 "plan": loop.ApprovedPlan.of(result),
                                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
                             }
-                            self.audit.append(
-                                "parked_plan",
-                                incident_id=incident_id,
-                                app_id=target_app_id,
-                                target_key=parked_key,
-                            )
                         # In memory under the same lock that makes the plan
                         # approvable: until then `find()` returned the RUNNING
                         # placeholder, and an approve in that gap raised an
@@ -1253,6 +1256,8 @@ class LoopRunner:
                 except Exception as exc:
                     # Total on purpose: this runs in a worker thread, where an
                     # escaping exception would vanish and leave the slot held.
+                    with self._lock:
+                        self._awaiting.pop(incident_id, None)  # parked-ok: ESCALATED below
                     logger.exception("loop run failed", incident_id=incident_id,
                                      app_id=target_app_id)
                     loop.transition(inc, loop.IncidentStatus.ESCALATED)
@@ -1303,18 +1308,53 @@ class LoopRunner:
                     every_s=self.settings.auto_check_every_s)
 
     async def _bounded_poll_all(self, timeout_s: float) -> list[AppHealthSnapshot]:
-        """Wait up to `timeout_s` for an in-flight fleet poll without cancelling it."""
-        if self._poll_task is None or self._poll_task.done():
-            self._poll_task = asyncio.create_task(self.monitor.poll_all())
-        task = self._poll_task
-        done, _ = await asyncio.wait({task}, timeout=timeout_s)
-        if task in done:
-            try:
-                return task.result()
-            finally:
-                if self._poll_task is task:
-                    self._poll_task = None
-        logger.warning("fleet monitor poll still in flight", timeout_s=timeout_s)
+        """Wait up to `timeout_s` for per-app probes without cancelling slow ones."""
+        if getattr(self.monitor.poll_all, "__func__", None) is not MultiAppMonitor.poll_all:
+            if self._poll_task is None or self._poll_task.done():
+                self._poll_task = asyncio.create_task(self.monitor.poll_all())
+            task = self._poll_task
+            done, _ = await asyncio.wait({task}, timeout=timeout_s)
+            if task in done:
+                try:
+                    return task.result()
+                finally:
+                    if self._poll_task is task:
+                        self._poll_task = None
+            logger.warning("fleet monitor poll still in flight", timeout_s=timeout_s)
+            return list(self.monitor.snapshots().values())
+
+        apps = self.app_registry.list_apps(enabled_only=True)
+        if not apps:
+            return []
+        active: dict[str, asyncio.Task[AppHealthSnapshot]] = {}
+        for app in apps:
+            existing = self._poll_tasks.get(app.app_id)
+            if existing is None or existing.done():
+                existing = asyncio.create_task(self.monitor.poll_app(app.app_id))
+                existing.add_done_callback(
+                    lambda fut: fut.exception() if not fut.cancelled() else None
+                )
+                self._poll_tasks[app.app_id] = existing
+            active[app.app_id] = existing
+
+        done_apps, pending_apps = await asyncio.wait(active.values(), timeout=timeout_s)
+        for app_id, t in active.items():
+            if t in done_apps:
+                if self._poll_tasks.get(app_id) is t:
+                    self._poll_tasks.pop(app_id, None)
+                try:
+                    t.result()
+                except Exception as exc:
+                    logger.warning(
+                        "app monitor poll failed", app_id=app_id, error=str(exc)
+                    )
+        if pending_apps:
+            pending_ids = sorted(aid for aid, t in active.items() if t in pending_apps)
+            logger.warning(
+                "fleet monitor poll still in flight",
+                app_ids=pending_ids,
+                timeout_s=timeout_s,
+            )
         return list(self.monitor.snapshots().values())
 
     async def monitor_tick(self, now: datetime) -> list[AppHealthSnapshot]:
