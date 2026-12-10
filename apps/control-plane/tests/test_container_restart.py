@@ -183,3 +183,50 @@ def test_an_unpause_then_failed_restart_is_marked_as_a_change(
     assert a.mutated and not a.executed
     assert a.to_dict()["mutated"] is True
 
+
+
+def test_a_container_that_exits_between_reads_is_not_resolved(fake: FakeDocker) -> None:
+    a = cr.build_restart("INC-1", NO_CLIENT, TARGET)
+    a.execute(NO_CLIENT)
+    assert a.verify_applied(NO_CLIENT)[0]
+    fake.state["status"] = "exited"
+    ok, detail = a.unchanged_elsewhere(NO_CLIENT)
+    assert not ok and "exited" in detail
+
+
+class _BoomError(Exception):
+    pass
+
+
+class _Container:
+    def __init__(self, status: str, fail_on: str) -> None:
+        self.status = status
+        self.fail_on = fail_on
+        self.labels = {"com.docker.compose.project": "target_rag-app",
+                       "com.docker.compose.service": "db"}
+
+    def unpause(self) -> None:
+        if self.fail_on == "unpause":
+            raise _BoomError("cannot unpause")
+
+    def restart(self, timeout: int) -> None:
+        if self.fail_on == "restart":
+            raise _BoomError("cannot start container")
+
+
+@pytest.mark.parametrize("status, fail_on", [("running", "restart"), ("paused", "restart"),
+                                             ("paused", "unpause")])
+def test_any_failure_once_docker_is_called_is_partial(status: str, fail_on: str) -> None:
+    """Review of PR 9: Docker can stop the container and then fail to start
+    it, with no unpause involved; that is not 'left as found'."""
+    with pytest.raises(adapter.PartialRestartError, match="may now be stopped"):
+        adapter.restart_resolved(_Container(status, fail_on), "rag_db", "target_rag-app",
+                                 "db", 20, _BoomError)
+
+
+def test_a_label_refusal_is_not_partial() -> None:
+    c = _Container("running", "")
+    c.labels["com.docker.compose.service"] = "frontend"
+    with pytest.raises(adapter.DockerAdapterError) as info:
+        adapter.restart_resolved(c, "rag_db", "target_rag-app", "db", 20, _BoomError)
+    assert not isinstance(info.value, adapter.PartialRestartError)

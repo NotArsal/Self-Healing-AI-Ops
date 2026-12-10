@@ -121,6 +121,10 @@ class RestartContainer:
         live = self._live()
         if live.get("status") == "unknown":
             return False, f"{self.container} could not be read: {live.get('error')}"
+        # A second read, after verify_applied's: a container that exited in
+        # between must not resolve the incident (review of PR 9).
+        if live.get("status") != "running":
+            return False, f"{self.container} is {live.get('status')} on the second read"
         if live.get("image") != self.pre_state.get("image"):
             return False, f"{self.container}'s image changed across the restart"
         return True, f"{self.container}: same image, only the process restarted"

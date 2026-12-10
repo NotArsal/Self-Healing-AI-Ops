@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Any
 
 # The ONLY project this adapter may act on.
 SANDBOX_PROJECT = "kavach-sandbox"
@@ -346,24 +347,41 @@ def restart_target_container(name: str, compose_project: str, service: str,
     """Restart one target container; unpause it first if it is paused.
 
     The container is re-resolved by name HERE, at the moment of mutation, and
-    its project and service labels checked then. A failure after the unpause
-    raises PartialRestartError: the target is no longer as it was found.
+    its project and service labels checked then.
     """
     import docker
 
     client = docker.from_env()
+    try:
+        try:
+            c = client.containers.get(name)
+        except docker.errors.DockerException as exc:
+            raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
+        restart_resolved(c, name, compose_project, service, timeout_s,
+                         docker.errors.DockerException)
+    finally:
+        client.close()
+
+
+def restart_resolved(c: Any, name: str, compose_project: str, service: str,
+                     timeout_s: int, docker_error: type[Exception]) -> None:
+    """The mutation itself, on a container already resolved. Separate so its
+    error handling is testable without the SDK (rule 14).
+
+    A failure before any Docker call is a plain DockerAdapterError: nothing
+    changed. Once the unpause or the restart request is sent, Docker may have
+    stopped the container and failed to start it again, so a failure then is
+    PartialRestartError: the change is uncertain, never "left as found"
+    (review of PR 9).
+    """
+    check_target_labels(name, dict(c.labels or {}), compose_project, service)
     unpaused = False
     try:
-        c = client.containers.get(name)
-        check_target_labels(name, dict(c.labels or {}), compose_project, service)
         if c.status == "paused":
             c.unpause()
             unpaused = True
         c.restart(timeout=timeout_s)
-    except docker.errors.DockerException as exc:
-        if unpaused:
-            raise PartialRestartError(
-                f"{name!r} was unpaused, then its restart failed: {exc}") from exc
-        raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
-    finally:
-        client.close()
+    except docker_error as exc:
+        what = "was unpaused, then" if unpaused else "was sent a restart, and"
+        raise PartialRestartError(
+            f"{name!r} {what} its restart failed (it may now be stopped): {exc}") from exc

@@ -231,6 +231,13 @@ export function ActionPlan({
           : "Executed, with the inverse recorded before the write",
       };
     }
+    if (action.mutated) {
+      return {
+        icon: "cross",
+        color: "var(--k-risk-high)",
+        label: "Execution failed after changing the target; its state is unverified",
+      };
+    }
     return {
       icon: "pending",
       color: "var(--k-text-muted)",

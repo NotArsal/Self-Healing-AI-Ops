@@ -151,6 +151,7 @@ export const resolvedIncident: Incident = {
     // Empty for a config repair: only `rollback_prompt` writes files.
     prompts_dir: "",
     executed: true,
+    mutated: false,
     reverted: false,
     prepared_at: "2026-10-04T10:45:44+00:00",
     executed_at: "2026-10-04T10:45:45+00:00",

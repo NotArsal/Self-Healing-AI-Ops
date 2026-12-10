@@ -261,6 +261,9 @@ class ActionOut(BaseModel):
     bytes_written: dict[str, int] = Field(default_factory=dict)
     prompts_dir: str = ""
     executed: bool = False
+    # restart_container: True when Docker was changed even though execution
+    # failed (an unpause, or a restart request that may have stopped it).
+    mutated: bool = False
     reverted: bool = False
     prepared_at: str = ""
     executed_at: str = ""
