@@ -73,6 +73,7 @@ from harness.faults.f01_endpoint_outage import F01EndpointOutage  # noqa: E402
 from harness.faults.f06_retrieval_collapse import F06RetrievalCollapse  # noqa: E402
 from harness.faults.f07_prompt_regression import F07PromptRegression  # noqa: E402
 from harness.faults.f08_config_regression import F08ConfigRegression  # noqa: E402
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach.api.runner import newest_baseline_doc  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
 from kavach.onboarding.manifest import load as load_manifest  # noqa: E402
@@ -261,6 +262,7 @@ def one_run(client: TargetClient, fault_class: str,
 
 
 def main() -> int:
+    refuse_unless_simple_rag("runbook_baseline.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=8)
     ap.add_argument("--seed", type=int, default=None)

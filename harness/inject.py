@@ -203,6 +203,26 @@ def application_service() -> str:
     return spec.application_service if spec else "backend"
 
 
+def refuse_unless_simple_rag(script: str) -> None:
+    """Stop a simple-rag-only experiment pointed at another target.
+
+    The P6 `rca_f0X_live` scripts, `ambiguity_f08` and `closure_ablation` build
+    simple-rag's evidence frame and service list. A target that declares its
+    own `evidence:` (ADR 0038) gets a different frame and service enum from the
+    live runner, so these would record every correct answer as a schema
+    rejection, i.e. "no answer", and the result would look like a model failure.
+    """
+    from kavach.config import get_settings
+    from kavach.onboarding.manifest import load
+
+    path = Path(get_settings().target_path) / "kavach.yaml"
+    if load(path).evidence is not None:
+        raise SystemExit(
+            f"{script} measures simple-rag only, and {path} declares its own evidence "
+            f"(ADR 0038). Point KAVACH_TARGET_PATH at simple-rag, or bench this "
+            f"target with harness/report.py.")
+
+
 def cmd_inject(args: argparse.Namespace) -> int:
     refuse_undeclared([args.fault], declared_faults())
     client = client_for(args.admin_token)

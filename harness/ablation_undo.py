@@ -68,6 +68,7 @@ from harness.faults.f01_endpoint_outage import (  # noqa: E402
     BACKUP,
     F01EndpointOutage,
 )
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach import loop as loop_mod  # noqa: E402
 from kavach.api.runner import newest_baseline_doc, policy_from_manifest  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
@@ -213,6 +214,7 @@ def run_arm(undo_enabled: bool, client: TargetClient) -> Arm:
 
 
 def main() -> int:
+    refuse_unless_simple_rag("ablation_undo.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--json-out",
                     default=str(ROOT / "harness" / "reports" / "ablation-undo.json"))

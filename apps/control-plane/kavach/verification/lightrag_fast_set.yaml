@@ -1,0 +1,129 @@
+# Fast verification set for the LightRAG target.
+#
+# MOVED HERE from the target repository on 2026-12-09 (ADR 0039): Kavach
+# resolves the manifest's `verification.fast.set` inside its own repository,
+# as for Fabric. Re-probed that day through /v1/chat on the Victus: all three
+# cases 20/20 with keyword, no refusal and "### References"
+# (harness/reports/lightrag-probe-step0.json).
+#
+# This is the post-repair gate: the loop may not return RESOLVED until every
+# case here passes. So the one property it must have is that it PASSES ON A
+# HEALTHY SYSTEM - a case the working app fails turns every correct repair
+# into an escalation, which is what happened to the first target on
+# 2026-10-16 when its corpus had drifted.
+#
+# EVERY CASE BELOW WAS PROBED AGAINST THE LIVE HEALTHY TARGET on 2026-11-03
+# before being written here, along with five alternates. All eight candidates
+# passed; the three kept are the three with the most distinctive keywords.
+# Measured latencies are recorded per case.
+
+apiVersion: kavach/v1
+kind: FastVerificationSet
+
+project: lightrag
+
+budget:
+  max_duration_s: 120
+  execution: serial          # never concurrent
+  corpus_fingerprint:        # guards against silent corpus drift
+    chunks: 2
+    files: ["fault-catalogue.md", "safety-engine.md"]
+
+# NOTE ON `sources_block`, AND IT IS WEAKER HERE THAN ON THE FIRST TARGET.
+# `Simple_RAG-Pipeline` appends "**Sources:**" if and only if chunks were
+# retrieved, so the marker is direct evidence of grounding. LightRAG appends
+# a "### References" section that tracks RETRIEVAL, not whether the answer
+# used it: probing two deliberately out-of-corpus questions on 2026-11-03
+# returned a refusal WITH a References block in both cases, because the two
+# corpus documents were still retrieved and the model then declined to answer
+# from them.
+#
+# So the marker still discriminates retrieval collapse (F06 should empty it)
+# but does NOT discriminate a grounded answer from an ungrounded one. It is
+# kept for the former and the limit is recorded here rather than assumed away,
+# because a check believed to prove more than it does is the failure this
+# project keeps rediscovering. `expected_keyword` and `non_refusal` are the
+# load-bearing checks on this target.
+checks:
+  - expected_keyword         # substring, case-insensitive
+  - non_refusal
+  - sources_block
+
+# OBSERVED, not guessed. These are substrings of the actual refusals the live
+# target produced for out-of-corpus questions on 2026-11-03.
+refusal_markers:
+  - "i'm sorry"
+  - "do not have information"
+  - "does not contain"
+  - "not contain any details"
+  - "no information"
+
+sources_marker: "### References"
+
+cases:
+  - id: fv-01
+    question: "What are the four verdicts permit() can return?"
+    expected_keyword: "ALLOW_AUTO"
+    source_document: safety-engine.md
+    grounded_fact: "returns one of four verdicts: ALLOW_AUTO, REQUIRE_SANDBOX, REQUIRE_APPROVAL or DENY"
+    baseline_latency_s: 7.3
+    note: >-
+      The most distinctive keyword available in this corpus: an uppercase
+      identifier that cannot appear by coincidence in a wrong answer, unlike
+      the bare numerals ("five", "ten", "three") the rejected alternates
+      relied on.
+
+  - id: fv-02
+    question: "Over what window does the F01 detector read the error ratio?"
+    expected_keyword: "two-minute"
+    source_document: fault-catalogue.md
+    grounded_fact: "The detector reads an error ratio over a two-minute window"
+    baseline_latency_s: 3.3
+
+  - id: fv-03
+    question: "How is the audit log protected from tampering?"
+    expected_keyword: "hash-chained"
+    source_document: safety-engine.md
+    grounded_fact: "The audit log is append-only and hash-chained"
+    baseline_latency_s: 2.9
+
+# Probed, passing, and NOT used - recorded so the choice is reviewable and so
+# a future maintainer does not have to re-probe to find a replacement.
+rejected_alternates:
+  - question: "How many incident starts per hour does the blast radius allow?"
+    expected_keyword: "five"
+    source_document: safety-engine.md
+    measured_latency_s: 3.6
+    reason: >-
+      Passes, but "five" is four characters and appears in unrelated prose.
+      A wrong answer that happens to contain the word would score as correct.
+  - question: "How many checks does the gate run before an action may execute?"
+    expected_keyword: "ten"
+    source_document: safety-engine.md
+    measured_latency_s: 2.2
+    reason: >-
+      Passes, but "ten" is a substring of "often", "written" and "listen", and
+      the check is a case-insensitive substring match.
+  - question: "How many actions per incident does the blast radius allow?"
+    expected_keyword: "three"
+    source_document: safety-engine.md
+    measured_latency_s: 1.9
+    reason: "Passes; same short-keyword objection as 'five'."
+  - question: "Which fault class was retired because the target has no cache?"
+    expected_keyword: "F04"
+    source_document: fault-catalogue.md
+    measured_latency_s: 2.6
+    reason: >-
+      Viable and distinctive. Held in reserve as the natural replacement if
+      fv-01 ever becomes unusable. Re-probed 2026-12-10 as fv-01's replacement:
+      129/130, no better than fv-01 in the same run, so it was NOT swapped in
+      (ADR 0039, lightrag-fv01-replacement-probe.json).
+  - question: "What are the three operating modes?"
+    expected_keyword: "SIMULATION"
+    source_document: safety-engine.md
+    measured_latency_s: 4.0
+    reason: >-
+      Viable and distinctive; fv-01 preferred because it exercises the same
+      document with a longer keyword. Re-probed 2026-12-10: 127/130, not better
+      than fv-01. Every failure in that run, on all three questions, was a
+      missing "### References" block, never the keyword.

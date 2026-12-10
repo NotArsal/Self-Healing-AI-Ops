@@ -736,3 +736,215 @@ def test_detection_asks_at_once_and_verification_one_at_a_time(
 
     assert inc.status is IncidentStatus.RESOLVED
     assert calls == [True, False], "detection parallel, verification serial"
+
+
+def test_unknown_fault_asks_for_hypotheses_and_still_never_acts(fast_set: Path) -> None:
+    """ADR 0041 phase 1. No detector claims the fault, so the model is asked
+    what it thinks. Even a confident, well-cited answer naming a real class
+    with a repair must not plan, permit or write anything (FR-29)."""
+    t = FakeTarget(BAD_THRESHOLD)
+
+    def q(_url: str, expr: str) -> float | None:
+        if "top_similarity" in expr:
+            return 0.05          # no known detector claims this
+        return promql_for(t)(_url, expr)
+
+    inc = run_once(t, "http://prom", fast_set, q, BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK))
+    assert inc.status is IncidentStatus.ESCALATED
+    assert t.writes == [], "a hypothesis must never become a write"
+    assert inc.planned_action is None
+    assert inc.action == {}
+    assert inc.diagnosed_by == "llm_hypotheses"
+    assert inc.rca["diagnosis"]["fault_class"] == "F06"
+    assert "INSUFFICIENT_EVIDENCE" in inc.escalation_reason
+    assert "LLM hypothesis, not acted on: F06" in inc.escalation_reason
+
+
+def test_unknown_fault_with_no_usable_answer_still_escalates(fast_set: Path) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+
+    def q(_url: str, expr: str) -> float | None:
+        if "top_similarity" in expr:
+            return 0.05
+        return promql_for(t)(_url, expr)
+
+    inc = run_once(t, "http://prom", fast_set, q, BASELINE_THRESHOLD,
+                   rca=_rca_stage("not json"))
+    assert inc.status is IncidentStatus.ESCALATED
+    assert t.writes == []
+    assert "LLM hypothesis" not in inc.escalation_reason
+
+
+# --- ADR 0041 phase 4: a promoted runbook turns an unknown fault into a PLAN --
+
+
+def _unknown_q(t: FakeTarget) -> Callable[[str, str], float | None]:
+    def q(_url: str, expr: str) -> float | None:
+        if "top_similarity" in expr:
+            return 0.05          # no known detector claims this
+        return promql_for(t)(_url, expr)
+    return q
+
+
+_RUNBOOK_PLAN = {"id": 3, "action": "rollback_config", "service": "backend",
+                 "target": BASELINE_THRESHOLD, "score": 1.0,
+                 "from_incident": "INC-OLD"}
+
+
+def _runbook(plan: dict[str, Any] | None) -> Callable[[list[dict[str, Any]]], Any]:
+    seen: list[list[dict[str, Any]]] = []
+
+    def match(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+        seen.append(items)
+        assert items, "the matcher is given the evidence it fingerprints"
+        return plan
+    return match
+
+
+def test_a_matched_runbook_is_proposed_and_waits_for_a_human(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN),
+                   **_gate(tmp_path))
+    assert inc.status is IncidentStatus.AWAITING
+    assert t.writes == [], "a runbook plan is never executed unapproved"
+    assert inc.fault_class == "RUNBOOK:3" and inc.diagnosed_by == "runbook"
+    assert inc.planned_action == "rollback_config"
+    assert inc.decision["verdict"] == "REQUIRE_APPROVAL"
+    assert inc.rca["diagnosis"]["fault_class"] == "F06", "the hypothesis is still kept"
+
+
+def test_a_runbook_plan_waits_even_in_autonomous(fast_set: Path, tmp_path: Path) -> None:
+    gate = _gate(tmp_path)
+    gate["policy"].mode = "AUTONOMOUS"
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN), **gate)
+    assert inc.status is IncidentStatus.AWAITING and t.writes == []
+
+
+def test_an_approved_runbook_plan_executes(fast_set: Path, tmp_path: Path) -> None:
+    from kavach.loop import ApprovedPlan
+    gate = _gate(tmp_path)
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(_RUNBOOK_PLAN), **gate)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert t.writes, "an approved runbook plan is carried out"
+    assert inc.decision["verdict"] == "ALLOW_AUTO"
+
+
+def test_no_matching_runbook_escalates_as_before(fast_set: Path, tmp_path: Path) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(None), **_gate(tmp_path))
+    assert inc.status is IncidentStatus.ESCALATED and t.writes == []
+    assert inc.planned_action is None
+
+
+
+def test_a_partial_restart_is_never_reported_as_left_as_found(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 9: an approved restart that unpaused the container and then
+    failed was escalated as 'target left as found', with no action record."""
+    from kavach.executor.adapters import docker as adapter
+    from kavach.loop import ApprovedPlan
+
+    state = {"status": "paused", "started_at": "T1", "image": "sha:1",
+             "project": "target_rag-app", "service": "db"}
+    monkeypatch.setattr(adapter, "target_container_state", lambda _n: dict(state))
+
+    def partial(*_: str) -> None:
+        raise adapter.PartialRestartError("'rag_db' was unpaused, then its restart failed")
+
+    monkeypatch.setattr(adapter, "restart_target_container", partial)
+    plan = {**_RUNBOOK_PLAN, "action": "restart_container", "service": "db",
+            "target": {"container": "rag_db", "compose_project": "target_rag-app",
+                       "service": "db", "allowed": ["rag_db"]}}
+    gate = _gate(tmp_path)
+    gate["policy"].allowed_actions = frozenset({"restart_container"})
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(plan), **gate)
+    assert parked.status is IncidentStatus.AWAITING
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(plan),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert inc.status is IncidentStatus.ESCALATED
+    assert "WAS changed" in inc.outcome and "left as found" not in inc.outcome
+    assert "rag_db" in inc.outcome
+    assert inc.action["mutated"] is True
+    assert [r["event"] for r in gate["audit"].rows()][-1] == "execute_partial"
+    # It reached the container, so it counts against the limits like a
+    # completed restart (review of PR 9).
+    assert gate["safety"].breaker.state() == {"db/RUNBOOK:3": 1}
+
+
+def test_a_restart_refused_before_any_request_is_not_charged(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A label refusal raises before Docker is asked to do anything."""
+    from kavach.executor.adapters import docker as adapter
+    from kavach.loop import ApprovedPlan
+
+    state = {"id": "c1", "status": "running", "started_at": "T1", "image": "sha:1",
+             "project": "target_rag-app", "service": "db"}
+    monkeypatch.setattr(adapter, "target_container_state", lambda _n: dict(state))
+
+    def refused(*_: str) -> None:
+        raise adapter.DockerAdapterError("'rag_db' was replaced since prepare()")
+
+    monkeypatch.setattr(adapter, "restart_target_container", refused)
+    plan = {**_RUNBOOK_PLAN, "action": "restart_container", "service": "db",
+            "target": {"container": "rag_db", "compose_project": "target_rag-app",
+                       "service": "db", "allowed": ["rag_db"]}}
+    gate = _gate(tmp_path)
+    gate["policy"].allowed_actions = frozenset({"restart_container"})
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(plan), **gate)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(plan),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert inc.status is IncidentStatus.ESCALATED and "left as found" in inc.outcome
+    assert gate["safety"].breaker.state().get("db/RUNBOOK:3", 0) == 0
+
+
+def test_an_executed_action_keeps_its_record_when_the_audit_write_fails(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 9: the action ran, then writing `execute_done` failed. The
+    exception reached the runner, which saved a generic escalation with no
+    action record, so a completed change looked like one never made."""
+    from kavach.loop import ApprovedPlan
+    gate = _gate(tmp_path)
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(_RUNBOOK_PLAN), **gate)
+    real = gate["audit"].append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "execute_done":
+            raise OSError("disk full")
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(gate["audit"], "append", append)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert t.writes, "the action did run"
+    assert inc.status is IncidentStatus.ESCALATED
+    assert inc.action and inc.action["action"] == "rollback_config"
+    assert inc.action["executed"] is True
+    assert "WAS changed" in inc.outcome and "disk full" in inc.escalation_reason

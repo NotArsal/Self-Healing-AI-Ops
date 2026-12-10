@@ -1,0 +1,121 @@
+﻿started 2026-12-10T11:55:45.7881275+05:30
+==============================================================================
+make bench - live metrics over repeated injections
+==============================================================================
+  mode               APPROVAL
+  corpus             {'chunks': 30.0, 'files': 2.0}
+  EXPERIMENT         expecting {'chunks': 30.0, 'files': 2.0}, not the paper's {'chunks': 30.0, 'files': 2.0}; written to ../../harness/reports/bench-simple-rag-5x5-part2.json
+  plan               5 classes x 3 reps = 15 injections
+  estimated runtime  ~3.0h, paced under permit()'s blast radius. Unattended by design.
+
+  RCA model          openai/gpt-oss-120b via groq, backup gemini-2.5-flash via gemini
+
+  rep 1 F01  detect=40.9s llm=F01(0.86)->switch_llm_endpoint resolved=True mttr=70.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F02  detect=321.8s llm=F02(0.93)->switch_llm_endpoint resolved=True mttr=432.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F06  detect=60.7s llm=F06(0.93)->rollback_config resolved=True mttr=93.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F07  detect=14.4s llm=F07(0.92)->rollback_prompt resolved=True mttr=46.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F08  detect=13.8s llm=F08(0.92)->rollback_config resolved=True mttr=49.8 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 45.1 min for the window to slide. Nothing is being reset.
+  rep 2 F01  detect=40.6s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=67.5 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 7.0 min for the window to slide. Nothing is being reset.
+  rep 2 F02  detect=321.9s llm=F02(0.92)->switch_llm_endpoint resolved=True mttr=431.8 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F06  detect=71.7s llm=F06(0.92)->rollback_config resolved=True mttr=106.3 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F07  detect=14.1s llm=F07(0.93)->rollback_prompt resolved=True mttr=49.1 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F08  detect=13.0s llm=F08(0.92)->rollback_config resolved=True mttr=46.0 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 39.0 min for the window to slide. Nothing is being reset.
+  rep 3 F01  detect=28.7s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=55.1 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 13.2 min for the window to slide. Nothing is being reset.
+  rep 3 F02  detect=318.7s llm=F02(0.92)->switch_llm_endpoint resolved=True mttr=429.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 3 F06  detect=60.2s llm=F06(0.92)->rollback_config resolved=True mttr=93.0 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 3 F07  detect=13.6s llm=F07(0.92)->rollback_prompt resolved=True mttr=49.5 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 3 F08  detect=13.3s llm=F08(0.92)->rollback_config resolved=True mttr=49.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+
+==============================================================================
+METRICS  (PRD section 10)
+==============================================================================
+  DENOMINATOR: 5 fault classes x 3 reps = 15 injections, 15 usable
+  Classes: F01, F02, F06, F07, F08. Not the seven PRD section 6
+  assumed: F05 dropped, F03 never had an injector, F09 closed on
+  measurement as not injectable. F02 restored by ADR 0023.
+
+  metric                             value              target
+  detection rate                     100% (15/15)       >= 95%
+  localization (service)             100% (15/15)       >= 80%
+  RCA accuracy (LLM own answer)      100% (15/15)       >= 75%
+    of which: fault class named      100% (15/15)       the figure above
+    no answer returned               0% (0/15)          provider failure, not a class
+    repair action correct            100% (15/15)       no target yet
+    answer is self-consistent        93% (14/15)        measured, NOT enforced
+  auto-resolution rate               100% (15/15)       >= 70% of LOW
+  FALSE HEALING                      0% (0/15)          <= 5%
+  rollback correctness               n/a                100%
+  MTTD (median)                      40.6s              < 30s
+    first verdict (median)           45.6s              detect+RCA+gate, no target
+  MTTR (median)                      67.5s              < 180s
+  audit completeness                 100% (15/15)       100%
+  audit chain intact                 True               True
+  target state clean after run       100% (15/15)       100%
+
+------------------------------------------------------------------------------
+CONDITIONALS (PRD section 10.1) - the part a reviewer asks about
+------------------------------------------------------------------------------
+  P(heal | diagnosis correct)  100% (15/15)
+  P(heal | diagnosis WRONG)    n/a
+  P(heal | NO diagnosis)       n/a
+  P(diagnosis correct | heal)  100% (15/15)
+
+  A high auto-resolution rate next to a high P(heal | wrong) means a
+  symptom-matcher with an LLM attached. Report both or neither.
+
+------------------------------------------------------------------------------
+LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)
+------------------------------------------------------------------------------
+  Every implemented fault lands on `backend`, so this is a 1-way
+  choice dressed as a 5-way one. Stated first because a reviewer
+  finds it in one question.
+    F01 -> backend    3
+    F02 -> backend    3
+    F06 -> backend    3
+    F07 -> backend    3
+    F08 -> backend    3
+
+------------------------------------------------------------------------------
+DETERMINISTIC CROSS-CHECK
+------------------------------------------------------------------------------
+  LLM diagnoses refused: 0/15
+
+------------------------------------------------------------------------------
+CLASS ACCURACY IS NOT ACTION ACCURACY
+------------------------------------------------------------------------------
+                        action right    action wrong    
+  class right           15              0               
+  class wrong           0               0               
+
+  `RCA accuracy` is the class row totals. The top-right cell is the
+  one it cannot see: a correct fault class with a repair that class
+  may not use. The gate catches it; the metric scores it correct.
+
+  fault_name matches its own class code: 14/15
+    F08 emitted with name 'Configuration regression' (catalogue says 'Configuration or environment regression')
+
+  NOTHING IN THE GATE READS THIS. `deterministic_agreement`
+  compares the class CODE; no check compares the name beside
+  it. An incoherent pair is the model contradicting itself,
+  and it can still heal correctly - which is the finding.
+  Enforcing it would reject those diagnoses; that is a
+  decision about the system, not a measurement of it.
+
+------------------------------------------------------------------------------
+THROUGHPUT CEILING (FR-16), measured not assumed
+------------------------------------------------------------------------------
+  permit() allows 5 incident starts per sliding
+  hour and an approved heal costs 1. This bench
+  waited 104 minutes in total to stay
+  underneath it, and under the breaker (3 heals of one
+  class per 30 min). Nothing was reset, raised or disabled.
+  => Kavach performs at most 5 approved heals per hour
+     and halts rather than widening. That is a demo constraint as
+     much as an operational one.
+
+  artifact ..\..\harness\reports\bench-simple-rag-5x5-part2.json
+BENCH-DONE exit 0 2026-12-10T14:27:55.6369490+05:30

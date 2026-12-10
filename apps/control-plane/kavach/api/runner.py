@@ -47,6 +47,9 @@ from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
+from kavach.knowledge.code_evidence import add_code_evidence
+from kavach.knowledge.episodes import add_precedents, fingerprint
+from kavach.knowledge.runbooks import best_runbook
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
@@ -68,9 +71,10 @@ MODE_ORDER: tuple[Mode, ...] = ("SIMULATION", "APPROVAL", "AUTONOMOUS")
 def hypotheses_from(inc: loop.Incident) -> list[dict[str, Any]]:
     """The RCA's chosen fault and the faults it ruled out, as `hypotheses` rows.
 
-    The table was built for the unknown-failure flow (`PRD.md` §8.4), which is
-    not implemented, so nothing wrote to it. Every LLM diagnosis already ranks
-    candidates, though: one chosen, the rest ruled out with a reason (FR-10).
+    The table was built for the unknown-failure flow (`PRD.md` §8.4); since
+    ADR 0041 phase 1 an unknown fault's hypotheses arrive here this way too.
+    Every LLM diagnosis already ranks candidates: one chosen, the rest ruled
+    out with a reason (FR-10).
     Stored as rows, "how often was F06 ruled out, and why" is a query rather
     than a scan of every incident's JSON. `tested` means the chosen repair was
     actually applied and verified; a ruled-out class is never tested.
@@ -388,7 +392,9 @@ class LoopRunner:
                     # than lapse it; approving re-checks the target first.
                     self._awaiting[incident_id] = {  # parked-ok: row stays AWAITING
                         "plan": plan,
-                        "use_rca": plan.diagnosed_by == "llm_rca",
+                        # A runbook plan is matched inside the RCA stage, so
+                        # approving it after a restart needs that stage too.
+                        "use_rca": plan.diagnosed_by in ("llm_rca", "runbook"),
                         "at": str(record.get("detected_at") or ""),
                     }
                     self.audit.append("approval_restored", incident_id=incident_id,
@@ -659,14 +665,15 @@ class LoopRunner:
     def incident(self, incident_id: str) -> loop.Incident | None:
         return self._incidents.get(incident_id)
 
-    def _remember(self, inc: loop.Incident) -> None:
+    def _remember(self, inc: loop.Incident, persist: bool = True) -> None:
         if inc.incident_id not in self._incidents:
             self._order.append(inc.incident_id)
         self._incidents[inc.incident_id] = inc
         while len(self._order) > HISTORY_MAX:
             self._incidents.pop(self._order.pop(0), None)
         # Best-effort. An unreachable database must never stop a heal.
-        self.store.save(inc.to_dict())
+        if persist:
+            self.store.save(inc.to_dict())
 
     # --- running ------------------------------------------------------------
 
@@ -715,10 +722,21 @@ class LoopRunner:
                 declared_services=sorted(services),
                 declared_corpus_chunks=fp.chunks if fp else None,
             )
+            # ADR 0041 phase 2: past human resolutions that look alike. None
+            # recorded leaves the frame byte-identical to before phase 2.
+            # ponytail: reads every episode per diagnosis; index when they number thousands.
+            found = add_precedents(frame, self.store.episodes())
+            # Phase 3: the declared source lines the evidence names. Read-only.
+            code = add_code_evidence(
+                frame, Path(s.target_source_path or s.target_path), manifest.source_files)
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
                     + (f"; {len(frame.problems)} collection problem(s)"
-                       if frame.problems else ""))
+                       if frame.problems else "")
+                    + (f"; {len(found)} precedent(s) from past incidents: "
+                       + ", ".join(i.name for i in found) if found else "")
+                    + (f"; {len(code)} code excerpt(s): "
+                       + ", ".join(i.name for i in code) if code else ""))
             return diagnose(
                 frame, detection, s.confidence_threshold, llm=llm,
                 declared_services=services, prompt_path=prompt_path,
@@ -841,6 +859,7 @@ class LoopRunner:
                         faults=faults,
                         application_service=app_service,
                         llm_latency_slo_s=latency_slo,
+                        runbook=self.runbook_plan,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot
@@ -872,13 +891,11 @@ class LoopRunner:
                         # illegal RUNNING -> APPROVED. The store write follows.
                         self._incidents[incident_id] = result
                         self._running = ""
-                    self._remember(result)
+                    # The row, its decision and its hypotheses commit together.
+                    self._remember(result, persist=False)
+                    self.store.save_outcome(result.to_dict(), result.decision,
+                                            hypotheses_from(result))
                     telemetry.record_incident(result)
-                    if result.decision:
-                        self.store.save_decision(incident_id, result.decision)
-                    hypotheses = hypotheses_from(result)
-                    if hypotheses:
-                        self.store.save_hypotheses(incident_id, hypotheses)
                     ok = result.status is loop.IncidentStatus.RESOLVED
                     # A parked plan is not a failure: it waits for a person.
                     # Sent as "failed", the console drew a red cross and a
@@ -1040,6 +1057,128 @@ class LoopRunner:
                                     f"{new.incident_id}"))
         logger.info("plan approved", incident_id=incident_id, fix_run=new.incident_id)
         return new
+
+    def record_episode(self, incident_id: str, action_taken: str, worked: bool,
+                       note: str) -> dict[str, Any]:
+        """A human's resolution of an escalated incident (ADR 0041 phase 2).
+
+        Only an ESCALATED incident: one Kavach resolved needs no human story,
+        and one still running has none yet. Its stored evidence is
+        fingerprinted so a later unknown fault can find it as a precedent.
+        """
+        inc = self.find(incident_id)
+        if inc is None:
+            raise LookupError(f"{incident_id} not found")
+        if inc.status is not loop.IncidentStatus.ESCALATED:
+            raise ValueError(f"{incident_id} is {inc.status}, not ESCALATED; "
+                             f"only an escalated incident is a human's to resolve")
+        evidence = (inc.rca or {}).get("evidence") or []
+        items = evidence.get("items") or [] if isinstance(evidence, dict) else evidence
+        fp = fingerprint(items)
+        if not fp:
+            raise ValueError(f"{incident_id} has no stored evidence to fingerprint, "
+                             f"so no later incident could ever match it")
+        episode = {
+            "incident_id": incident_id, "fingerprint": sorted(fp),
+            "action_taken": action_taken.strip(), "worked": worked, "note": note.strip(),
+            "hypothesis": dict((inc.rca or {}).get("diagnosis") or {}),
+        }
+        if not self.store.save_episode(episode):
+            raise RuntimeError("the incident store is unavailable; nothing was recorded")
+        self.audit.append("episode_recorded", incident_id=incident_id, actor="operator",
+                          action_taken=episode["action_taken"], worked=worked)
+        return episode
+
+    def promote(self, incident_id: str, action: str, params: dict[str, Any],
+                service: str) -> dict[str, Any]:
+        """A human promotes a resolved episode to a runbook (ADR 0041 phase 4).
+
+        Only an episode whose fix WORKED, and only to a registered action the
+        manifest allows. `restart_container` also needs a container from the
+        manifest's `restartable_containers`. Nothing executes here.
+        """
+        ep = self.store.episode(incident_id)
+        if ep is None:
+            raise LookupError(f"no episode recorded for {incident_id}")
+        if not ep.get("worked"):
+            raise ValueError(f"{incident_id}'s recorded fix did not work; "
+                             f"only a fix that worked can become a runbook")
+        if not registry.knows(action):
+            raise ValueError(f"{action!r} is not a catalogue action: {registry.names()}")
+        manifest = self.manifest()
+        if action not in manifest.allowed_actions:
+            raise ValueError(f"{action!r} is not in this target's allowed_actions")
+        if (action == "restart_container"
+                and params.get("container") not in manifest.restartable_containers):
+            raise ValueError(f"{params.get('container')!r} is not in the manifest's "
+                             f"restartable_containers: {manifest.restartable_containers}")
+        # Every other action takes its target from the manifest/baseline when
+        # the plan is built (`runbook_plan`), so parameters given here would be
+        # stored and audited but never used: refuse them rather than promote a
+        # repair different from the one that will be proposed.
+        if action != "restart_container" and params:
+            raise ValueError(f"{action!r} takes no runbook parameters; its target "
+                             f"comes from the manifest and baseline, got {sorted(params)}")
+        rb = {"incident_id": incident_id, "fingerprint": list(ep["fingerprint"]),
+              "action": action, "params": dict(params), "service": service}
+        # The store commits before the audit file is written, so a crash in
+        # between leaves a durable runbook with no audit row. A retry must
+        # recover THAT change, not add a second active row (review of PR 9):
+        # the same active promotion is reused, and audited only if missing.
+        same = next((x for x in self.store.runbooks()
+                     if x.get("active") and x.get("incident_id") == incident_id
+                     and x.get("action") == action and x.get("params") == dict(params)
+                     and x.get("service") == service), None)
+        rid = same["id"] if same else self.store.save_runbook(rb)
+        if rid is None:
+            raise RuntimeError("the incident store is unavailable; nothing was promoted")
+        if not self._audited("runbook_promoted", rid):
+            self.audit.append("runbook_promoted", incident_id=incident_id, actor="operator",
+                              runbook_id=rid, action=action, params=dict(params))
+        return {**rb, "id": rid, "active": True}
+
+    def _audited(self, event: str, runbook_id: int) -> bool:
+        """Whether the audit log already records `event` for this runbook."""
+        return any(r.get("event") == event and r.get("runbook_id") == runbook_id
+                   for r in self.audit.rows())
+
+    def demote(self, runbook_id: int) -> None:
+        done = self.store.demote_runbook(runbook_id)
+        if done is None:
+            raise RuntimeError(f"the incident store failed; runbook {runbook_id} may still "
+                               f"be active and can still be proposed")
+        if not done:
+            # Already inactive is a retry after a crash between the commit and
+            # the audit row: succeed, and write the row if it is missing.
+            # Only a runbook that does not exist is "not found".
+            gone = next((x for x in self.store.runbooks() if x.get("id") == runbook_id), None)
+            if gone is None or gone.get("active"):
+                raise LookupError(f"no active runbook {runbook_id}")
+            if self._audited("runbook_demoted", runbook_id):
+                return
+        self.audit.append("runbook_demoted", runbook_id=runbook_id, actor="operator")
+
+    def runbook_plan(self, items: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The loop's matcher: the closest active runbook, as a plan, or None.
+
+        The action's target is resolved NOW from the manifest, never from the
+        stored row, so a container since removed from `restartable_containers`
+        is refused when the action is built.
+        """
+        found = best_runbook(fingerprint(items), self.store.runbooks())
+        if found is None:
+            return None
+        rb, score = found
+        if rb["action"] == "restart_container":
+            manifest = self.manifest()
+            target: Any = {"container": rb["params"].get("container"),
+                           "compose_project": manifest.project.compose_project,
+                           "service": rb["service"],
+                           "allowed": list(manifest.restartable_containers)}
+        else:
+            target = self.repair_values().get(rb["action"])
+        return {"id": rb["id"], "action": rb["action"], "service": rb["service"],
+                "target": target, "score": score, "from_incident": rb["incident_id"]}
 
     def reject(self, incident_id: str, reason: str) -> None:
         """A human refused the plan. The reason is required, and recorded.

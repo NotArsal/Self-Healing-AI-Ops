@@ -95,6 +95,7 @@ from harness.faults.f08_config_regression import (  # noqa: E402
     SETTING,
     F08ConfigRegression,
 )
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach.detection import base as det  # noqa: E402
 from kavach.detection import catalogue  # noqa: E402, F401 - registers detectors
 from kavach.llm.client import OllamaClient  # noqa: E402
@@ -362,6 +363,7 @@ def run_arm(name: str, outage_rounds: int, client: TargetClient,
 
 
 def main() -> int:
+    refuse_unless_simple_rag("ambiguity_f08.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--ollama", default="http://127.0.0.1:11434")
     ap.add_argument("--model", default="qwen2.5:7b-instruct")

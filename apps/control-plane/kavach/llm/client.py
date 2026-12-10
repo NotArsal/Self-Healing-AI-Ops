@@ -108,11 +108,18 @@ class OllamaClient:
         base_url: str = "http://localhost:11434",
         model: str = "llama3.2",
         timeout_s: float = 120.0,
+        think: bool | None = None,
     ) -> None:
         assert_not_proxied(base_url)
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout_s = timeout_s
+        # None sends nothing, which is how every live run has called Ollama.
+        # False is for a replay of a "thinking" model (qwen3.5, deepseek-r1):
+        # left on, its reasoning fills the 8192-token window and the answer
+        # comes back empty (measured 2026-12-09). Set only by the model
+        # comparison, which labels every row it affects.
+        self.think = think
 
     def available(self) -> bool:
         try:
@@ -170,6 +177,8 @@ class OllamaClient:
                 "num_ctx": 8192,
             },
         }
+        if self.think is not None:
+            payload["think"] = self.think
         body = json.dumps(payload).encode()
         req = urllib.request.Request(
             f"{self.base_url}/api/chat",

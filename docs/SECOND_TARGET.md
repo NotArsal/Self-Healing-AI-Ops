@@ -1,5 +1,11 @@
 # The second target: LightRAG, onboarded 2026-11-03
 
+> **Update, 2026-12-09:** LightRAG has moved from detection-only to healed. In a 5×5 bench, 20/25
+> runs healed; F06 escalated 5/5 with no wrong repair. See
+> [ADR 0039](decisions/0039-lightrag-to-healing.md). This document is the November detection-only record.
+> §5's warning still holds in a new form: two targets cannot share port 8000. On 2026-12-09 a
+> reboot let `simple-rag` take it and LightRAG crashed; see [`AUDIT_CHECKLIST.md`](AUDIT_CHECKLIST.md) M1–M2.
+
 `REPORT_DRAFT.md` §6 names "one workload" as the project's top threat to
 validity, and §8.3 states that Kavach's architecture is convergent with
 published systems. A second application tests both claims. This document

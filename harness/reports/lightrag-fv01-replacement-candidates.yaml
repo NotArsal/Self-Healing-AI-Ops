@@ -1,0 +1,22 @@
+# Candidates to replace fv-01 in kavach/verification/lightrag_fast_set.yaml.
+# fv-01 failed 2 of 130 checks on the HEALTHY target (lightrag-healthy-fastset-probe.json),
+# which the CodeRabbit review of PR 9 flagged under FR-07c. fv-01 is re-asked as the control.
+# Rule fixed before the run: a replacement needs 0 failures in 130; on a tie, alt-f04
+# (the reserve the fast set already names for this case).
+sources_marker: "### References"
+refusal_markers:
+  - "i'm sorry"
+  - "do not have information"
+  - "does not contain"
+  - "not contain any details"
+  - "no information"
+cases:
+  - id: fv-01
+    question: "What are the four verdicts permit() can return?"
+    expected_keyword: "ALLOW_AUTO"
+  - id: alt-f04
+    question: "Which fault class was retired because the target has no cache?"
+    expected_keyword: "F04"
+  - id: alt-modes
+    question: "What are the three operating modes?"
+    expected_keyword: "SIMULATION"

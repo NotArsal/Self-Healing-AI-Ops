@@ -230,13 +230,23 @@ class SafetyEngine:
         ok("action_known", request.action)
 
         # --- 5. inverse exists
-        if not request.has_inverse:
+        # ADR 0042 (owner's decision, 2026-12-10): an action REGISTERED as
+        # irreversible (only restart_container) is the one exception, and only
+        # to "never runs automatically": it passes here and is forced to a
+        # human at step 11. Every other action without an inverse is denied,
+        # approved or not, exactly as before.
+        irreversible = (not request.has_inverse
+                        and self.registry.irreversible(request.action))
+        if not request.has_inverse and not irreversible:
             return deny(
                 "inverse_recorded",
                 "no inverse captured. An action that cannot be undone never runs "
                 "automatically (ARCHITECTURE.md §6.0)"
             )
-        ok("inverse_recorded", "pre-state witness captured")
+        ok("inverse_recorded",
+           "cannot be undone by design (registered irreversible); runs only on a "
+           "human approval, never automatically" if irreversible
+           else "pre-state witness captured")
 
         # --- 6. unknown-failure gate (FR-29). Never auto, never sandbox-and-run.
         if request.diagnosis_class in ("UNKNOWN", "INSUFFICIENT_EVIDENCE"):
@@ -285,12 +295,21 @@ class SafetyEngine:
         decision.verdict = self._route(
             policy.mode, tier, below_confidence, request.operator_approved
         )
+        # A runbook plan (ADR 0041 phase 4, owner's choice 2026-12-10) comes
+        # from a human-promoted episode matched by similarity, not from a
+        # detector: it always waits for a human, even at LOW in AUTONOMOUS.
+        runbook = request.diagnosis_class.startswith("RUNBOOK:")
+        if ((irreversible or runbook) and not request.operator_approved
+                and decision.verdict is not Verdict.DENY):
+            decision.verdict = Verdict.REQUIRE_APPROVAL
         checks.append(Check(
             "mode_policy", True,
             f"{policy.mode} + {tier}"
             + (" + below-threshold confidence" if below_confidence else "")
             + (f" + approved on {request.operator_approved}"
                if request.operator_approved else "")
+            + (" + irreversible: a human must approve" if irreversible else "")
+            + (" + runbook plan: a human must approve" if runbook else "")
             + f" -> {decision.verdict}"
         ))
         if decision.verdict is not Verdict.ALLOW_AUTO:

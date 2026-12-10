@@ -1,0 +1,21 @@
+# ADR 0039 step 0: the candidates probed on the healthy LightRAG target.
+# The 3 current fast-set cases plus the 5 alternates its fast_set.yaml lists
+# (all passed through /query on 2026-11-03). Copied verbatim, with the set's
+# own refusal and sources markers. Fixed, with the selection rule in ADR 0039,
+# BEFORE any result was seen (2026-12-09).
+refusal_markers:
+  - "i'm sorry"
+  - "do not have information"
+  - "does not contain"
+  - "not contain any details"
+  - "no information"
+sources_marker: "### References"
+cases:
+  - {id: fv-01, question: "What are the four verdicts permit() can return?", expected_keyword: "ALLOW_AUTO"}
+  - {id: fv-02, question: "Over what window does the F01 detector read the error ratio?", expected_keyword: "two-minute"}
+  - {id: fv-03, question: "How is the audit log protected from tampering?", expected_keyword: "hash-chained"}
+  - {id: alt-f04, question: "Which fault class was retired because the target has no cache?", expected_keyword: "F04"}
+  - {id: alt-modes, question: "What are the three operating modes?", expected_keyword: "SIMULATION"}
+  - {id: alt-five, question: "How many incident starts per hour does the blast radius allow?", expected_keyword: "five"}
+  - {id: alt-ten, question: "How many checks does the gate run before an action may execute?", expected_keyword: "ten"}
+  - {id: alt-three, question: "How many actions per incident does the blast radius allow?", expected_keyword: "three"}

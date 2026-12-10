@@ -154,6 +154,25 @@ You are a sentiment analyst.
 Output only one word: positive, negative or neutral.
 """
 
+# LightRAG (ADR 0039): the served answer template replaced by a wrong one.
+# Swept on the Victus 2026-12-09 (harness/sweep_f07_lightrag.py, rule fixed
+# before running), the three fast-set cases three times each:
+#   B one-word sentiment analyst   2 of 9 keywords lost, 9 of 9 References lost  <- chosen
+#   A simple-rag's summary prompt  0 of 9 keywords lost, 9 of 9 References lost
+# qwen2.5:7b answers the user's question whatever the system prompt says, so
+# on this target F07 shows as answers that lose their grounding citations,
+# not as wrong answers; the fast set fails on `sources_block`. The three
+# placeholders are LightRAG's `.format` keys and must stay, or the template
+# raises and F07 becomes an endpoint error.
+LIGHTRAG_DEGRADED_PROMPT = """You are a sentiment analyst.
+Output only one word: positive, negative or neutral.
+{user_prompt}
+Format: {response_type}
+
+---Context---
+{context_data}
+"""
+
 # Which file and which bad text, per target project. A project not listed
 # gets simple-rag's, unchanged.
 class F07Edit(TypedDict, total=False):
@@ -164,6 +183,7 @@ class F07Edit(TypedDict, total=False):
 TARGET_EDITS: dict[str, F07Edit] = {
     "fabric": {"prompt_file": "summarize/system.md",
                "degraded_prompt": FABRIC_DEGRADED_PROMPT},
+    "lightrag": {"degraded_prompt": LIGHTRAG_DEGRADED_PROMPT},
 }
 
 

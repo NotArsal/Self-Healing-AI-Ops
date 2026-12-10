@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Any
 
 # The ONLY project this adapter may act on.
 SANDBOX_PROJECT = "kavach-sandbox"
@@ -272,3 +273,123 @@ def container_logs(container: str, tail: int = 60) -> str:
     except Exception:          # evidence degrades, never fails
         return ""
     return raw.decode("utf-8", "replace")
+
+
+# --- restarting ONE target container (ADR 0042) -------------------------------
+#
+# The first time Kavach acts on a TARGET container rather than the sandbox, by
+# the owner's decision of 2026-12-10. Kept apart from `compose`/`exec_in` above,
+# whose sandbox-only guard is unchanged. This path does exactly one thing,
+# restart (unpausing first if paused), and refuses unless the container's own
+# compose label names the target's project, which `permit()` has already
+# checked against the manifest. The caller also limits it to the manifest's
+# `restartable_containers`.
+
+
+class PartialRestartError(DockerAdapterError):
+    """The container WAS changed (unpaused) before the restart itself failed."""
+
+
+def check_target_labels(name: str, labels: dict[str, str], compose_project: str,
+                        service: str = "") -> None:
+    """Refuse a container that is not plainly the target's. Pure, so testable.
+
+    With `service`, its compose service label must also be that service: the
+    one `permit()` checked against the manifest (review of PR 9). Without it,
+    a same-project container of an undeclared service would pass.
+    """
+    project = labels.get("com.docker.compose.project", "")
+    # Kavach's own project and the sandbox are never a restart target.
+    if not compose_project or compose_project in ("kavach", SANDBOX_PROJECT):
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: {compose_project!r} is not a target project")
+    if project != compose_project:
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: it belongs to compose project "
+            f"{project or '(none)'!r}, not the target's {compose_project!r}")
+    actual = labels.get("com.docker.compose.service", "")
+    if service and actual != service:
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: it runs compose service "
+            f"{actual or '(none)'!r}, not the plan's {service!r}")
+
+
+def target_container_state(name: str) -> dict[str, str]:
+    """Status, start time, image, compose project and service of one container.
+
+    Read-only. Any Docker failure is a DockerAdapterError, so callers handle
+    one error type (review of PR 9).
+    """
+    import docker
+
+    try:
+        client = docker.from_env()
+    except docker.errors.DockerException as exc:
+        raise DockerAdapterError(f"cannot reach Docker to read {name!r}: {exc}") from exc
+    try:
+        c = client.containers.get(name)
+        labels = c.labels or {}
+        return {
+            # The instance, not the name: Compose can replace a container
+            # under the same name (review of PR 9).
+            "id": str(c.id or ""),
+            "status": str(c.status),
+            "started_at": str(c.attrs.get("State", {}).get("StartedAt", "")),
+            "image": str(c.attrs.get("Image", "")),
+            "project": str(labels.get("com.docker.compose.project", "")),
+            "service": str(labels.get("com.docker.compose.service", "")),
+        }
+    except docker.errors.DockerException as exc:
+        raise DockerAdapterError(f"cannot read {name!r}: {exc}") from exc
+    finally:
+        client.close()
+
+
+def restart_target_container(name: str, compose_project: str, service: str,
+                             instance_id: str, timeout_s: int = 20) -> None:
+    """Restart one target container; unpause it first if it is paused.
+
+    The container is re-resolved by name HERE, at the moment of mutation, and
+    its project and service labels checked then, and it must still be the
+    instance `instance_id` that was prepared.
+    """
+    import docker
+
+    client = docker.from_env()
+    try:
+        try:
+            c = client.containers.get(name)
+        except docker.errors.DockerException as exc:
+            raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
+        restart_resolved(c, name, compose_project, service, instance_id, timeout_s,
+                         docker.errors.DockerException)
+    finally:
+        client.close()
+
+
+def restart_resolved(c: Any, name: str, compose_project: str, service: str,
+                     instance_id: str, timeout_s: int, docker_error: type[Exception]) -> None:
+    """The mutation itself, on a container already resolved. Separate so its
+    error handling is testable without the SDK (rule 14).
+
+    A failure before any Docker call is a plain DockerAdapterError: nothing
+    changed. Once the unpause or the restart request is sent, Docker may have
+    stopped the container and failed to start it again, so a failure then is
+    PartialRestartError: the change is uncertain, never "left as found"
+    (review of PR 9).
+    """
+    check_target_labels(name, dict(c.labels or {}), compose_project, service)
+    if not instance_id or str(c.id or "") != instance_id:
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: it is instance {str(c.id or '')[:12]!r}, not "
+            f"the prepared {instance_id[:12]!r}; it was replaced since prepare()")
+    unpaused = False
+    try:
+        if c.status == "paused":
+            c.unpause()
+            unpaused = True
+        c.restart(timeout=timeout_s)
+    except docker_error as exc:
+        what = "was unpaused, then" if unpaused else "was sent a restart, and"
+        raise PartialRestartError(
+            f"{name!r} {what} its restart failed (it may now be stopped): {exc}") from exc

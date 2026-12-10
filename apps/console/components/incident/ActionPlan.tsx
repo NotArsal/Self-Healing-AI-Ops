@@ -226,7 +226,16 @@ export function ActionPlan({
       return {
         icon: "check",
         color: "var(--k-risk-low)",
-        label: "Executed, with the inverse recorded before the write",
+        label: action.action === "restart_container"
+          ? "Executed; a restart has no inverse"
+          : "Executed, with the inverse recorded before the write",
+      };
+    }
+    if (action.mutated) {
+      return {
+        icon: "cross",
+        color: "var(--k-risk-high)",
+        label: "Execution failed after changing the target; its state is unverified",
       };
     }
     return {
@@ -323,7 +332,9 @@ export function ActionPlan({
         </span>
       </p>
       <p className="k-xs k-faint" style={{ margin: 0, overflowWrap: "anywhere" }}>
-        Rollback is automatic on verification failure; manual operator-triggered rollback is not exposed by the API.
+        {action.action === "restart_container"
+          ? "A restart cannot be rolled back. If verification fails the incident is escalated; inspect the container and the services that depend on it."
+          : "Rollback is automatic on verification failure; manual operator-triggered rollback is not exposed by the API."}
       </p>
     </div>
   );

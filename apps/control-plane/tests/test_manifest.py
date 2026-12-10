@@ -195,3 +195,20 @@ def test_an_empty_allow_list_is_still_valid() -> None:
 def test_real_manifest_round_trips_as_yaml() -> None:
     raw = yaml.safe_load(TARGET_MANIFEST.read_text(encoding="utf-8"))
     assert Manifest.model_validate(raw).project.name == "simple-rag"
+
+
+def test_source_files_default_to_none_read() -> None:
+    assert Manifest.model_validate(_good()).source_files == []
+
+
+@pytest.mark.parametrize("bad", ["../x.py", "/etc/passwd", "a/../b.py", "C:/x.py",
+                                 "backend\\db.py", "backend/*.py", ""])
+def test_source_files_cannot_leave_the_target(bad: str) -> None:
+    with pytest.raises(ValueError, match="source_files"):
+        Manifest.model_validate({**_good(), "source_files": ["backend/db.py", bad]})
+
+
+def test_no_container_is_restartable_unless_listed() -> None:
+    assert Manifest.model_validate(_good()).restartable_containers == []
+    with pytest.raises(ValueError, match="restartable_containers"):
+        Manifest.model_validate({**_good(), "restartable_containers": ["rag_db; rm -rf /"]})

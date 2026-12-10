@@ -50,6 +50,7 @@ from harness.faults.f01_endpoint_outage import (  # noqa: E402
     PRIMARY,
     F01EndpointOutage,
 )
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach.detection import base as det  # noqa: E402
 from kavach.detection import catalogue  # noqa: E402, F401 - registers detectors
 from kavach.llm.client import OllamaClient  # noqa: E402
@@ -92,6 +93,7 @@ def corpus() -> dict[str, float | None]:
 
 
 def main() -> int:
+    refuse_unless_simple_rag("rca_f01_live.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--ollama", default="http://127.0.0.1:11434")
     ap.add_argument("--model", default="llama3.2")

@@ -1,0 +1,22 @@
+{
+  "groq:openai/gpt-oss-120b": {
+    "frames": 10,
+    "answered": 10,
+    "correct": 7,
+    "wrong": 3,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 3,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/0",
+      "F02": "0/0",
+      "F06": "3/5",
+      "F07": "0/0",
+      "F08": "4/5"
+    },
+    "replay_agrees_with_live": "6/10",
+    "median_latency_s": 25.615
+  }
+}
