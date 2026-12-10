@@ -47,6 +47,7 @@ from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
+from kavach.knowledge.episodes import add_precedents, fingerprint
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
@@ -717,10 +718,16 @@ class LoopRunner:
                 declared_services=sorted(services),
                 declared_corpus_chunks=fp.chunks if fp else None,
             )
+            # ADR 0041 phase 2: past human resolutions that look alike. None
+            # recorded leaves the frame byte-identical to before phase 2.
+            # ponytail: reads every episode per diagnosis; index when they number thousands.
+            found = add_precedents(frame, self.store.episodes())
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
                     + (f"; {len(frame.problems)} collection problem(s)"
-                       if frame.problems else ""))
+                       if frame.problems else "")
+                    + (f"; {len(found)} precedent(s) from past incidents: "
+                       + ", ".join(i.name for i in found) if found else ""))
             return diagnose(
                 frame, detection, s.confidence_threshold, llm=llm,
                 declared_services=services, prompt_path=prompt_path,
@@ -1040,6 +1047,37 @@ class LoopRunner:
                                     f"{new.incident_id}"))
         logger.info("plan approved", incident_id=incident_id, fix_run=new.incident_id)
         return new
+
+    def record_episode(self, incident_id: str, action_taken: str, worked: bool,
+                       note: str) -> dict[str, Any]:
+        """A human's resolution of an escalated incident (ADR 0041 phase 2).
+
+        Only an ESCALATED incident: one Kavach resolved needs no human story,
+        and one still running has none yet. Its stored evidence is
+        fingerprinted so a later unknown fault can find it as a precedent.
+        """
+        inc = self.find(incident_id)
+        if inc is None:
+            raise LookupError(f"{incident_id} not found")
+        if inc.status is not loop.IncidentStatus.ESCALATED:
+            raise ValueError(f"{incident_id} is {inc.status}, not ESCALATED; "
+                             f"only an escalated incident is a human's to resolve")
+        evidence = (inc.rca or {}).get("evidence") or []
+        items = evidence.get("items") or [] if isinstance(evidence, dict) else evidence
+        fp = fingerprint(items)
+        if not fp:
+            raise ValueError(f"{incident_id} has no stored evidence to fingerprint, "
+                             f"so no later incident could ever match it")
+        episode = {
+            "incident_id": incident_id, "fingerprint": sorted(fp),
+            "action_taken": action_taken.strip(), "worked": worked, "note": note.strip(),
+            "hypothesis": dict((inc.rca or {}).get("diagnosis") or {}),
+        }
+        if not self.store.save_episode(episode):
+            raise RuntimeError("the incident store is unavailable; nothing was recorded")
+        self.audit.append("episode_recorded", incident_id=incident_id, actor="operator",
+                          action_taken=episode["action_taken"], worked=worked)
+        return episode
 
     def reject(self, incident_id: str, reason: str) -> None:
         """A human refused the plan. The reason is required, and recorded.

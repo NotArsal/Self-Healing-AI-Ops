@@ -447,6 +447,22 @@ class RejectRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+class EpisodeRequest(BaseModel):
+    """What a human did about an escalated incident (ADR 0041 phase 2)."""
+
+    action_taken: str = Field(min_length=3, max_length=2000)
+    worked: bool
+    note: str = Field(default="", max_length=2000)
+
+
+class EpisodeOut(BaseModel):
+    incident_id: str
+    fingerprint: list[str]
+    action_taken: str
+    worked: bool
+    note: str = ""
+
+
 class FleetMetrics(BaseModel):
     """The aggregates the console cannot compute from memory.
 

@@ -26,7 +26,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from kavach.db.models import Base, Hypothesis, Incident, LoopEvent, RiskDecision
+from kavach.db.models import Base, Episode, Hypothesis, Incident, LoopEvent, RiskDecision
 
 logger = structlog.get_logger(__name__)
 
@@ -288,6 +288,45 @@ class IncidentStore:
                     select(Incident).where(Incident.status.in_(statuses))
                 ).scalars().all()
                 out = [dict(r.payload) for r in rows]
+        return out
+
+    def save_episode(self, episode: dict[str, Any]) -> bool:
+        """Record or replace a human's resolution of one incident.
+
+        True only once the row is flushed: a missing incident (foreign key)
+        fails there, and `_session` swallows it, so `ok` stays False.
+        """
+        ok = False
+        with self._session() as session:
+            if session is None:
+                return False
+            session.merge(Episode(
+                incident_id=str(episode["incident_id"]),
+                fingerprint=sorted(episode.get("fingerprint") or []),
+                action_taken=str(episode.get("action_taken") or ""),
+                worked=bool(episode.get("worked")),
+                note=str(episode.get("note") or ""),
+                hypothesis=json_safe(dict(episode.get("hypothesis") or {})),
+            ))
+            session.flush()
+            ok = True
+        return ok
+
+    def episodes(self) -> list[dict[str, Any]]:
+        """Every recorded episode, newest first."""
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                rows = session.execute(
+                    select(Episode).order_by(Episode.at.desc())
+                ).scalars().all()
+                out = [
+                    {"incident_id": r.incident_id, "fingerprint": list(r.fingerprint),
+                     "action_taken": r.action_taken, "worked": r.worked,
+                     "note": r.note, "hypothesis": dict(r.hypothesis),
+                     "at": r.at.isoformat() if r.at else ""}
+                    for r in rows
+                ]
         return out
 
     def hypotheses(self, incident_id: str) -> list[dict[str, Any]]:

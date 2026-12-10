@@ -291,6 +291,17 @@ def test_too_few_citations_is_rejected() -> None:
     assert "schema validation" in r.error
 
 
+def test_a_past_incident_precedent_does_not_count_as_evidence() -> None:
+    """ADR 0041: EV-P is a different incident, so it cannot fill the minimum."""
+    frame = collapsed_frame()
+    frame.add(eid="EV-P01", kind="precedent", name="INC-OLD", value="restarted db")
+    r = run({**GOOD_DIAGNOSIS, "evidence_ids": ["EV-M02", "EV-P01"]}, frame=frame)
+    assert not r.approved
+    assert any("precedents not counted" in x for x in r.rejection_reasons)
+    ok = run({**GOOD_DIAGNOSIS, "evidence_ids": ["EV-M02", "EV-M03", "EV-P01"]}, frame=frame)
+    assert ok.approved
+
+
 def test_duplicate_citations_do_not_count_as_two() -> None:
     r = run({**GOOD_DIAGNOSIS, "evidence_ids": ["EV-M01", "EV-M01"]})
     assert not r.approved

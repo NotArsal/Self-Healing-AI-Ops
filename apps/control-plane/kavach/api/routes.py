@@ -598,6 +598,25 @@ async def reject(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/incidents/{incident_id}/episode", response_model=s.EpisodeOut,
+             status_code=201)
+async def record_episode(
+    incident_id: str,
+    body: s.EpisodeRequest,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.EpisodeOut:
+    """Record what a human did about an escalated incident. Executes nothing."""
+    try:
+        ep = runner.record_episode(incident_id, body.action_taken, body.worked, body.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return s.EpisodeOut(**{k: ep[k] for k in s.EpisodeOut.model_fields})
+
+
 @router.get("/metrics", response_model=s.FleetMetrics)
 async def fleet_metrics(
     runner: Annotated[LoopRunner, Depends(get_runner)],

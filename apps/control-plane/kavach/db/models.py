@@ -123,6 +123,27 @@ class Hypothesis(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class Episode(Base):
+    """What a human did about an escalated incident (ADR 0041 phase 2).
+
+    One row per incident, keyed by it. `fingerprint` is the token set from
+    `knowledge/episodes.py`, stored as a list. A later unknown fault is shown
+    the closest episodes as precedents; nothing here executes anything.
+    """
+
+    __tablename__ = "episodes"
+
+    incident_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("incidents.incident_id", ondelete="CASCADE"), primary_key=True
+    )
+    fingerprint: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    action_taken: Mapped[str] = mapped_column(Text)
+    worked: Mapped[bool] = mapped_column()
+    note: Mapped[str] = mapped_column(Text, default="")
+    hypothesis: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class LoopEvent(Base):
     """One timeline line, exactly as the console received it.
 
