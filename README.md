@@ -55,7 +55,7 @@ Each target is a separate repository beside this one, with its own `kavach.yaml`
 | Target | Path | Result | Record |
 |---|---|---|---|
 | `simple-rag` | `.../EDI/Target_RAG-App` | The table above | [0002](docs/decisions/0002-target-is-external-repo.md) |
-| LightRAG | `.../EDI/targets/lightrag` | **20/25 healed**, 0 false heals. F06 0/5, every one escalated without a wrong repair | [0039](docs/decisions/0039-lightrag-to-healing.md), [0040](docs/decisions/0040-f06-rerank-setting-belongs-to-f06.md) |
+| LightRAG | `.../EDI/targets/lightrag` | Bench 1: **20/25 healed**, 0 false heals. Bench 2: **20/25 healed**, **1 false heal** (F07; Kavach's check passed, the independent re-check failed one question; the healthy app fails that re-check 1.5% of the time, so it fits that background rate but is counted). F06 0/5 in both, every one escalated without a wrong repair | [0039](docs/decisions/0039-lightrag-to-healing.md), [0040](docs/decisions/0040-f06-rerank-setting-belongs-to-f06.md) |
 | Fabric (not a RAG app) | `.../EDI/targets/fabric` | **16/20 healed**, 0 false heals. F01 1/5, a bench warm-up flaw since fixed | [0036](docs/decisions/0036-fabric-as-a-target.md) |
 | Agent Zero | — | **Not benched.** Step 0 failed with both models; recorded as the result | [0037](docs/decisions/0037-agent-zero-as-a-target.md) |
 
