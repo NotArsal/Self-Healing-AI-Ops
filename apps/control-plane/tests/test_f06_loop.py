@@ -846,3 +846,40 @@ def test_no_matching_runbook_escalates_as_before(fast_set: Path, tmp_path: Path)
                    rca=_rca_stage(_RCA_OK), runbook=_runbook(None), **_gate(tmp_path))
     assert inc.status is IncidentStatus.ESCALATED and t.writes == []
     assert inc.planned_action is None
+
+
+
+def test_a_partial_restart_is_never_reported_as_left_as_found(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 9: an approved restart that unpaused the container and then
+    failed was escalated as 'target left as found', with no action record."""
+    from kavach.executor.adapters import docker as adapter
+    from kavach.loop import ApprovedPlan
+
+    state = {"status": "paused", "started_at": "T1", "image": "sha:1",
+             "project": "target_rag-app", "service": "db"}
+    monkeypatch.setattr(adapter, "target_container_state", lambda _n: dict(state))
+
+    def partial(*_: str) -> None:
+        raise adapter.PartialRestartError("'rag_db' was unpaused, then its restart failed")
+
+    monkeypatch.setattr(adapter, "restart_target_container", partial)
+    plan = {**_RUNBOOK_PLAN, "action": "restart_container", "service": "db",
+            "target": {"container": "rag_db", "compose_project": "target_rag-app",
+                       "service": "db", "allowed": ["rag_db"]}}
+    gate = _gate(tmp_path)
+    gate["policy"].allowed_actions = frozenset({"restart_container"})
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(plan), **gate)
+    assert parked.status is IncidentStatus.AWAITING
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(plan),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert inc.status is IncidentStatus.ESCALATED
+    assert "WAS changed" in inc.outcome and "left as found" not in inc.outcome
+    assert "rag_db" in inc.outcome
+    assert inc.action["mutated"] is True
+    assert [r["event"] for r in gate["audit"].rows()][-1] == "execute_partial"

@@ -13,20 +13,20 @@ from kavach.executor.base import MEDIUM, ActionError, registry
 from kavach.target import TargetClient
 
 NO_CLIENT = cast(TargetClient, None)
-TARGET = {"container": "rag_db", "compose_project": "target_rag-app",
+TARGET = {"container": "rag_db", "compose_project": "target_rag-app", "service": "db",
           "allowed": ["rag_db", "rag_backend"]}
 
 
 class FakeDocker:
     def __init__(self, status: str = "exited") -> None:
         self.state = {"status": status, "started_at": "T1", "image": "sha:1",
-                      "project": "target_rag-app"}
+                      "project": "target_rag-app", "service": "db"}
         self.restarts: list[tuple[str, str]] = []
 
     def read(self, name: str) -> dict[str, str]:
         return dict(self.state)
 
-    def restart(self, name: str, project: str) -> None:
+    def restart(self, name: str, project: str, service: str) -> None:
         self.restarts.append((name, project))
         self.state.update(status="running", started_at="T2")
 
@@ -129,3 +129,57 @@ def test_its_record_is_valid_api_output(fake: FakeDocker) -> None:
     from kavach.executor.config_rollback import idempotency_key
     assert out.idempotency_key == idempotency_key(
         "INC-1", cr.ACTION_NAME, {"container": "rag_db"})
+
+
+
+# --- review of PR 9 -----------------------------------------------------------
+
+
+def test_a_same_project_container_of_another_service_is_refused(fake: FakeDocker) -> None:
+    """The project label alone let a container of an undeclared service pass."""
+    fake.state["service"] = "frontend"
+    with pytest.raises(ActionError, match="compose service 'frontend'"):
+        cr.build_restart("INC-1", NO_CLIENT, TARGET)
+    assert fake.restarts == [], "refused before any mutation"
+    with pytest.raises(adapter.DockerAdapterError, match="not the plan's 'db'"):
+        adapter.check_target_labels("rag_db", {"com.docker.compose.project": "target_rag-app",
+                                               "com.docker.compose.service": "frontend"},
+                                    "target_rag-app", "db")
+
+
+def test_a_plan_without_a_service_cannot_be_built(fake: FakeDocker) -> None:
+    with pytest.raises(ActionError, match="service"):
+        cr.build_restart("INC-1", NO_CLIENT, {**TARGET, "service": ""})
+
+
+def test_a_failed_read_after_the_restart_keeps_the_record(
+    fake: FakeDocker, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = cr.build_restart("INC-1", NO_CLIENT, TARGET)
+
+    def gone(_name: str) -> dict[str, str]:
+        raise adapter.DockerAdapterError("cannot read 'rag_db': socket closed")
+
+    monkeypatch.setattr(adapter, "target_container_state", gone)
+    a.execute(NO_CLIENT)                       # must not raise: the restart happened
+    assert a.executed and a.mutated
+    assert a.post_state["status"] == "unknown"
+    ok, detail = a.verify_applied(NO_CLIENT)
+    assert not ok and "unknown" in detail
+    assert not a.unchanged_elsewhere(NO_CLIENT)[0]
+
+
+def test_an_unpause_then_failed_restart_is_marked_as_a_change(
+    fake: FakeDocker, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = cr.build_restart("INC-1", NO_CLIENT, TARGET)
+
+    def partial(*_: str) -> None:
+        raise adapter.PartialRestartError("'rag_db' was unpaused, then its restart failed")
+
+    monkeypatch.setattr(adapter, "restart_target_container", partial)
+    with pytest.raises(ActionError):
+        a.execute(NO_CLIENT)
+    assert a.mutated and not a.executed
+    assert a.to_dict()["mutated"] is True
+

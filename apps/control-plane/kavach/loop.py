@@ -890,7 +890,19 @@ def run_once(
         _notify(on_event, "repair", "failed", f"action failed: {exc}")
         transition(inc, IncidentStatus.ESCALATED)
         inc.escalation_reason = f"action failed: {exc}"
-        inc.outcome = "escalated; target left as found"
+        if getattr(action, "mutated", False):
+            # The action changed the target before it failed (a restart that
+            # unpaused, then failed): keep its record and say so, never
+            # "left as found" (review of PR 9).
+            inc.action = action.to_dict()
+            if audit:
+                audit.append("execute_partial", **action.to_dict())
+            inc.outcome = (f"escalated; the target WAS changed before {action.name} "
+                           f"failed and was not verified; inspect "
+                           f"{getattr(action, 'container', inc.service)} and the "
+                           f"services that depend on it")
+        else:
+            inc.outcome = "escalated; target left as found"
         return inc
 
     if safety is not None:

@@ -109,7 +109,7 @@ def test_the_matcher_plans_with_fresh_manifest_values(runner: Any) -> None:
     plan = r.runbook_plan(items)
     assert plan is not None and plan["action"] == "restart_container"
     assert plan["target"] == {"container": "rag_db", "compose_project": "target_rag-app",
-                              "allowed": ["rag_db"]}
+                              "service": "db", "allowed": ["rag_db"]}
     assert r.runbook_plan(items[:1]) is None, "a loose match is not a plan"
 
 

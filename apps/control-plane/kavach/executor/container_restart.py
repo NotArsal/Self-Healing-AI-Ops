@@ -28,12 +28,16 @@ ACTION_NAME = "restart_container"
 
 
 class RestartContainer:
-    def __init__(self, incident_id: str, container: str, compose_project: str) -> None:
+    def __init__(self, incident_id: str, container: str, compose_project: str,
+                 service: str = "") -> None:
         self.incident_id = incident_id
         self.name = ACTION_NAME
         self.risk_tier = MEDIUM
         self.container = container
         self.compose_project = compose_project
+        # The plan's service, which permit() checked against the manifest; the
+        # container's live compose service label must be this one.
+        self.service = service
         self.target_settings: dict[str, Any] = {"container": container}
         self.idem_key = idempotency_key(incident_id, ACTION_NAME, self.target_settings)
         # Empty on purpose: the loop reads "no inverse" from this, and that is
@@ -45,26 +49,47 @@ class RestartContainer:
         self.pre_state: dict[str, str] = {}
         self.post_state: dict[str, str] = {}
         self.executed = False
+        # True when Docker was changed even though execute() failed (an
+        # unpause before a failed restart): the loop must not report the
+        # target "left as found".
+        self.mutated = False
         self.reverted = False
         self.prepared_at = ""
         self.executed_at = ""
         self.error = ""
 
     def prepare(self, client: TargetClient) -> None:  # noqa: ARG002
-        self.pre_state = adapter.target_container_state(self.container)
+        """Read-only. Refuses before any mutation, so 'left as found' is true."""
+        try:
+            self.pre_state = adapter.target_container_state(self.container)
+            adapter.check_target_labels(
+                self.container, {"com.docker.compose.project": self.pre_state.get("project", ""),
+                                 "com.docker.compose.service": self.pre_state.get("service", "")},
+                self.compose_project, self.service)
+        except adapter.DockerAdapterError as exc:
+            self.error = str(exc)
+            raise ActionError(str(exc)) from exc
         self.prepared_at = datetime.now(UTC).isoformat()
 
     def execute(self, client: TargetClient) -> None:  # noqa: ARG002
         if not self.pre_state:
             raise ActionError("restart_container executed before prepare()")
         try:
-            adapter.restart_target_container(self.container, self.compose_project)
+            adapter.restart_target_container(self.container, self.compose_project, self.service)
+        except adapter.PartialRestartError as exc:
+            self.error = str(exc)
+            self.mutated = True
+            self._live()
+            raise ActionError(str(exc)) from exc
         except adapter.DockerAdapterError as exc:
             self.error = str(exc)
             raise ActionError(str(exc)) from exc
         self.executed = True
+        self.mutated = True
         self.executed_at = datetime.now(UTC).isoformat()
-        self.post_state = adapter.target_container_state(self.container)
+        # The restart is done. A failed read now must not lose that: the
+        # state is recorded as unknown and verification fails on it.
+        self._live()
 
     def invert(self, client: TargetClient) -> None:  # noqa: ARG002
         """No inverse exists. Recorded, not faked."""
@@ -72,8 +97,12 @@ class RestartContainer:
 
     def _live(self) -> dict[str, str]:
         """Read now, not the snapshot from execute(): verification must see the
-        container as it is when it is checked."""
-        self.post_state = adapter.target_container_state(self.container)
+        container as it is when it is checked. A failed read is 'unknown',
+        never an exception: after a restart there is a record to keep."""
+        try:
+            self.post_state = adapter.target_container_state(self.container)
+        except adapter.DockerAdapterError as exc:
+            self.post_state = {"status": "unknown", "error": str(exc)}
         return self.post_state
 
     def verify_applied(self, client: TargetClient) -> tuple[bool, str]:  # noqa: ARG002
@@ -89,7 +118,10 @@ class RestartContainer:
                        f"(ADR 0042)")
 
     def unchanged_elsewhere(self, client: TargetClient) -> tuple[bool, str]:  # noqa: ARG002
-        if self._live().get("image") != self.pre_state.get("image"):
+        live = self._live()
+        if live.get("status") == "unknown":
+            return False, f"{self.container} could not be read: {live.get('error')}"
+        if live.get("image") != self.pre_state.get("image"):
             return False, f"{self.container}'s image changed across the restart"
         return True, f"{self.container}: same image, only the process restarted"
 
@@ -101,14 +133,14 @@ class RestartContainer:
             "requested_settings": self.target_settings,
             "inverse_settings": self.inverse_settings,
             "pre_state": self.pre_state, "post_state": self.post_state,
-            "executed": self.executed, "reverted": self.reverted,
+            "executed": self.executed, "mutated": self.mutated, "reverted": self.reverted,
             "prepared_at": self.prepared_at, "executed_at": self.executed_at,
             "error": self.error,
         }
 
 
 def build_restart(incident_id: str, client: TargetClient, target: Any) -> RestartContainer:
-    """`target` is {"container", "compose_project", "allowed"}, from the runner.
+    """`target` is {"container", "compose_project", "service", "allowed"}, from the runner.
 
     `allowed` is the manifest's `restartable_containers`, read when the plan is
     made, so a container removed from the manifest is refused even if an old
@@ -121,6 +153,10 @@ def build_restart(incident_id: str, client: TargetClient, target: Any) -> Restar
     if name not in list(target.get("allowed") or []):
         raise ActionError(f"{name!r} is not in the manifest's restartable_containers: "
                           f"{sorted(target.get('allowed') or [])}")
-    action = RestartContainer(incident_id, name, str(target.get("compose_project") or ""))
+    if not target.get("service"):
+        raise ActionError("restart_container needs the plan's service, to check the "
+                          "container's live compose service label against it")
+    action = RestartContainer(incident_id, name, str(target.get("compose_project") or ""),
+                              str(target["service"]))
     action.prepare(client)
     return action

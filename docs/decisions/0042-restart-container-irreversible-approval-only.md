@@ -78,3 +78,19 @@ Both are in `loop.py` (`wait_healthy`, `corpus_reference`) with their own tests.
 
 `make check` at 298fbfd: 1010 Python passed, 2 skipped; 197 vitest. One live success is a demonstration
 of the mechanism, not a measured rate; the experiment in ADR 0041 is what would measure it.
+
+## Amendment 2026-12-10: three gaps found in review (PR 9), closed with the owner's approval
+
+1. **Service identity.** The adapter checked only the compose *project* label, so a same-project
+   container running an undeclared service would pass. The plan's service (the one `permit()` checked
+   against the manifest) now travels in the action's target, and the container's live
+   `com.docker.compose.service` label must equal it: checked read-only in `prepare()`, and again on the
+   container re-resolved by name at the moment of mutation. Live check: `rag_db` reports service `db`;
+   runbook 1 names `db`, so it still matches.
+2. **A failed read after the restart.** The restart succeeded but a failed state read raised past the
+   loop and lost the record. Reads now fail as `DockerAdapterError`; after the restart a failed read is
+   recorded as status `unknown`, and verification fails on it rather than raising.
+3. **A partial restart.** If the container was unpaused and the restart then failed, the loop said
+   "target left as found". The adapter now raises `PartialRestartError`; the action is marked
+   `mutated`, its record is kept, `execute_partial` is audited, and the outcome names the container and
+   its dependents for inspection.

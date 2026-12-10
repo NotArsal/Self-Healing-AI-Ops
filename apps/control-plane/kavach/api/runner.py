@@ -1148,6 +1148,7 @@ class LoopRunner:
             manifest = self.manifest()
             target: Any = {"container": rb["params"].get("container"),
                            "compose_project": manifest.project.compose_project,
+                           "service": rb["service"],
                            "allowed": list(manifest.restartable_containers)}
         else:
             target = self.repair_values().get(rb["action"])

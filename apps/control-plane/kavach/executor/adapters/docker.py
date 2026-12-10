@@ -285,8 +285,18 @@ def container_logs(container: str, tail: int = 60) -> str:
 # `restartable_containers`.
 
 
-def check_target_labels(name: str, labels: dict[str, str], compose_project: str) -> None:
-    """Refuse a container that is not plainly the target's. Pure, so testable."""
+class PartialRestartError(DockerAdapterError):
+    """The container WAS changed (unpaused) before the restart itself failed."""
+
+
+def check_target_labels(name: str, labels: dict[str, str], compose_project: str,
+                        service: str = "") -> None:
+    """Refuse a container that is not plainly the target's. Pure, so testable.
+
+    With `service`, its compose service label must also be that service: the
+    one `permit()` checked against the manifest (review of PR 9). Without it,
+    a same-project container of an undeclared service would pass.
+    """
     project = labels.get("com.docker.compose.project", "")
     # Kavach's own project and the sandbox are never a restart target.
     if not compose_project or compose_project in ("kavach", SANDBOX_PROJECT):
@@ -296,37 +306,64 @@ def check_target_labels(name: str, labels: dict[str, str], compose_project: str)
         raise DockerAdapterError(
             f"refusing to restart {name!r}: it belongs to compose project "
             f"{project or '(none)'!r}, not the target's {compose_project!r}")
+    actual = labels.get("com.docker.compose.service", "")
+    if service and actual != service:
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: it runs compose service "
+            f"{actual or '(none)'!r}, not the plan's {service!r}")
 
 
 def target_container_state(name: str) -> dict[str, str]:
-    """Status, start time, image and compose project of one container. Read-only."""
+    """Status, start time, image, compose project and service of one container.
+
+    Read-only. Any Docker failure is a DockerAdapterError, so callers handle
+    one error type (review of PR 9).
+    """
     import docker
 
-    client = docker.from_env()
+    try:
+        client = docker.from_env()
+    except docker.errors.DockerException as exc:
+        raise DockerAdapterError(f"cannot reach Docker to read {name!r}: {exc}") from exc
     try:
         c = client.containers.get(name)
+        labels = c.labels or {}
         return {
             "status": str(c.status),
             "started_at": str(c.attrs.get("State", {}).get("StartedAt", "")),
             "image": str(c.attrs.get("Image", "")),
-            "project": str((c.labels or {}).get("com.docker.compose.project", "")),
+            "project": str(labels.get("com.docker.compose.project", "")),
+            "service": str(labels.get("com.docker.compose.service", "")),
         }
+    except docker.errors.DockerException as exc:
+        raise DockerAdapterError(f"cannot read {name!r}: {exc}") from exc
     finally:
         client.close()
 
 
-def restart_target_container(name: str, compose_project: str, timeout_s: int = 20) -> None:
-    """Restart one target container; unpause it first if it is paused."""
+def restart_target_container(name: str, compose_project: str, service: str,
+                             timeout_s: int = 20) -> None:
+    """Restart one target container; unpause it first if it is paused.
+
+    The container is re-resolved by name HERE, at the moment of mutation, and
+    its project and service labels checked then. A failure after the unpause
+    raises PartialRestartError: the target is no longer as it was found.
+    """
     import docker
 
     client = docker.from_env()
+    unpaused = False
     try:
         c = client.containers.get(name)
-        check_target_labels(name, dict(c.labels or {}), compose_project)
+        check_target_labels(name, dict(c.labels or {}), compose_project, service)
         if c.status == "paused":
             c.unpause()
+            unpaused = True
         c.restart(timeout=timeout_s)
     except docker.errors.DockerException as exc:
+        if unpaused:
+            raise PartialRestartError(
+                f"{name!r} was unpaused, then its restart failed: {exc}") from exc
         raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
     finally:
         client.close()
