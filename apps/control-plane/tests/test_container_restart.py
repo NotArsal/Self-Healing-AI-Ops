@@ -19,14 +19,14 @@ TARGET = {"container": "rag_db", "compose_project": "target_rag-app", "service":
 
 class FakeDocker:
     def __init__(self, status: str = "exited") -> None:
-        self.state = {"status": status, "started_at": "T1", "image": "sha:1",
+        self.state = {"id": "c1", "status": status, "started_at": "T1", "image": "sha:1",
                       "project": "target_rag-app", "service": "db"}
         self.restarts: list[tuple[str, str]] = []
 
     def read(self, name: str) -> dict[str, str]:
         return dict(self.state)
 
-    def restart(self, name: str, project: str, service: str) -> None:
+    def restart(self, name: str, project: str, service: str, instance_id: str) -> None:
         self.restarts.append((name, project))
         self.state.update(status="running", started_at="T2")
 
@@ -202,6 +202,7 @@ class _Container:
     def __init__(self, status: str, fail_on: str) -> None:
         self.status = status
         self.fail_on = fail_on
+        self.id = "c1"
         self.labels = {"com.docker.compose.project": "target_rag-app",
                        "com.docker.compose.service": "db"}
 
@@ -221,12 +222,51 @@ def test_any_failure_once_docker_is_called_is_partial(status: str, fail_on: str)
     it, with no unpause involved; that is not 'left as found'."""
     with pytest.raises(adapter.PartialRestartError, match="may now be stopped"):
         adapter.restart_resolved(_Container(status, fail_on), "rag_db", "target_rag-app",
-                                 "db", 20, _BoomError)
+                                 "db", "c1", 20, _BoomError)
 
 
 def test_a_label_refusal_is_not_partial() -> None:
     c = _Container("running", "")
     c.labels["com.docker.compose.service"] = "frontend"
     with pytest.raises(adapter.DockerAdapterError) as info:
-        adapter.restart_resolved(c, "rag_db", "target_rag-app", "db", 20, _BoomError)
+        adapter.restart_resolved(c, "rag_db", "target_rag-app", "db", "c1", 20, _BoomError)
     assert not isinstance(info.value, adapter.PartialRestartError)
+
+
+
+# --- review of PR 9: the restart and its checks are pinned to one instance ---
+
+
+def test_a_container_replaced_since_prepare_is_not_restarted() -> None:
+    c = _Container("running", "")
+    c.id = "c2"
+    with pytest.raises(adapter.DockerAdapterError, match="replaced since prepare") as info:
+        adapter.restart_resolved(c, "rag_db", "target_rag-app", "db", "c1", 20, _BoomError)
+    assert not isinstance(info.value, adapter.PartialRestartError), "refused before mutation"
+
+
+def test_a_replacement_under_the_same_name_does_not_verify(fake: FakeDocker) -> None:
+    a = cr.build_restart("INC-1", NO_CLIENT, TARGET)
+    a.execute(NO_CLIENT)
+    fake.state["id"] = "c2"            # Compose recreated it: running, new start time
+    ok, detail = a.verify_applied(NO_CLIENT)
+    assert not ok and "replaced" in detail
+    ok, detail = a.unchanged_elsewhere(NO_CLIENT)
+    assert not ok and "replaced" in detail
+
+
+def test_the_prepared_instance_is_what_gets_restarted(
+    fake: FakeDocker, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    real = fake.restart
+
+    def spy(name: str, project: str, service: str, instance_id: str) -> None:
+        seen.append(instance_id)
+        real(name, project, service, instance_id)
+
+    monkeypatch.setattr(adapter, "restart_target_container", spy)
+    a = cr.build_restart("INC-1", NO_CLIENT, TARGET)
+    a.execute(NO_CLIENT)
+    assert seen == ["c1"]
+    assert a.verify_applied(NO_CLIENT)[0]

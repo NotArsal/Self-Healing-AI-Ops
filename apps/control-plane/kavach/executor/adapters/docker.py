@@ -330,6 +330,9 @@ def target_container_state(name: str) -> dict[str, str]:
         c = client.containers.get(name)
         labels = c.labels or {}
         return {
+            # The instance, not the name: Compose can replace a container
+            # under the same name (review of PR 9).
+            "id": str(c.id or ""),
             "status": str(c.status),
             "started_at": str(c.attrs.get("State", {}).get("StartedAt", "")),
             "image": str(c.attrs.get("Image", "")),
@@ -343,11 +346,12 @@ def target_container_state(name: str) -> dict[str, str]:
 
 
 def restart_target_container(name: str, compose_project: str, service: str,
-                             timeout_s: int = 20) -> None:
+                             instance_id: str, timeout_s: int = 20) -> None:
     """Restart one target container; unpause it first if it is paused.
 
     The container is re-resolved by name HERE, at the moment of mutation, and
-    its project and service labels checked then.
+    its project and service labels checked then, and it must still be the
+    instance `instance_id` that was prepared.
     """
     import docker
 
@@ -357,14 +361,14 @@ def restart_target_container(name: str, compose_project: str, service: str,
             c = client.containers.get(name)
         except docker.errors.DockerException as exc:
             raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
-        restart_resolved(c, name, compose_project, service, timeout_s,
+        restart_resolved(c, name, compose_project, service, instance_id, timeout_s,
                          docker.errors.DockerException)
     finally:
         client.close()
 
 
 def restart_resolved(c: Any, name: str, compose_project: str, service: str,
-                     timeout_s: int, docker_error: type[Exception]) -> None:
+                     instance_id: str, timeout_s: int, docker_error: type[Exception]) -> None:
     """The mutation itself, on a container already resolved. Separate so its
     error handling is testable without the SDK (rule 14).
 
@@ -375,6 +379,10 @@ def restart_resolved(c: Any, name: str, compose_project: str, service: str,
     (review of PR 9).
     """
     check_target_labels(name, dict(c.labels or {}), compose_project, service)
+    if not instance_id or str(c.id or "") != instance_id:
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: it is instance {str(c.id or '')[:12]!r}, not "
+            f"the prepared {instance_id[:12]!r}; it was replaced since prepare()")
     unpaused = False
     try:
         if c.status == "paused":

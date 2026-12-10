@@ -75,7 +75,8 @@ class RestartContainer:
         if not self.pre_state:
             raise ActionError("restart_container executed before prepare()")
         try:
-            adapter.restart_target_container(self.container, self.compose_project, self.service)
+            adapter.restart_target_container(self.container, self.compose_project,
+                                             self.service, self.pre_state.get("id", ""))
         except adapter.PartialRestartError as exc:
             self.error = str(exc)
             self.mutated = True
@@ -105,8 +106,21 @@ class RestartContainer:
             self.post_state = {"status": "unknown", "error": str(exc)}
         return self.post_state
 
+    def _same_instance(self, s: dict[str, str]) -> str:
+        """Why `s` is not the instance that was restarted, or "" if it is.
+
+        Compose can replace a container under the same name; a running
+        replacement must not verify a restart of the old one (review of PR 9).
+        """
+        if s.get("status") == "unknown" or s.get("id") == self.pre_state.get("id"):
+            return ""
+        return (f"{self.container} is now instance {s.get('id', '')[:12]!r}, not the "
+                f"restarted {self.pre_state.get('id', '')[:12]!r}; it was replaced")
+
     def verify_applied(self, client: TargetClient) -> tuple[bool, str]:  # noqa: ARG002
         s = self._live()
+        if why := self._same_instance(s):
+            return False, why
         if s.get("status") != "running":
             return False, f"{self.container} is {s.get('status') or 'unknown'} after restart"
         if s.get("started_at") == self.pre_state.get("started_at"):
@@ -121,6 +135,8 @@ class RestartContainer:
         live = self._live()
         if live.get("status") == "unknown":
             return False, f"{self.container} could not be read: {live.get('error')}"
+        if why := self._same_instance(live):
+            return False, why
         # A second read, after verify_applied's: a container that exited in
         # between must not resolve the incident (review of PR 9).
         if live.get("status") != "running":

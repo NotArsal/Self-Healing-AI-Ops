@@ -94,3 +94,8 @@ of the mechanism, not a measured rate; the experiment in ADR 0041 is what would 
    "target left as found". The adapter now raises `PartialRestartError`; the action is marked
    `mutated`, its record is kept, `execute_partial` is audited, and the outcome names the container and
    its dependents for inspection.
+4. **The instance, not the name** (follow-up review, owner-approved). Compose can replace a container
+   under the same name, and a running replacement would have passed both verification reads. The
+   container's ID is read in `prepare()`; the restart refuses, before any mutation, a container that is
+   no longer that instance; and both verification reads fail if the live ID differs. Live check:
+   `rag_db` reports its ID through `target_container_state`.
