@@ -47,6 +47,8 @@ from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
+from kavach.knowledge.baselines import AdaptiveBaselineTracker
+from kavach.knowledge.store import KnowledgeBaseStore, Runbook
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
@@ -161,6 +163,10 @@ class NotAwaitingError(RuntimeError):
     """The incident is not waiting for a human."""
 
 
+class IncidentNotFoundError(KeyError):
+    """No incident with that ID exists."""
+
+
 def policy_from_manifest(m: Manifest, mode_override: Mode | None = None) -> ProjectPolicy:
     """The manifest IS the safety posture. `permit()` reads nothing else.
 
@@ -255,6 +261,12 @@ class LoopRunner:
         # hung the suite the first time. `init_store()` is called from the
         # app's startup, where connecting is the point.
         self.store = IncidentStore(settings.database_url)
+        self.kb = KnowledgeBaseStore(
+            ollama_base_url=(
+                settings.llm_base_url if settings.llm_provider == "ollama" else ""
+            ),
+        )
+        self.baselines = AdaptiveBaselineTracker()
 
         # An operator's mode change for the life of this process. None means
         # "whatever the manifest says", which is the durable answer.
@@ -292,6 +304,8 @@ class LoopRunner:
                 detail=self.store.unavailable_reason or "connected",
             )
         if connected:
+            self.kb.bind_sessions(self.store._sessions)
+            self.baselines.bind_sessions(self.store._sessions)
             # Incidents that ran while the store was down exist only in
             # memory. Written now, or a late connection would lose them.
             for inc in self.incidents():
@@ -838,6 +852,8 @@ class LoopRunner:
                         approved=approved,
                         repair_values=self.repair_values(),
                         baseline=self.baseline_doc(),
+                        is_promoted=self.kb.is_promoted,
+                        on_resolved=self._on_incident_resolved,
                         faults=faults,
                         application_service=app_service,
                         llm_latency_slo_s=latency_slo,
@@ -873,6 +889,7 @@ class LoopRunner:
                         self._incidents[incident_id] = result
                         self._running = ""
                     self._remember(result)
+                    self._record_learning_signals(result)
                     telemetry.record_incident(result)
                     if result.decision:
                         self.store.save_decision(incident_id, result.decision)
@@ -1083,3 +1100,82 @@ class LoopRunner:
         if escalation_reason:
             inc.escalation_reason = escalation_reason
         self._remember(inc)
+
+    # --- self-learning & self-improving hooks -------------------------------
+
+    def _on_incident_resolved(self, inc: loop.Incident) -> None:
+        """Post-resolution hook: extract error signature, root cause, and fix into KB."""
+        rb = self.kb.generate_from_incident(inc.to_dict())
+        if rb is not None:
+            self.audit.append(
+                "runbook_learned",
+                incident_id=inc.incident_id,
+                runbook_id=rb.id,
+                app_id=rb.app_id,
+                winning_fix=rb.winning_fix,
+                promoted=rb.promoted,
+            )
+
+    def _record_learning_signals(self, inc: loop.Incident) -> None:
+        """Update adaptive baselines, anti-loop state, and failure penalties."""
+        if inc.status is loop.IncidentStatus.NO_FAULT:
+            self.safety.anti_loop.mark_stabilized(inc.app_id)
+            pre = (inc.detection or {}).get("pre_verification") or {}
+            self._update_baseline_from_probe(inc.app_id, pre)
+        elif inc.status is loop.IncidentStatus.RESOLVED:
+            self._update_baseline_from_probe(inc.app_id, inc.verification or {})
+        elif inc.status is loop.IncidentStatus.ESCALATED and (inc.action or {}).get("executed"):
+            fix = str((inc.action or {}).get("action") or inc.planned_action or "")
+            if fix:
+                self.kb.record_outcome(
+                    inc.app_id, inc.fault_class or "", fix, success=False
+                )
+
+    def _update_baseline_from_probe(self, app_id: str, probe: dict[str, Any]) -> None:
+        if not probe:
+            return
+        total_s = float(probe.get("total_s") or 0.0)
+        pass_rate = float(probe.get("pass_rate") or 1.0)
+        health_ok = bool(probe.get("health_ok", True))
+        error_rate = max(0.0, 1.0 - pass_rate)
+        health_score = pass_rate if health_ok else 0.0
+        self.baselines.update(
+            app_id,
+            latency_s=total_s,
+            error_rate=error_rate,
+            health_score=health_score,
+        )
+
+    def submit_feedback(
+        self,
+        incident_id: str,
+        *,
+        rejected_ai_fix: bool = True,
+        manual_fix: str,
+        root_cause: str = "",
+        error_signature: str = "",
+        notes: str = "",
+        app_id: str | None = None,
+    ) -> Runbook:
+        """Record a human override and save the verified manual fix as a high-priority runbook."""
+        inc = self.find(incident_id)
+        if inc is None:
+            raise IncidentNotFoundError(incident_id)
+        rb = self.kb.record_human_override(
+            inc.to_dict(),
+            manual_fix=manual_fix,
+            root_cause=root_cause,
+            error_signature=error_signature,
+            notes=notes,
+            app_id=app_id,
+        )
+        self.audit.append(
+            "human_feedback",
+            incident_id=incident_id,
+            actor="operator",
+            rejected_ai_fix=rejected_ai_fix,
+            runbook_id=rb.id,
+            manual_fix=rb.winning_fix,
+            priority=rb.priority,
+        )
+        return rb
