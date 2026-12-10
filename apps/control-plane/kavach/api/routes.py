@@ -598,6 +598,62 @@ async def reject(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/incidents/{incident_id}/episode", response_model=s.EpisodeOut,
+             status_code=201)
+async def record_episode(
+    incident_id: str,
+    body: s.EpisodeRequest,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.EpisodeOut:
+    """Record what a human did about an escalated incident. Executes nothing."""
+    try:
+        ep = runner.record_episode(incident_id, body.action_taken, body.worked, body.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return s.EpisodeOut(**{k: ep[k] for k in s.EpisodeOut.model_fields})
+
+
+@router.post("/episodes/{incident_id}/promote", response_model=s.RunbookOut,
+             status_code=201)
+async def promote_episode(
+    incident_id: str,
+    body: s.PromoteRequest,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.RunbookOut:
+    """Make a resolved episode a runbook. Its plans always need an approval."""
+    try:
+        rb = runner.promote(incident_id, body.action, body.params, body.service)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return s.RunbookOut(**rb)
+
+
+@router.get("/runbooks", response_model=list[s.RunbookOut])
+async def list_runbooks(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> list[s.RunbookOut]:
+    return [s.RunbookOut(**rb) for rb in runner.store.runbooks()]
+
+
+@router.post("/runbooks/{runbook_id}/demote", status_code=204)
+async def demote_runbook(
+    runbook_id: int,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> None:
+    try:
+        runner.demote(runbook_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/metrics", response_model=s.FleetMetrics)
 async def fleet_metrics(
     runner: Annotated[LoopRunner, Depends(get_runner)],

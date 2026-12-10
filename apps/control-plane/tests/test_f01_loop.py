@@ -274,7 +274,9 @@ def test_the_loop_refuses_an_unregistered_repair(fast_set: Path) -> None:
     from kavach.executor.base import registry
 
     assert registry.knows("switch_llm_endpoint")
-    assert not registry.knows("restart_container"), (
-        "restart_container arrives in a later phase; if this starts passing, "
+    # `restart_container` was the unbuilt example until ADR 0042 built it;
+    # `raise_memory_limit` (PRD F03, unbuilt) now plays that part.
+    assert not registry.knows("raise_memory_limit"), (
+        "raise_memory_limit arrives in a later phase; if this starts passing, "
         "F01's tests are no longer pinning the catalogue they were written for"
     )

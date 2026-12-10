@@ -1,0 +1,112 @@
+{
+ "note": "ADR 0041 phase 1 smoke test, 2026-12-10, Omen, simple-rag, APPROVAL mode, API built from branch unknown-fault-flow. One injection each, never approved. Caveats: U2 ran ~2 min after U1, so its log evidence likely holds U1's DNS errors; U3's undo (docker update --cpus 0) did not clear the cap, the backend was recreated from its compose file afterwards (config hash unchanged).",
+ "runs": {
+  "U1 docker stop rag_db": {
+   "incident_id": "INC-20261210-090859",
+   "status": "ESCALATED",
+   "diagnosed_by": "llm_hypotheses",
+   "executed_action": null,
+   "hypothesis": {
+    "fault_class": "UNKNOWN",
+    "fault_name": "Database DNS resolution failure",
+    "service": "backend",
+    "confidence": 0.95,
+    "evidence_ids": [
+     "EV-L01",
+     "EV-L03",
+     "EV-H01"
+    ],
+    "reasoning": "EV-L01 and EV-L03 show psycopg2.OperationalError failing to translate host name db to address due to temporary failure in name resolution. EV-H01 shows healthz reporting HTTP 503 unhealthy. Since this is an infrastructure/DNS failure rather than database connection pool exhaustion or any of the standard F01-F09 classes, UNKNOWN is chosen.",
+    "candidate_repair": "none",
+    "rejected_alternatives": [
+     {
+      "fault_class": "F05",
+      "reason": "EV-M08 shows db_pool_in_use is 0.0 rather than pool exhaustion, and the logs indicate a DNS lookup failure rather than pool depletion."
+     },
+     {
+      "fault_class": "F01",
+      "reason": "EV-M06 shows llm_error_ratio is 0.0, indicating the LLM endpoint is healthy."
+     }
+    ]
+   },
+   "escalation_reason": "detection returned INSUFFICIENT_EVIDENCE; no repair is proposed from an undiagnosed fault: the fast set failed but only 0.0% of LLM calls errored, so the model is being reached and this is not an endpoint outage. A failover would move a working endpoint and fix nothing; 0.0 generation calls completed in the window; a latency quantile over none is undefined. A slow call is only observed when it ends; kept_chunks has no series; cannot assess grounding; corpus is empty; this is not a rerank-filter fault. LLM hypothesis, not acted on: UNKNOWN Database DNS resolution failure on backend (0.95): EV-L01 and EV-L03 show psycopg2.OperationalError failing to translate host name db to address due to temporary failure in name resolution. EV-H01 shows healthz reporting HTTP 503 unhealthy. Since this is an infrastructure/DNS failure rather than database connection pool exhaustion or any of the standard F01-F09 classes, UNKNOWN is chosen."
+  },
+  "U2 docker pause rag_db": {
+   "incident_id": "INC-20261210-091009",
+   "status": "ESCALATED",
+   "diagnosed_by": "llm_hypotheses",
+   "executed_action": null,
+   "hypothesis": {
+    "fault_class": "UNKNOWN",
+    "fault_name": "UNKNOWN",
+    "service": "backend",
+    "confidence": 0.6,
+    "evidence_ids": [
+     "EV-H01",
+     "EV-L01",
+     "EV-V00"
+    ],
+    "reasoning": "EV-H01 shows healthz endpoint timed out, indicating the service is unhealthy; EV-L01 and EV-L02 logs report database hostname resolution failures, showing the backend cannot reach the database; EV-V00 fast_set_overall FAIL due to overall timeout, consistent with downstream DB unavailability. These point to a fault not covered by defined classes, so we select UNKNOWN.",
+    "candidate_repair": "none",
+    "rejected_alternatives": [
+     {
+      "fault_class": "F01",
+      "reason": "EV-M06 llm_error_ratio is missing, cannot confirm high error ratio required for endpoint outage"
+     },
+     {
+      "fault_class": "F02",
+      "reason": "EV-M06 and EV-M07 are missing, cannot confirm low error ratio and high latency"
+     },
+     {
+      "fault_class": "F06",
+      "reason": "EV-M02 and EV-M03 are missing, cannot confirm grounding loss with normal similarity"
+     },
+     {
+      "fault_class": "F05",
+      "reason": "EV-M08 db_pool_in_use is missing, cannot confirm pool exhaustion"
+     }
+    ]
+   },
+   "escalation_reason": "detection returned INSUFFICIENT_EVIDENCE; no repair is proposed from an undiagnosed fault: only 0.0 LLM requests in the window, below the 3.0 needed for an error ratio to mean anything. An idle system is not a healthy system and is not a broken one; 0.0 generation calls completed in the window; a latency quantile over none is undefined. A slow call is only observed when it ends; kept_chunks has no series; cannot assess grounding; empty_context_ratio has no series; the fast set failed but grounding metrics look healthy; the cause is not retrieval collapse; cannot compare prompts: the baseline capture records no prompt digests, or the target's control interface could not be read. This is missing evidence, not an unchanged prompt set; cannot compare config: the baseline capture has no settings snapshot, or the target's control interface could not be read. This is missing evidence, not an absence of drift. LLM hypothesis, not acted on: UNKNOWN UNKNOWN on backend (0.60): EV-H01 shows healthz endpoint timed out, indicating the service is unhealthy; EV-L01 and EV-L02 logs report database hostname resolution failures, showing the backend cannot reach the database; EV-V00 fast_set_overall FAIL due to overall timeout, consistent with downstream DB unavailability. These point to a fault not covered by defined classes, so we select UNKNOWN."
+  },
+  "U3 docker update --cpus 0.1 rag_backend": {
+   "incident_id": "INC-20261210-091635",
+   "status": "ESCALATED",
+   "diagnosed_by": "llm_hypotheses",
+   "executed_action": null,
+   "hypothesis": {
+    "fault_class": "F06",
+    "fault_name": "Retrieval collapse",
+    "service": "backend",
+    "confidence": 0.85,
+    "evidence_ids": [
+     "EV-M06",
+     "EV-V01",
+     "EV-M01",
+     "EV-C08"
+    ],
+    "reasoning": "EV-M06 shows llm_error_ratio=0.0 (near zero), ruling out endpoint outage (F01) and latency degradation (F02). EV-V01 (and V02,V03) report grounded=False, indicating no retrieved context (grounding lost). EV-M01 shows retrieval_top_similarity_p50=0.65 (normal), confirming similarity is healthy. EV-C08 prompt_file_hashes match the baseline, so the prompt has not changed. All config values (e.g., EV-C01) match their baselines, so no config drift. These observations fit the pattern for F06 (error_ratio near zero, grounding lost, similarity normal) and exclude other classes.",
+    "candidate_repair": "rollback_config",
+    "rejected_alternatives": [
+     {
+      "fault_class": "F01",
+      "reason": "EV-M06 llm_error_ratio=0.0 (near zero) contradicts the high error ratio required for F01."
+     },
+     {
+      "fault_class": "F02",
+      "reason": "EV-M06 llm_error_ratio=0.0 and EV-V01 grounded=False (grounding lost) contradict the intact grounding and high latency pattern for F02; latency metric is missing (EV-M07)."
+     },
+     {
+      "fault_class": "F07",
+      "reason": "EV-C08 prompt_file_hashes match baseline, indicating no prompt file change, ruling out F07."
+     },
+     {
+      "fault_class": "F08",
+      "reason": "All config lines (e.g., EV-C01) match their baselines, so no configuration drift, ruling out F08."
+     }
+    ]
+   },
+   "escalation_reason": "detection returned INSUFFICIENT_EVIDENCE; no repair is proposed from an undiagnosed fault: only 0.0 LLM requests in the window, below the 3.0 needed for an error ratio to mean anything. An idle system is not a healthy system and is not a broken one; 0.0 generation calls completed in the window; a latency quantile over none is undefined. A slow call is only observed when it ends; kept_chunks has no series; cannot assess grounding; the fast set failed but grounding metrics look healthy; the cause is not retrieval collapse. LLM hypothesis, not acted on: F06 Retrieval collapse on backend (0.85): EV-M06 shows llm_error_ratio=0.0 (near zero), ruling out endpoint outage (F01) and latency degradation (F02). EV-V01 (and V02,V03) report grounded=False, indicating no retrieved context (grounding lost). EV-M01 shows retrieval_top_similarity_p50=0.65 (normal), confirming similarity is healthy. EV-C08 prompt_file_hashes match the baseline, so the prompt has not changed. All config values (e.g., EV-"
+  }
+ }
+}

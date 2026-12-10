@@ -154,10 +154,15 @@ def validate(
         reject("citations_resolve",
                f"cited evidence that does not exist: {unknown}. A citation that "
                f"resolves to nothing is a fabricated justification")
-    elif len(diagnosis.evidence_ids) < MIN_CITED_EVIDENCE:
+    # A precedent (EV-P) is a past incident and a code excerpt (EV-K) is
+    # where a name appears (ADR 0041): neither is evidence of THIS incident's
+    # state, so neither counts toward the minimum.
+    elif len([e for e in diagnosis.evidence_ids
+              if not e.startswith(("EV-P", "EV-K"))]) < MIN_CITED_EVIDENCE:
         reject("citations_resolve",
-               f"only {len(diagnosis.evidence_ids)} cited; at least "
-               f"{MIN_CITED_EVIDENCE} required")
+               f"only {len(diagnosis.evidence_ids)} cited, past-incident "
+               f"precedents and code excerpts not counted; at least "
+               f"{MIN_CITED_EVIDENCE} about this incident required")
     else:
         ok("citations_resolve",
            f"{len(diagnosis.evidence_ids)} cited, all resolve: "

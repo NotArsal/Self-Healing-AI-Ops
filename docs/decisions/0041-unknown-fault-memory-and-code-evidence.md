@@ -1,9 +1,10 @@
 # ADR 0041: Remember unknown faults, and show the model the code it is reasoning about
 
 **Date:** 2026-12-10
-**Status:** **Proposed — design only, no code yet.** Scope and autonomy accepted by the owner on
-2026-12-10 (choices below). Phases 3 and 4 touch `safety/` and need the owner's separate OK under
-`AGENTS.md` before any code.
+**Status:** **Built, all four phases, on branch `unknown-fault-flow`** (not merged, not pushed).
+Phase 1 and 2: 086766f; phase 3: 0fd2fec; phase 4: 23a209e, 9c5b58f, 298fbfd (with ADR 0042). The owner
+approved the `safety/`, `executor/` and `verification/` changes on 2026-12-10. **Not yet measured:** the
+experiment below has not been run. See "As built" at the end for where the build differs from the design.
 
 ## Context
 
@@ -27,6 +28,10 @@ Two gaps, both stated plainly in our own docs:
 | Scope | **Both, learning first** |
 | How far learning may go | **A human promotes an episode to a runbook.** Until then an episode is only a precedent. |
 | Timing | Design now, code after today's bench and write-up |
+| Unknown faults (open question 1) | U1-U3, table below |
+| Code evidence size (open question 2) | **3 excerpts x +-8 lines**; `source_files:` = the target's backend `.py` files |
+| Runbook autonomy (open question 3) | **A runbook plan always needs a human approval**, whatever its tier and mode |
+| A restart action for infrastructure faults | Added, as ADR 0042 (approval-only, the one irreversible action) |
 
 ## Invariants this ADR does not move
 
@@ -76,7 +81,8 @@ For each config key marked DIFFERS and each failing component, find the lines in
 reference it. **No such list exists yet:** `patch_engine.propose()` takes a `declared_files`
 argument, but nothing passes one and it falls back to its witness. So this phase adds one explicit
 allow-list per target in `kavach.yaml` (e.g. `source_files:`), read-only, and nothing outside it is
-ever read. Add at most N excerpts of ±K lines as `EV-S01…`, with file and line numbers.
+ever read. Add at most N excerpts of ±K lines as `EV-K01…` (built as `EV-K`: `EV-S01/02` were already the
+service items), with file and line numbers.
 Deterministic search, not model-chosen. Hard size cap so the frame stays inside the 8K-token free-tier
 limit found on 2026-12-10.
 
@@ -84,8 +90,8 @@ limit found on 2026-12-10.
 
 A human can promote a resolved episode: fingerprint → **one action from the existing closed
 catalogue**, with its parameters. A later incident whose fingerprint matches above a strict floor is
-classed `RUNBOOK:<id>`, not `UNKNOWN`, and goes through `permit()` at the **action's own catalogue
-risk tier**: MEDIUM still needs approval, HIGH still needs a human. A runbook can never introduce a
+classed `RUNBOOK:<id>`, not `UNKNOWN`, and goes through `permit()` like any repair. **As built, by
+the owner's choice, every `RUNBOOK:` plan needs a human approval**, even a LOW action in AUTONOMOUS. A runbook can never introduce a
 new action, only reuse an existing one. Demotion is one click and is audited.
 
 ## How it will be measured (or it is not claimed)
@@ -110,7 +116,7 @@ known detector claims is reported as such, not counted.
 | Is the first occurrence handled safely? | escalated, 0 executions (must be 100%) |
 | Are the hypotheses useful? | right cause in the top 3, judged against the known injection |
 | Does a precedent help the second time? | top-1 hypothesis accuracy with vs without precedents, same frames (replay, as in the model comparison) |
-| Does code evidence help? | the same, with vs without `EV-S` items |
+| Does code evidence help? | the same, with vs without `EV-K` items |
 | After promotion | heals under the normal gates; 0 false heals |
 
 ## Prior art, stated honestly
@@ -122,8 +128,27 @@ existing closed action, measured on injected faults.
 
 ## Open questions for the owner
 
-1. Which unknown faults to inject (above).
-2. Phase 3 size cap: how many excerpts, how many lines each; and which files go in each target's
-   `source_files:` allow-list.
-3. Phase 4 similarity floor for a runbook match, and whether runbooks may run in AUTONOMOUS mode at
-   LOW tier, or always need approval at first.
+All three were answered on 2026-12-10; see "Owner's choices" above.
+
+## As built (2026-12-10)
+
+| Phase | What exists | Where it differs from the design |
+|---|---|---|
+| 1 | The `INSUFFICIENT_EVIDENCE` branch asks the model for hypotheses, records them, executes nothing, escalates | Candidate repairs are recorded, not run through `permit()`: nothing could act on the verdict |
+| 2 | `episodes` table; `POST /v1/incidents/{id}/episode` (only for an ESCALATED incident with evidence); top 3 precedents above **0.4** as `EV-P01..` | Fingerprint tokens: missing/odd metrics, config drift, health, failed fast-set checks, slow cases (60 s or more), exception names and log patterns (dns, timeout, refused, 5xx) |
+| 3 | `source_files:` in `kavach.yaml`, read-only mount; search terms = drifted config keys, then logged error text, then exception names; secrets redacted | `EV-P` and `EV-K` do **not** count toward the 2-citation minimum: a model could otherwise pass the validator on precedents alone |
+| 4 | `runbooks` table; promote / list / demote endpoints, audited; a match at **0.8 or more** becomes a `RUNBOOK:<id>` plan | Promotion is refused unless the episode's fix worked, the action is registered and allow-listed, and (for a restart) the container is listed |
+
+**Floors, stated as guesses.** 0.4 for a precedent was set from three points: U1-U2 scored 0.50, U1-U3
+0.42, U2-U3 0.33 (0.3 made U3 match U2). 0.8 for a runbook is strict by design and unmeasured: with it,
+neither DB fault would be offered the other's runbook. Both need the experiment before they are claimed.
+
+**Live, once each (demonstrations, not results):**
+- U1 with phase 3: the frame held `EV-P01` (similarity 1.00 to the U1 episode) and `EV-K01`
+  `backend/db.py:42`; the hypothesis was right (DB name resolution) but cited neither new item.
+- U1 with phase 4: runbook 1 (restart `rag_db`) matched at 1.00, parked, approved, **RESOLVED**
+  (INC-20261210-110645), after the two verification rules in ADR 0042.
+
+**Known limits.** A restart cannot fix U3 (the CPU limit survives it). Similarity is a set overlap, so
+two different faults with the same symptoms look the same. The Omen's DB holds a test episode and
+runbook 1; paper benches must not run against that DB with this branch deployed.

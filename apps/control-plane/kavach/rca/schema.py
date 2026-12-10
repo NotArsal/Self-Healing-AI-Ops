@@ -69,7 +69,9 @@ CandidateRepair = Literal[
 # action no diagnosis can propose, which has to be true by design rather than
 # by oversight, and `tests/test_rca.py` still fails for any registered action
 # that is neither nameable nor listed here.
-NOT_MODEL_PROPOSABLE: frozenset[str] = frozenset({"apply_patch"})
+# `restart_container` (ADR 0042) reaches a plan ONLY through a runbook a human
+# promoted; a model never proposes it, so it is not in CandidateRepair.
+NOT_MODEL_PROPOSABLE: frozenset[str] = frozenset({"apply_patch", "restart_container"})
 
 
 class RejectedAlternative(BaseModel):

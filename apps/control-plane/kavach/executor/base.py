@@ -90,6 +90,7 @@ class ActionRegistry:
         self._builders: dict[str, Any] = {}
         self._tiers: dict[str, RiskTier] = {}
         self._fixed_tier: set[str] = set()
+        self._irreversible: set[str] = set()
 
     def register(
         self,
@@ -98,6 +99,7 @@ class ActionRegistry:
         risk_tier: RiskTier,
         action_type: type | None = None,
         tier_is_fixed: bool = False,
+        irreversible: bool = False,
     ) -> None:
         """Record an action builder, rejecting anything that breaks the contract.
 
@@ -105,6 +107,11 @@ class ActionRegistry:
         rather than something computed from its parameters. `apply_patch` is
         the case this exists for: its payload is model-authored, so it is HIGH
         whatever it claims to touch (`ARCHITECTURE.md` §6.2.1).
+
+        `irreversible` (ADR 0042) marks an action with NO inverse by nature,
+        such as a container restart. `permit()` lets such an action run only on
+        a human approval, never automatically. It still needs `invert` and the
+        rest of the contract: its `invert` is an honest no-op that says so.
         """
         if not name or not name.strip():
             raise RegistrationError("an action needs a name")
@@ -134,6 +141,8 @@ class ActionRegistry:
         self._tiers[name] = risk_tier
         if tier_is_fixed:
             self._fixed_tier.add(name)
+        if irreversible:
+            self._irreversible.add(name)
 
     def build(self, name: str, *args: Any, **kwargs: Any) -> Action:
         builder = self._builders.get(name)
@@ -152,6 +161,9 @@ class ActionRegistry:
 
     def tier_is_fixed(self, name: str) -> bool:
         return name in self._fixed_tier
+
+    def irreversible(self, name: str) -> bool:
+        return name in self._irreversible
 
     def names(self) -> list[str]:
         return sorted(self._builders)

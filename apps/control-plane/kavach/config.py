@@ -159,6 +159,10 @@ class Settings(BaseSettings):
     # Compose overrides this to /app/target in the image, where the derivation
     # does not apply.
     target_path: str = str(_repo_root().parent / "Target_RAG-App")
+    # ADR 0041 phase 3: where the target's SOURCE can be read. Empty means
+    # `target_path` (a host checkout). In the image only kavach.yaml sits at
+    # /app/target, so compose mounts the repository read-only elsewhere.
+    target_source_path: str = ""
     target_project: str = "simple-rag"
     target_compose_project: str = "target_rag-app"
     target_health_url: str = "http://localhost:8000/healthz"

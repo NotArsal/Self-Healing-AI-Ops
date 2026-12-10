@@ -447,6 +447,40 @@ class RejectRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+class EpisodeRequest(BaseModel):
+    """What a human did about an escalated incident (ADR 0041 phase 2)."""
+
+    action_taken: str = Field(min_length=3, max_length=2000)
+    worked: bool
+    note: str = Field(default="", max_length=2000)
+
+
+class EpisodeOut(BaseModel):
+    incident_id: str
+    fingerprint: list[str]
+    action_taken: str
+    worked: bool
+    note: str = ""
+
+
+class PromoteRequest(BaseModel):
+    """Promote a resolved episode to a runbook (ADR 0041 phase 4)."""
+
+    action: str = Field(min_length=3, max_length=64)
+    params: dict[str, Any] = Field(default_factory=dict)
+    service: str = Field(min_length=1, max_length=64)
+
+
+class RunbookOut(BaseModel):
+    id: int
+    incident_id: str
+    fingerprint: list[str]
+    action: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    service: str = ""
+    active: bool = True
+
+
 class FleetMetrics(BaseModel):
     """The aggregates the console cannot compute from memory.
 

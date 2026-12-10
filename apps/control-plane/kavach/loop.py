@@ -25,7 +25,7 @@ import contextlib
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -336,6 +336,41 @@ def _corpus(promql: Callable[[str, str], float | None], prometheus_url: str) -> 
     }
 
 
+def wait_healthy(client: Any, timeout_s: float,
+                 now: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Poll the target's health until OK or `timeout_s` passes.
+
+    Only for actions that declare `settle_timeout_s` (a container restart).
+    It never decides anything: verification runs next either way, and still
+    fails if health is not OK by then.
+    """
+    deadline = now() + timeout_s
+    while True:
+        if client.is_healthy():
+            return True
+        if now() >= deadline:
+            return False
+        sleep(2.0)
+
+
+def corpus_reference(before: dict[str, Any], baseline: dict[str, Any] | None,
+                     ) -> tuple[dict[str, Any], str]:
+    """What the corpus after the repair must equal, and what that reference is.
+
+    Normally the reading taken before the repair. If that reading was 0 or
+    missing (the store was unreachable, e.g. its DB was down) AND a baseline
+    capture exists, the captured baseline instead: a down DB reads 0, which is
+    an absence, not a corpus. Any other difference still fails.
+    """
+    fp = (baseline or {}).get("corpus_fingerprint") or {}
+    if not before.get("chunks") and fp.get("chunks") is not None:
+        return ({"chunks": fp.get("chunks"), "files": fp.get("files")},
+                "the onboarding baseline (the before-reading was taken while "
+                "the corpus was unreadable)")
+    return before, "before the repair"
+
+
 def run_once(
     client: TargetClient,
     prometheus_url: str,
@@ -355,6 +390,7 @@ def run_once(
     faults: list[str] | None = None,
     application_service: str = "backend",
     llm_latency_slo_s: float | None = None,
+    runbook: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -492,13 +528,70 @@ def run_once(
         _notify(on_event, "detect", "failed",
                 "detection returned INSUFFICIENT_EVIDENCE; escalating without "
                 "proposing a repair")
-        transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = (
+        reason = (
             "detection returned INSUFFICIENT_EVIDENCE; no repair is proposed from "
             "an undiagnosed fault: " + "; ".join(detection.reasons)
         )
-        inc.outcome = "escalated without acting"
-        return inc
+        # UNKNOWN-FAULT HYPOTHESES (ADR 0041 phase 1, PRD §8.4). No known
+        # detector claimed this, so the model is asked what it thinks is
+        # happening, for the human who receives the escalation. Its answer is
+        # recorded and never acted on: this branch returns ESCALATED below
+        # whatever it says, before any plan, permit or write exists.
+        unknown_rca = None
+        if rca is not None:
+            _notify(on_event, "diagnose", "started",
+                    "unknown fault: asking the LLM for hypotheses for the human; "
+                    "nothing will be executed")
+            rca_result = unknown_rca = rca(pre_fast, detection, baseline_value)
+            inc.rca = rca_result.to_dict()
+            inc.diagnosed_by = "llm_hypotheses"
+            d = rca_result.diagnosis
+            if d is not None:
+                others = ", ".join(a.fault_class for a in d.rejected_alternatives)
+                _notify(on_event, "diagnose", "ok",
+                        f"hypothesis: {d.fault_class} {d.fault_name} on {d.service}, "
+                        f"confidence {d.confidence:.2f} (uncalibrated); ruled out: "
+                        f"{others or 'none listed'}; not acted on")
+                reason += (f". LLM hypothesis, not acted on: {d.fault_class} "
+                           f"{d.fault_name} on {d.service} ({d.confidence:.2f}): "
+                           f"{d.reasoning[:400]}")
+            else:
+                _notify(on_event, "diagnose", "failed",
+                        f"no usable hypothesis: {rca_result.error or 'unparseable output'}")
+            if audit:
+                audit.append(
+                    "diagnose", incident_id=inc.incident_id,
+                    deterministic_class="",
+                    model=rca_result.model or "",
+                    model_class=(d.fault_class if d else ""),
+                    confidence=(d.confidence if d else None),
+                    approved=False,
+                    detail="unknown-fault hypothesis for the human; never executed",
+                )
+        # A RUNBOOK (ADR 0041 phase 4): a human promoted an earlier episode to
+        # one catalogue action. A close enough fingerprint turns this unknown
+        # fault into a PROPOSAL classed RUNBOOK:<id>, which permit() always
+        # sends to a human. Matched on the same evidence the model just saw.
+        plan = None
+        if runbook is not None and unknown_rca is not None and unknown_rca.evidence:
+            plan = runbook([{"kind": i.kind, "name": i.name, "value": i.value,
+                             "expected": i.expected} for i in unknown_rca.evidence.items])
+        if plan is None:
+            transition(inc, IncidentStatus.ESCALATED)
+            inc.escalation_reason = reason
+            inc.outcome = "escalated without acting"
+            return inc
+        _notify(on_event, "diagnose", "ok",
+                f"matches runbook {plan['id']} (similarity {plan['score']:.2f}, "
+                f"promoted from {plan['from_incident']}): proposing {plan['action']}; "
+                f"a runbook plan always waits for a human")
+        detection = replace(
+            detection, fault_class=f"RUNBOOK:{plan['id']}",
+            fault_name=f"runbook {plan['id']} (from {plan['from_incident']})",
+            service=plan["service"], repair_target=plan["target"])
+        runbook_action: str | None = str(plan["action"])
+    else:
+        runbook_action = None
 
     inc.fault_class = detection.fault_class
     inc.fault_name = detection.fault_name
@@ -513,7 +606,10 @@ def run_once(
     # 3 times in 45 runs. The validator only accepts a class the detector
     # names, so a detector that still names it IS the re-check; asking the
     # model again only adds a chance to lose the approval.
-    if (approved is not None
+    if runbook_action is not None:
+        inc.diagnosed_by = "runbook"
+        inc.planned_action = runbook_action
+    elif (approved is not None
             and approved.fault_class == detection.fault_class
             and approved.service == detection.service):
         inc.rca = dict(approved.rca)
@@ -668,8 +764,13 @@ def run_once(
             params=dict(getattr(action, "target_settings", {}) or {}),
             compose_project=policy.compose_project,
             has_inverse=bool(getattr(action, "inverse_settings", None)),
-            confidence=diagnosis.get("confidence"),
-            diagnosis_class=str(diagnosis.get("fault_class") or ""),
+            # A runbook plan is the human's promoted decision, not the model's:
+            # no model confidence, and its class is RUNBOOK:<id>, which
+            # permit() always routes to a human. The hypothesis stays in rca.
+            confidence=(None if inc.diagnosed_by == "runbook"
+                        else diagnosis.get("confidence")),
+            diagnosis_class=(inc.fault_class or "" if inc.diagnosed_by == "runbook"
+                             else str(diagnosis.get("fault_class") or "")),
             operator_approved="" if mismatch else approved_from,
         )
         decision: Decision = safety.permit(request, policy)
@@ -804,16 +905,23 @@ def run_once(
     # --- VERIFY: the approved fast path only. Never the 40-case evaluator.
     _notify(on_event, "verify", "started",
             "verification started: health probe and the 3 fast-set cases")
+    settle = float(getattr(action, "settle_timeout_s", 0) or 0)
+    if settle:
+        ok = wait_healthy(client, settle)
+        _notify(on_event, "verify", "ok" if ok else "failed",
+                f"waited for the target to report healthy after {action.name}: "
+                + ("healthy" if ok else f"still not healthy after {settle:.0f}s"))
     post_fast = fast.run(client, fast_set_path)
     inc.verification = post_fast.to_dict()
     inc.corpus_after = _corpus(promql, prometheus_url)
+    corpus_ref, corpus_ref_label = corpus_reference(inc.corpus_before, baseline)
 
     applied_ok, applied_detail = action.verify_applied(client)
     scope_ok, scope_detail = action.unchanged_elsewhere(client)
     inc.verification["repair_applied"] = {"ok": applied_ok, "detail": applied_detail}
     inc.verification["scope_respected"] = {"ok": scope_ok, "detail": scope_detail}
 
-    corpus_ok = inc.corpus_before == inc.corpus_after
+    corpus_ok = corpus_ref == inc.corpus_after
 
     problems: list[str] = []
     if not post_fast.passed:
@@ -824,7 +932,8 @@ def run_once(
         problems.append(scope_detail)
     if not corpus_ok:
         problems.append(
-            f"corpus fingerprint changed: {inc.corpus_before} -> {inc.corpus_after}"
+            f"corpus fingerprint changed: {corpus_ref} ({corpus_ref_label}) "
+            f"-> {inc.corpus_after}"
         )
 
     if problems:

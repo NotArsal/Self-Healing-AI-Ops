@@ -736,3 +736,113 @@ def test_detection_asks_at_once_and_verification_one_at_a_time(
 
     assert inc.status is IncidentStatus.RESOLVED
     assert calls == [True, False], "detection parallel, verification serial"
+
+
+def test_unknown_fault_asks_for_hypotheses_and_still_never_acts(fast_set: Path) -> None:
+    """ADR 0041 phase 1. No detector claims the fault, so the model is asked
+    what it thinks. Even a confident, well-cited answer naming a real class
+    with a repair must not plan, permit or write anything (FR-29)."""
+    t = FakeTarget(BAD_THRESHOLD)
+
+    def q(_url: str, expr: str) -> float | None:
+        if "top_similarity" in expr:
+            return 0.05          # no known detector claims this
+        return promql_for(t)(_url, expr)
+
+    inc = run_once(t, "http://prom", fast_set, q, BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK))
+    assert inc.status is IncidentStatus.ESCALATED
+    assert t.writes == [], "a hypothesis must never become a write"
+    assert inc.planned_action is None
+    assert inc.action == {}
+    assert inc.diagnosed_by == "llm_hypotheses"
+    assert inc.rca["diagnosis"]["fault_class"] == "F06"
+    assert "INSUFFICIENT_EVIDENCE" in inc.escalation_reason
+    assert "LLM hypothesis, not acted on: F06" in inc.escalation_reason
+
+
+def test_unknown_fault_with_no_usable_answer_still_escalates(fast_set: Path) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+
+    def q(_url: str, expr: str) -> float | None:
+        if "top_similarity" in expr:
+            return 0.05
+        return promql_for(t)(_url, expr)
+
+    inc = run_once(t, "http://prom", fast_set, q, BASELINE_THRESHOLD,
+                   rca=_rca_stage("not json"))
+    assert inc.status is IncidentStatus.ESCALATED
+    assert t.writes == []
+    assert "LLM hypothesis" not in inc.escalation_reason
+
+
+# --- ADR 0041 phase 4: a promoted runbook turns an unknown fault into a PLAN --
+
+
+def _unknown_q(t: FakeTarget) -> Callable[[str, str], float | None]:
+    def q(_url: str, expr: str) -> float | None:
+        if "top_similarity" in expr:
+            return 0.05          # no known detector claims this
+        return promql_for(t)(_url, expr)
+    return q
+
+
+_RUNBOOK_PLAN = {"id": 3, "action": "rollback_config", "service": "backend",
+                 "target": BASELINE_THRESHOLD, "score": 1.0,
+                 "from_incident": "INC-OLD"}
+
+
+def _runbook(plan: dict[str, Any] | None) -> Callable[[list[dict[str, Any]]], Any]:
+    seen: list[list[dict[str, Any]]] = []
+
+    def match(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+        seen.append(items)
+        assert items, "the matcher is given the evidence it fingerprints"
+        return plan
+    return match
+
+
+def test_a_matched_runbook_is_proposed_and_waits_for_a_human(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN),
+                   **_gate(tmp_path))
+    assert inc.status is IncidentStatus.AWAITING
+    assert t.writes == [], "a runbook plan is never executed unapproved"
+    assert inc.fault_class == "RUNBOOK:3" and inc.diagnosed_by == "runbook"
+    assert inc.planned_action == "rollback_config"
+    assert inc.decision["verdict"] == "REQUIRE_APPROVAL"
+    assert inc.rca["diagnosis"]["fault_class"] == "F06", "the hypothesis is still kept"
+
+
+def test_a_runbook_plan_waits_even_in_autonomous(fast_set: Path, tmp_path: Path) -> None:
+    gate = _gate(tmp_path)
+    gate["policy"].mode = "AUTONOMOUS"
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN), **gate)
+    assert inc.status is IncidentStatus.AWAITING and t.writes == []
+
+
+def test_an_approved_runbook_plan_executes(fast_set: Path, tmp_path: Path) -> None:
+    from kavach.loop import ApprovedPlan
+    gate = _gate(tmp_path)
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(_RUNBOOK_PLAN), **gate)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert t.writes, "an approved runbook plan is carried out"
+    assert inc.decision["verdict"] == "ALLOW_AUTO"
+
+
+def test_no_matching_runbook_escalates_as_before(fast_set: Path, tmp_path: Path) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(None), **_gate(tmp_path))
+    assert inc.status is IncidentStatus.ESCALATED and t.writes == []
+    assert inc.planned_action is None
