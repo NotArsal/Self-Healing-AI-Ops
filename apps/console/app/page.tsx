@@ -92,6 +92,7 @@ export default function OperationsPage() {
     refresh,
   } = useIncidents(selectedId);
   const [openEvidence, setOpenEvidence] = useState("");
+  const [citationFocusSeq, setCitationFocusSeq] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
   const [showUnscopedEvents, setShowUnscopedEvents] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -869,30 +870,41 @@ export default function OperationsPage() {
               >
                 {inspected ? (
                   <>
-                    <SymptomCard
-                      incident={inspected}
-                      detection={inspected?.detection ?? null}
-                    />
-                    {!quietNoFault && (
-                      <>
-                        <EvidenceList
-                          key={`evidence-${inspected?.incident_id ?? "none"}`}
-                          items={evidence}
-                          citedIds={cited}
-                          openId={openEvidence}
-                          onOpenChange={setOpenEvidence}
-                          hasRca={Boolean(inspected?.rca)}
-                          detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
-                        />
+                    <div
+                      className={quietNoFault ? "k-narrative-single" : "k-narrative-grid"}
+                    >
+                      <SymptomCard
+                        incident={inspected}
+                        detection={inspected?.detection ?? null}
+                      />
+                      {!quietNoFault && (
                         <DiagnosisCard
                           key={`diagnosis-${inspected?.incident_id ?? "none"}`}
                           rca={inspected?.rca ?? null}
-                          onCitationClick={setOpenEvidence}
+                          onCitationClick={(eid) => {
+                            setOpenEvidence(eid);
+                            setCitationFocusSeq((n) => n + 1);
+                          }}
                           availableEvidenceIds={evidence.map((e) => e.eid)}
                           incidentStatus={inspected?.status ?? ""}
                           diagnosedBy={inspected?.diagnosed_by ?? ""}
                         />
-                      </>
+                      )}
+                    </div>
+                    {!quietNoFault && (
+                      <EvidenceList
+                        key={`evidence-${inspected?.incident_id ?? "none"}`}
+                        items={evidence}
+                        citedIds={cited}
+                        openId={openEvidence}
+                        citationFocusSeq={citationFocusSeq}
+                        onOpenChange={(eid) => {
+                          setOpenEvidence(eid);
+                          setCitationFocusSeq(0);
+                        }}
+                        hasRca={Boolean(inspected?.rca)}
+                        detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
+                      />
                     )}
                   </>
                 ) : !detailError ? (

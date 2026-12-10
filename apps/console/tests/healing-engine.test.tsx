@@ -303,6 +303,7 @@ describe("deriveHealingStages — backend contract mapping", () => {
     expect(rbModel.stages.find((s) => s.id === "verify")?.status).toBe("failed");
     expect(rbModel.stages.find((s) => s.id === "verify")?.summary).toContain("fast quality failed");
     expect(rbModel.stages.find((s) => s.id === "repair")?.status).toBe("rolled_back");
+    expect(rbModel.stages.find((s) => s.id === "repair")?.statusLabel).toBe("Rolled back");
     expect(rbModel.stages.find((s) => s.id === "outcome")?.status).toBe("rolled_back");
     expect(rbModel.headline).toBe("Rolled back after verification failure");
 
@@ -313,6 +314,8 @@ describe("deriveHealingStages — backend contract mapping", () => {
       unwind: { attempted: 2, restored: 1, clean: false, failures: ["container restart timed out"] },
     });
     const partModel = deriveHealingStages({ incident: partialUnwind });
+    expect(partModel.stages.find((s) => s.id === "repair")?.status).toBe("failed");
+    expect(partModel.stages.find((s) => s.id === "repair")?.statusLabel).toBe("Partial unwind");
     expect(partModel.stages.find((s) => s.id === "outcome")?.status).toBe("failed");
     expect(partModel.stages.find((s) => s.id === "outcome")?.statusLabel).toBe("Partial unwind");
     expect(partModel.subheadline).toContain("container restart timed out");
@@ -324,6 +327,8 @@ describe("deriveHealingStages — backend contract mapping", () => {
       unwind: null,
     });
     const unverifiedModel = deriveHealingStages({ incident: unverifiedRevert });
+    expect(unverifiedModel.stages.find((s) => s.id === "repair")?.status).toBe("failed");
+    expect(unverifiedModel.stages.find((s) => s.id === "repair")?.statusLabel).toBe("Inverse ran");
     expect(unverifiedModel.stages.find((s) => s.id === "outcome")?.status).toBe("failed");
     expect(unverifiedModel.stages.find((s) => s.id === "outcome")?.statusLabel).toBe("Unverified rollback");
   });

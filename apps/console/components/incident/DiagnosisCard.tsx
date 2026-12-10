@@ -1,19 +1,10 @@
 /**
- * The diagnosis card — DESIGN_SYSTEM.md §7.5.
- *
- * Confidence is a 5-segment bar with the number beside it, never a hue: a red
- * "low confidence" would collide with high risk (§2.5).
+ * Diagnosis card ("Why it happened") — Concept C narrative & DESIGN_SYSTEM.md §7.5.
  *
  * THE UNCALIBRATED LABEL IS LOAD-BEARING
- * `confidence` is raw model output. No reliability diagram, no ECE, nothing
- * fitted against observed correctness (ARCHITECTURE.md §6.4). So the number is
- * shown as a number and explicitly marked uncalibrated — it is never rendered
- * as "90% likely to be correct", and the backend states the same thing on the
- * wire via `confidence_is_calibrated: false`.
- *
- * An INSUFFICIENT_EVIDENCE result is not an error state. Styling the system's
- * honesty as a failure would train the operator to distrust it, which is the
- * one behaviour we most want to encourage.
+ * `confidence` is raw model output (never calibrated against accuracy).
+ * Rendered via an accessible inline SVG precision gauge paired with its exact
+ * numeric score and explicit uncalibrated disclosure.
  */
 
 "use client";
@@ -23,34 +14,61 @@ import { useState } from "react";
 import { Icon } from "../ui/Icon";
 import { sentence } from "../ui/pills";
 import type { Rca } from "@/lib/api";
-import { faultName } from "@/lib/faults";
+
+/**
+ * Splits multi-sentence RCA prose into a concise immediate causal summary
+ * plus remaining model reasoning, without fabricating summaries for
+ * single-sentence records.
+ */
+function splitCausalReasoning(reasoning: string): { summary: string; details: string } {
+  const trimmed = reasoning.trim();
+  if (!trimmed) return { summary: "", details: "" };
+  const match = /^(.+?(?:[!?]|(?<!\d)\.(?!\d)))(?:\s+|\n+)([\s\S]+)$/.exec(trimmed);
+  if (!match) {
+    return { summary: "", details: trimmed };
+  }
+  const summary = match[1]?.trim() ?? "";
+  const details = match[2]?.trim() ?? "";
+  if (!summary || !details) {
+    return { summary: "", details: trimmed };
+  }
+  return { summary, details };
+}
 
 const SEGMENTS = 5;
 const TERMINAL_NO_RCA = new Set(["RESOLVED", "ESCALATED", "APPROVED", "NO_FAULT"]);
 
-function ConfidenceBar({ value }: { value: number }) {
-  const filled = Math.round(value * SEGMENTS);
+function ConfidenceMeter({ value }: { value: number }) {
+  const clamped = Math.max(0, Math.min(1, value));
+  const filledCount = Math.round(clamped * SEGMENTS);
+  const segWidth = 20;
+  const gap = 3;
+  const totalWidth = SEGMENTS * segWidth + (SEGMENTS - 1) * gap;
+
   return (
-    <span
-      style={{ display: "inline-flex", gap: 3, alignItems: "center" }}
+    <svg
+      width={totalWidth}
+      height={10}
+      viewBox={`0 0 ${totalWidth} 10`}
       role="img"
       aria-label={`Model-reported confidence ${value.toFixed(2)} of 1, uncalibrated`}
+      style={{ display: "block", flex: "0 0 auto" }}
     >
-      {Array.from({ length: SEGMENTS }, (_, index) => (
-        <span
-          key={index}
-          style={{
-            width: 18,
-            height: 6,
-            borderRadius: 2,
-            background:
-              index < filled
-                ? "var(--k-confidence-fill)"
-                : "var(--k-confidence-track)",
-          }}
-        />
-      ))}
-    </span>
+      {Array.from({ length: SEGMENTS }, (_, index) => {
+        const active = index < filledCount;
+        return (
+          <rect
+            key={index}
+            x={index * (segWidth + gap)}
+            y={1}
+            width={segWidth}
+            height={8}
+            rx={3}
+            fill={active ? "var(--k-confidence-fill)" : "var(--k-confidence-track)"}
+          />
+        );
+      })}
+    </svg>
   );
 }
 
@@ -72,31 +90,59 @@ export function DiagnosisCard({
 
   if (!rca) {
     const finishedWithoutRca = TERMINAL_NO_RCA.has(incidentStatus);
+    const deterministic = diagnosedBy === "deterministic";
     return (
-      <div className="k-card">
-        <h3>Root-cause analysis (RCA)</h3>
-        <p className="k-sm k-muted" style={{ margin: "8px 0 0" }}>
+      <section aria-labelledby="diagnosis-heading" className="k-card k-narrative-card">
+        <div className="k-narrative-head">
+          <div>
+            <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+              <span>Why it happened</span> · <span>Step 3 · Diagnosis</span>
+            </p>
+            <h3 id="diagnosis-heading" className="k-narrative-title">
+              <Icon name="cpu" size={15} />
+              <span>Root-cause analysis (RCA)</span>
+            </h3>
+          </div>
+          {diagnosedBy && (
+            <span className="k-mono-sm k-pill-tag">
+              {deterministic ? "Deterministic" : diagnosedBy}
+            </span>
+          )}
+        </div>
+        <p className="k-sm k-muted" style={{ margin: 0 }}>
           {finishedWithoutRca
             ? `No LLM root-cause analysis was recorded for this run${diagnosedBy ? ` (${diagnosedBy})` : ""}.`
             : "No diagnosis yet. The LLM RCA stage runs after deterministic detection finds a fault, and never before."}
         </p>
-      </div>
+      </section>
     );
   }
 
   if (!diagnosis) {
     const honest = /insufficient|unknown/i.test(rca.error ?? "");
     return (
-      <div
-        className="k-card"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "var(--k-space-2)",
-          minWidth: 0,
-        }}
-      >
-        <h3>Root-cause analysis (RCA)</h3>
+      <section aria-labelledby="diagnosis-heading" className="k-card k-narrative-card">
+        <div className="k-narrative-head">
+          <div>
+            <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+              <span>Step 3 · Diagnosis</span> · <span>Root-cause analysis (RCA)</span>
+            </p>
+            <h3 id="diagnosis-heading" className="k-narrative-title">
+              <Icon name={honest ? "info" : "cross"} size={15} />
+              <span>Why it happened</span>
+            </h3>
+          </div>
+          <span
+            className="k-xs k-pill-tag"
+            style={{
+              color: honest ? "var(--k-text-muted)" : "var(--k-risk-high)",
+              borderColor: honest ? "var(--k-border)" : "var(--k-risk-high)",
+            }}
+          >
+            {honest ? "Insufficient evidence" : rca.error ? "RCA error" : "No diagnosis"}
+          </span>
+        </div>
+
         <p
           className="k-sm"
           style={{
@@ -117,12 +163,14 @@ export function DiagnosisCard({
                 : "RCA recorded no diagnosis."}
           </span>
         </p>
+
         {(rca.model || rca.provider) && (
           <p className="k-xs k-faint" style={{ margin: 0 }}>
-            Model: <span className="k-mono-sm">{rca.model || "unknown"}</span>
-            {rca.provider ? ` via ${rca.provider}` : ""}
+            Source: AI · <span className="k-mono-sm">{rca.model || "unknown"}</span>
+            {rca.provider ? ` (${rca.provider})` : ""}
           </p>
         )}
+
         {rca.evidence_problems.length > 0 && (
           <ul
             className="k-xs k-muted"
@@ -133,11 +181,14 @@ export function DiagnosisCard({
             ))}
           </ul>
         )}
-      </div>
+      </section>
     );
   }
 
   const approved = rca.approved;
+  const { summary: causalSummary, details: reasoningDetails } = splitCausalReasoning(
+    diagnosis.reasoning ?? "",
+  );
   const availableSet = availableEvidenceIds
     ? new Set(availableEvidenceIds)
     : null;
@@ -146,51 +197,61 @@ export function DiagnosisCard({
     : [];
 
   return (
-    <div
-      className="k-card"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "var(--k-space-3)",
-        minWidth: 0,
-      }}
-    >
-      <div>
-        {/* Named, because the heading below is the fault itself: with no
-            label an operator looking for "the RCA" could not find it. */}
-        <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
-          <span>Step 3 · Diagnosis</span> · <span>Root-cause analysis (RCA)</span>
-        </p>
-        <h3 style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span className="k-mono">{diagnosis.fault_class}</span>
-          <span>{faultName(diagnosis.fault_class, diagnosis.fault_name)}</span>
-        </h3>
-        <p className="k-sm k-muted" style={{ margin: "4px 0 0", overflowWrap: "anywhere" }}>
-          on <span className="k-mono-sm">{diagnosis.service}</span> · diagnosed by{" "}
-          <span className="k-mono-sm">{rca.model}</span>
-          {rca.provider ? ` (${rca.provider})` : ""} in {rca.latency_s}s
-        </p>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--k-space-3)" }}>
-        <ConfidenceBar value={diagnosis.confidence} />
-        <span className="k-mono" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {diagnosis.confidence.toFixed(2)}
+    <section aria-labelledby="diagnosis-heading" className="k-card k-narrative-card">
+      <div className="k-narrative-head">
+        <div style={{ minWidth: 0 }}>
+          {/* Keep explicit Step 3 + RCA identifiers alongside human Why-it-happened title. */}
+          <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+            <span>Step 3 · Diagnosis</span> · <span>Root-cause analysis (RCA)</span>
+          </p>
+          <h3 id="diagnosis-heading" className="k-narrative-title">
+            <Icon name="cpu" size={15} />
+            <span>Why it happened</span>
+          </h3>
+        </div>
+        <span className="k-mono-sm k-pill-tag" style={{ color: "var(--k-accent-indigo)" }}>
+          AI · {rca.model}
+          {rca.provider ? ` (${rca.provider})` : ""}
         </span>
       </div>
 
-      <p
-        className="k-xs"
-        style={{
-          margin: 0,
-          padding: "var(--k-space-2) var(--k-space-3)",
-          background: "var(--k-surface-sunken)",
-          borderRadius: "var(--k-radius-sm)",
-          color: "var(--k-text-muted)",
-          display: "flex",
-          gap: 8,
-        }}
-      >
+      <p className="k-xs k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+        Target service <span className="k-mono-sm" style={{ color: "var(--k-text)" }}>{diagnosis.service}</span>
+        {" · "}
+        <span className="k-mono-sm k-faint">{diagnosis.fault_class}</span>
+        {" · "}
+        <span className="k-num">{rca.latency_s}s</span>
+      </p>
+
+      {causalSummary && (
+        <p className="k-sm" style={{ margin: 0, overflowWrap: "anywhere", color: "var(--k-text)" }}>
+          {causalSummary}
+        </p>
+      )}
+
+      {reasoningDetails && (
+        <details>
+          <summary className="k-xs k-muted" style={{ cursor: "pointer", minHeight: 24 }}>
+            Model&apos;s reasoning
+          </summary>
+          <p
+            className="k-sm k-muted"
+            style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}
+          >
+            {reasoningDetails}
+          </p>
+        </details>
+      )}
+
+      <div className="k-conf-row">
+        <ConfidenceMeter value={diagnosis.confidence} />
+        <span className="k-mono k-num" style={{ fontWeight: 600 }}>
+          {diagnosis.confidence.toFixed(2)}
+        </span>
+        <span className="k-xs k-faint">uncalibrated</span>
+      </div>
+
+      <p className="k-xs k-sunken k-uncalibrated-note">
         <Icon name="info" />
         <span>
           Uncalibrated: the model&apos;s own number, not a measured probability
@@ -212,7 +273,9 @@ export function DiagnosisCard({
                   className="k-mono-sm"
                   style={{
                     padding: "3px 8px",
-                    minHeight: 24,
+                    minHeight: 26,
+                    display: "inline-flex",
+                    alignItems: "center",
                     borderRadius: "var(--k-radius-sm)",
                     border: "1px dashed var(--k-risk-med)",
                     background: "var(--k-risk-med-bg)",
@@ -228,15 +291,7 @@ export function DiagnosisCard({
                 key={eid}
                 type="button"
                 onClick={() => onCitationClick(eid)}
-                className="k-mono-sm"
-                style={{
-                  padding: "3px 8px",
-                  minHeight: 24,
-                  borderRadius: "var(--k-radius-sm)",
-                  border: "1px solid var(--k-border-strong)",
-                  background: "var(--k-surface-raised)",
-                  color: "var(--k-text)",
-                }}
+                className="k-mono-sm k-cite-btn"
               >
                 {eid}
               </button>
@@ -250,30 +305,13 @@ export function DiagnosisCard({
         )}
       </div>
 
-      {/* Collapsed, like the checks below: at 340px it ran to ~240px and
-          pushed the plan and verification off a 720px screen. */}
-      {diagnosis.reasoning && (
-        <details>
-          <summary className="k-xs k-muted" style={{ cursor: "pointer", minHeight: 24 }}>
-            Model&apos;s reasoning
-          </summary>
-          <p
-            className="k-sm k-muted"
-            style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}
-          >
-            {diagnosis.reasoning}
-          </p>
-        </details>
-      )}
-
       <div
+        className="k-sunken"
         style={{
           display: "flex",
           flexDirection: "column",
           gap: 4,
           padding: "var(--k-space-2) var(--k-space-3)",
-          borderRadius: "var(--k-radius-sm)",
-          background: "var(--k-surface-sunken)",
           minWidth: 0,
         }}
       >
@@ -403,6 +441,6 @@ export function DiagnosisCard({
           ))}
         </ul>
       ) : null}
-    </div>
+    </section>
   );
 }

@@ -66,7 +66,7 @@ export function DecisionToast({
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        className="k-card"
+        className="k-card k-toast-card"
         style={{
           borderColor: border,
           background: bg,

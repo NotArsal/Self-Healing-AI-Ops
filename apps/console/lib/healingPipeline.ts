@@ -655,6 +655,7 @@ export function deriveHealingStages({
 
   // 5. REPAIR (`Action`)
   const act = incident.action ?? null;
+  const unwind = incident.unwind ?? null;
   const blockedAtGate = blockedBeforeGate || gateStatus === "failed";
   let repairStatus: PipelineStageStatus = "pending";
   let repairStatusLabel = "Pending";
@@ -682,11 +683,21 @@ export function deriveHealingStages({
       : "Parked at gate";
     repairExplanation =
       "Plan is prepared cleanly with its inverse witness captured; awaiting human approval before writing.";
-  } else if (act?.reverted) {
+  } else if (unwind && !unwind.clean) {
+    repairStatus = "failed";
+    repairStatusLabel = unwind.restored > 0 ? "Partial unwind" : "Unwind failed";
+    repairSummary = `${act?.action || incident.planned_action || "Repair"} · ${unwind.restored}/${unwind.attempted} restored`;
+    repairExplanation = `Action inverse was attempted (${unwind.restored}/${unwind.attempted} restored), but unwind did not verify clean restoration.${unwind.failures.length ? ` Failures: ${unwind.failures.join("; ")}` : ""}`;
+  } else if (act?.reverted && unwind?.clean) {
     repairStatus = "rolled_back";
-    repairStatusLabel = "Reverted";
-    repairSummary = `${act.action} · reverted`;
-    repairExplanation = `Action ${act.action} executed and its inverse subsequently ran.`;
+    repairStatusLabel = "Rolled back";
+    repairSummary = `${act.action} · verified unwind`;
+    repairExplanation = `Action ${act.action} executed and its inverse restored verified pre-state (${unwind.restored}/${unwind.attempted}).`;
+  } else if (act?.reverted) {
+    repairStatus = "failed";
+    repairStatusLabel = "Inverse ran";
+    repairSummary = `${act.action} · unverified`;
+    repairExplanation = `Action ${act.action} ran its inverse, but no unwind verification record confirms prior state restoration.`;
   } else if (act?.executed) {
     repairStatus = "completed";
     repairStatusLabel = "Executed";
@@ -863,7 +874,6 @@ export function deriveHealingStages({
   }
 
   // 7. OUTCOME (Recorded resolution, follow-up link, escalation, or automatic unwind)
-  const unwind = incident.unwind ?? null;
   let outcomeStatus: PipelineStageStatus = "pending";
   let outcomeStatusLabel = "Pending";
   let outcomeSummary = "In progress";

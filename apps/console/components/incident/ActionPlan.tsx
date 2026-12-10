@@ -1,13 +1,14 @@
 /**
- * The action plan — DESIGN_SYSTEM.md §7.6.
+ * The action plan — DESIGN_SYSTEM.md §7.6 & Concept C structured diff.
  *
- * Follows gate decision -> proposal/preparation -> execution/rollback using
- * only fields actually recorded on the incident, never presenting a denied or
- * parked proposal (or incomplete execution) as completed.
+ * Follows gate decision -> structured parameter diff -> execution/rollback
+ * using only fields actually recorded on the incident, never presenting a
+ * denied or parked proposal (or incomplete execution) as completed.
  */
 
 import { Icon, type IconName } from "../ui/Icon";
 import { RiskBadge, sentence } from "../ui/pills";
+import { ConfigDiffView } from "./ConfigDiffView";
 import type { Action, Decision, Unwind } from "@/lib/api";
 
 const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -218,7 +219,7 @@ export function ActionPlan({
           >
             <h3>Repair</h3>
             {decision?.risk_tier && <RiskBadge tier={decision.risk_tier} />}
-        </header>
+          </header>
         </div>
         {decision && (
           <GateDecisionBlock
@@ -340,6 +341,15 @@ export function ActionPlan({
         />
       )}
 
+      {/* Omit duplicate comparison box while ApprovalPanel is actively visible beside this card. */}
+      {!awaitingApproval && (
+        <ConfigDiffView
+          action={action}
+          plannedAction={plannedAction}
+          unwind={unwind}
+        />
+      )}
+
       <dl
         style={{
           margin: 0,
@@ -349,13 +359,7 @@ export function ActionPlan({
           alignItems: "baseline",
         }}
       >
-        <Row label="requested" value={settingsText(action.requested_settings)} />
-        <Row
-          label="undo:"
-          value={
-            <span className="k-muted">{settingsText(action.inverse_settings)}</span>
-          }
-        />
+        <Row label="undo:" value={<span className="k-muted">{settingsText(action.inverse_settings)}</span>} />
         <Row
           label="config hash"
           value={

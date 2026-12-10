@@ -166,7 +166,7 @@ export function DecisionFeedback({
       role={isAlert ? "alert" : "status"}
       aria-live={isAlert ? "assertive" : suppressLive ? "off" : "polite"}
       aria-label={`Decision update for ${outcome.incidentId}`}
-      className="k-card"
+      className="k-card k-feedback-card"
       style={{
         borderColor: tone.border,
         background: tone.bg,
