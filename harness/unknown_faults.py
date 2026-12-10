@@ -76,6 +76,12 @@ def main(u: str) -> int:
     sys.path[:0] = [str(root), str(root / "apps" / "control-plane")]
     from harness.inject import refuse_unless_simple_rag
     refuse_unless_simple_rag("unknown_faults.py")
+    # ...and the RUNNING API must watch it too, or the fault hits simple-rag
+    # while the incident is recorded against another target.
+    live = call(API + "/v1/system").get("compose_project")
+    if live != "target_rag-app":
+        print(f"refused: the API watches compose project {live!r}, not target_rag-app")
+        return 1
     if not healthy():
         print("target not healthy before injection; not starting")
         return 1
