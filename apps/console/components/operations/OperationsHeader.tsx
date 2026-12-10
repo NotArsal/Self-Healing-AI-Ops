@@ -220,19 +220,21 @@ export function OperationsHeader({
           <span className="k-divider-v" aria-hidden="true" />
         </div>
 
-        <SelectField
-          id="app-filter"
-          label="View"
-          ariaLabel="Filter incidents by app"
-          value={appFilter}
-          onChange={onAppFilterChange}
-          options={appOptions}
-        />
+        <div className="k-ops-header-view">
+          <SelectField
+            id="app-filter"
+            label="View"
+            ariaLabel="Filter incidents by app"
+            value={appFilter}
+            onChange={onAppFilterChange}
+            options={appOptions}
+          />
+        </div>
       </div>
 
       <div className="k-ops-header-right">
         <div
-          className="k-status-chip"
+          className="k-status-chip k-ops-header-target"
           data-tone={
             connection.tone === "error"
               ? "error"
@@ -271,7 +273,7 @@ export function OperationsHeader({
         {policyUnenforced && system && (
           <span
             role="status"
-            className="k-status-chip"
+            className="k-status-chip k-ops-header-policy"
             data-tone="warn"
             title={`Target safety policy for ${system.project} could not be read. Mode ${system.mode} is a fallback and repairs are refused until policy is verified.`}
             style={{ color: "var(--k-risk-med)", fontWeight: 600 }}
@@ -281,50 +283,53 @@ export function OperationsHeader({
           </span>
         )}
 
-        <PopoverDisclosure
-          open={openDisclosure === "mode"}
-          onOpenChange={(next) => setOpenDisclosure(next ? "mode" : null)}
-          icon={policyUnenforced ? "shield-alert" : "shield"}
-          tone={modeTone}
-          label={modeSummaryLabel}
-          triggerLabel={`Operating mode: ${modeSummaryLabel}`}
-          triggerTitle={
-            configuredTarget
-              ? `Operating mode for configured target ${configuredTarget}`
-              : "Operating mode"
-          }
-          panelAriaLabel="Operating mode controls"
-        >
-          <ModeSwitch
-            state={mode}
-            targetProject={system?.project}
-            onChanged={onModeChanged}
-          />
-        </PopoverDisclosure>
+        <div className="k-ops-header-controls">
+          <PopoverDisclosure
+            open={openDisclosure === "mode"}
+            onOpenChange={(next) => setOpenDisclosure(next ? "mode" : null)}
+            icon={policyUnenforced ? "shield-alert" : "shield"}
+            tone={modeTone}
+            label={modeSummaryLabel}
+            triggerLabel={`Operating mode: ${modeSummaryLabel}`}
+            triggerTitle={
+              configuredTarget
+                ? `Operating mode for configured target ${configuredTarget}`
+                : "Operating mode"
+            }
+            panelAriaLabel="Operating mode controls"
+          >
+            <ModeSwitch
+              state={mode}
+              targetProject={system?.project}
+              onChanged={onModeChanged}
+            />
+          </PopoverDisclosure>
 
-        <PopoverDisclosure
-          open={openDisclosure === "autocheck"}
-          onOpenChange={(next) => setOpenDisclosure(next ? "autocheck" : null)}
-          icon={autoCheck.failed ? "shield-alert" : "activity"}
-          tone={autoTone}
-          label={autoLabel}
-          triggerLabel={autoLabel}
-          triggerTitle={
-            configuredTarget
-              ? `Automatic checks for configured target ${configuredTarget}`
-              : "Automatic checks"
-          }
-          panelAriaLabel="Automatic check controls"
-        >
-          <AutoCheckSwitch
-            mode={effectiveMode}
-            targetProject={system?.project}
-            shared={autoCheck}
-          />
-        </PopoverDisclosure>
+          <PopoverDisclosure
+            open={openDisclosure === "autocheck"}
+            onOpenChange={(next) => setOpenDisclosure(next ? "autocheck" : null)}
+            icon={autoCheck.failed ? "shield-alert" : "activity"}
+            tone={autoTone}
+            label={autoLabel}
+            triggerLabel={autoLabel}
+            triggerTitle={
+              configuredTarget
+                ? `Automatic checks for configured target ${configuredTarget}`
+                : "Automatic checks"
+            }
+            panelAriaLabel="Automatic check controls"
+          >
+            <AutoCheckSwitch
+              mode={effectiveMode}
+              targetProject={system?.project}
+              shared={autoCheck}
+            />
+          </PopoverDisclosure>
+        </div>
 
         <Button
           variant="primary"
+          className="k-ops-header-run"
           loading={running}
           onClick={onRunLoop}
           title={

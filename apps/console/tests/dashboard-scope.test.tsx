@@ -223,9 +223,9 @@ describe("live health signals and telemetry freshness", () => {
     });
 
     render(<OperationsPage />);
-    const healthAside = screen.getByRole("complementary", { name: "System health" });
-    expect(await within(healthAside).findByText("Healthy")).toBeInTheDocument();
-    expect(within(healthAside).getByText(/Safety policy warning · simple-rag/)).toBeInTheDocument();
+    const telemetry = screen.getByRole("region", { name: "Live health" });
+    expect(await within(telemetry).findByText("Healthy")).toBeInTheDocument();
+    expect(within(telemetry).getByText(/Safety policy warning · simple-rag/)).toBeInTheDocument();
   });
 });
 
@@ -273,7 +273,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
     });
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const stream = (await screen.findByRole("heading", { name: "Incidents" })).closest("section")!;
 
     // Active section prioritizes awaiting & healing; Past activity stays separate with distinct links
@@ -395,7 +395,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
     });
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByRole("heading", { name: "Approval required" });
 
     // Start approval of INC-A-WAIT cleanly

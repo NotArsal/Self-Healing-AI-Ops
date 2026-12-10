@@ -1,17 +1,13 @@
 /**
- * The operations screen — three zones, DESIGN_SYSTEM.md §6.
+ * The operations screen — Phase 4A (Concept C Kavach Nexus).
  *
- *   left 64px rail   navigation, theme, mode indicator (never scrolls away)
- *   left panel       project identity and dependency health
- *   centre           active incident, Loop Ring and the live timeline
- *   right 380px      inspector in fixed loop order: evidence -> diagnosis
- *                    -> plan -> verification
- *
- * The inspector order never changes, because the operator learns the position.
- *
- * Sized for 1280x720: the whole thing is one viewport-height grid with its own
- * scroll regions, so the active incident and the timeline dominate the screen
- * during a live demo and nothing important needs page scrolling.
+ * Vertical hierarchy:
+ *   1. Operations command header (filter, configured target, mode, auto-check, Run loop)
+ *   2. Unified telemetry strip (target health, probe bars, global fleet metrics, System details)
+ *   3. Selected incident & lifecycle banner with accessible queue switcher
+ *   4. Asymmetric 7/12 + 5/12 workspace: Investigation (Symptom, Evidence, Diagnosis)
+ *      paired with Inspector / Human Decision (Approvals, ActionPlan, Verification)
+ *   5. Secondary execution timeline, active/past incident queue, and operational logs
  */
 
 "use client";
@@ -28,13 +24,13 @@ import { SymptomCard } from "@/components/incident/SymptomCard";
 import { Timeline } from "@/components/incident/Timeline";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import { OperationsHeader } from "@/components/operations/OperationsHeader";
+import { TelemetryOverview } from "@/components/operations/TelemetryOverview";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
 import { RecentLogsPreview } from "@/components/logs/RecentLogsPreview";
 import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
-import { SystemHealth } from "@/components/safety/SystemHealth";
 import { AppShell } from "@/components/ui/AppShell";
+import { Button, PopoverDisclosure } from "@/components/ui/controls";
 import { DecisionToast, type DecisionToastNotice } from "@/components/ui/DecisionToast";
-import { Icon } from "@/components/ui/Icon";
 import { StatePill, sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
 import {
@@ -76,7 +72,7 @@ export default function OperationsPage() {
     lastReceivedAt,
     refresh: refreshSystem,
   } = useSystem();
-  const { mode, metrics, setMode, refresh: refreshSafety } = useSafetyState();
+  const { mode, metrics, metricsFailed, setMode, refresh: refreshSafety } = useSafetyState();
   const autoCheck = useAutoCheckState();
   const logsQuery = usePolled(loadRecentLogs, 5_000);
   const { events, connected, status: socketStatus } = useEvents();
@@ -93,6 +89,8 @@ export default function OperationsPage() {
     refresh,
   } = useIncidents(selectedId);
   const [openEvidence, setOpenEvidence] = useState("");
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [showUnscopedEvents, setShowUnscopedEvents] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
   const [runNotice, setRunNotice] = useState<{ project: string; runId: string } | null>(null);
@@ -228,18 +226,24 @@ export default function OperationsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastSeq]);
 
-  // Stored as well as live, so a past incident keeps its timeline and its
-  // ring after the API restarts.
+  // Stored events come from `/v1/incidents/{id}/events` (allow legacy empty
+  // `incident_id` only from that per-incident store read while rejecting
+  // foreign IDs). Global WebSocket frames must match `selectedId` strictly;
+  // any unscoped live events stay separated so they are never misattributed.
   const storedEvents = useStoredEvents(selectedId);
   const scopedEvents = useMemo(
     () =>
       selectedId
         ? mergeEvents(
-            storedEvents,
+            storedEvents.filter((e) => !e.incident_id || e.incident_id === selectedId),
             events.filter((e) => e.incident_id === selectedId),
           )
         : [],
     [events, storedEvents, selectedId],
+  );
+  const unscopedLiveEvents = useMemo(
+    () => events.filter((e) => !e.incident_id),
+    [events],
   );
 
   const ring = useMemo(
@@ -521,6 +525,24 @@ export default function OperationsPage() {
     Boolean(system?.project) &&
     projectKeyFor(system?.project) !== appFilter;
 
+  const switchingSelectedDetail = Boolean(selectedId && !inspected && !detailError);
+  const showInspectorColumn = Boolean(
+    switchingSelectedDetail ||
+      (detailError && !inspected && selectedId) ||
+      visibleNotices.length > 0 ||
+      inspected?.awaiting_approval ||
+      (!quietNoFault &&
+        inspected &&
+        (inspected.action ||
+          inspected.planned_action ||
+          inspected.decision ||
+          inspected.verification ||
+          inspected.unwind ||
+          inspected.status === "RESOLVED" ||
+          inspected.status === "ESCALATED" ||
+          inspected.status === "APPROVED")),
+  );
+
   return (
     <AppShell
       mode={system?.mode ?? "SIMULATION"}
@@ -546,91 +568,112 @@ export default function OperationsPage() {
         running={busy}
       />
 
-      <div className="k-zones">
-        {/* left: where */}
-        <aside
-          className="k-scroll"
-          aria-label="System health"
-          style={{ minWidth: 0 }}
-        >
-          <SystemHealth
-            system={system}
-            error={error}
-            stale={stale}
-            lastReceivedAt={lastReceivedAt}
-            incidents={incidents}
-            metrics={metrics}
-            viewedAppLabel={projectLabelFor(appFilter)}
-            onRetry={refreshSystem}
-          />
-          {system && !system.mode_is_enforced && (
-            <div
-              role="alert"
-              className="k-card"
-              style={{
-                marginTop: "var(--k-space-4)",
-                borderColor: "var(--k-risk-med)",
-                background: "var(--k-risk-med-bg)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-              }}
-            >
-              <p
-                className="k-sm"
-                style={{
-                  margin: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontWeight: 600,
-                  color: "var(--k-risk-med)",
-                }}
-              >
-                <Icon name="shield-alert" />
-                Safety policy warning · {system.project}
-              </p>
-              <p className="k-xs" style={{ margin: 0, color: "var(--k-text)" }}>
-                Target safety policy could not be read, so mode {system.mode} is
-                a fallback and all repairs are refused.
-              </p>
-            </div>
-          )}
-        </aside>
+      <main className="k-ops-scroll k-scroll">
+        <TelemetryOverview
+          system={system}
+          error={error}
+          stale={stale}
+          lastReceivedAt={lastReceivedAt}
+          metrics={metrics}
+          metricsFailed={metricsFailed}
+          incidents={incidents}
+          viewedAppLabel={projectLabelFor(appFilter)}
+          onRetry={refreshSystem}
+          onRetryMetrics={refreshSafety}
+        />
 
-        {/* centre: what */}
-        <main
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "var(--k-space-3)",
-            minWidth: 0,
-            minHeight: 0,
-          }}
-        >
-          <header
-            className="k-panel"
+        {runNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label={`Loop run started for ${runNotice.project}`}
+            className="k-sm"
             style={{
-              padding: "var(--k-space-3) var(--k-space-4)",
+              margin: 0,
+              padding: "var(--k-space-2) var(--k-space-3)",
+              borderRadius: "var(--k-radius-md)",
+              border: "1px solid var(--k-border-strong)",
+              background: "var(--k-surface-raised)",
               display: "flex",
               flexWrap: "wrap",
-              gap: "var(--k-space-3)",
               alignItems: "center",
-              // The 2px gradient top border is permitted only on the active
-              // incident panel (§2.4).
-              borderTop: busy ? "2px solid transparent" : undefined,
-              backgroundImage: busy
-                ? "linear-gradient(var(--k-surface), var(--k-surface)), var(--k-loop-gradient)"
-                : undefined,
-              backgroundOrigin: busy ? "border-box" : undefined,
-              backgroundClip: busy ? "padding-box, border-box" : undefined,
+              justifyContent: "space-between",
+              gap: "var(--k-space-2)",
             }}
           >
+            <span style={{ overflowWrap: "anywhere" }}>
+              Started loop run <span className="k-mono-sm">{runNotice.runId}</span>{" "}
+              for configured target <strong>{runNotice.project}</strong> (keeping your{" "}
+              {projectLabelFor(appFilter)} view intact).
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--k-space-2)" }}>
+              <Link
+                href={`/?incident=${encodeURIComponent(runNotice.runId)}`}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  setRunNotice(null);
+                  openLinkedIncident(runNotice.runId);
+                }}
+                className="k-sm"
+                style={{ fontWeight: 600 }}
+              >
+                Open run {runNotice.runId}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setRunNotice(null)}
+                className="k-xs"
+                style={{
+                  minHeight: 32,
+                  padding: "0 10px",
+                  borderRadius: "var(--k-radius-sm)",
+                  border: "1px solid var(--k-border)",
+                  background: "var(--k-surface)",
+                  color: "var(--k-text-muted)",
+                }}
+              >
+                Dismiss
+              </button>
+            </span>
+          </div>
+        )}
+
+        {startError && (
+          <p
+            role="alert"
+            className="k-sm"
+            style={{
+              margin: 0,
+              padding: "var(--k-space-3)",
+              borderRadius: "var(--k-radius-md)",
+              border: "1px solid var(--k-risk-high)",
+              background: "var(--k-risk-high-bg)",
+              color: "var(--k-risk-high)",
+            }}
+          >
+            {startError}
+          </p>
+        )}
+
+        <header
+          className="k-panel k-incident-banner"
+          style={{
+            // The 2px gradient top border is permitted only on the active
+            // incident panel (§2.4).
+            borderTop: busy ? "2px solid transparent" : undefined,
+            backgroundImage: busy
+              ? "linear-gradient(var(--k-surface), var(--k-surface)), var(--k-loop-gradient)"
+              : undefined,
+            backgroundOrigin: busy ? "border-box" : undefined,
+            backgroundClip: busy ? "padding-box, border-box" : undefined,
+          }}
+        >
+          <div className="k-incident-banner-main">
             <LoopRing
               reached={ring.reached}
               failed={ring.failed}
               inFlight={ring.inFlight && busy}
-              size={60}
+              size={52}
             />
             <div style={{ flex: 1, minWidth: 0 }}>
               <h1 title={title} style={{ margin: 0, overflowWrap: "anywhere" }}>
@@ -664,106 +707,229 @@ export default function OperationsPage() {
                 </p>
               )}
             </div>
-          </header>
+          </div>
 
-          {viewingOtherApp && system && (
-            <p
-              className="k-sm k-muted"
-              style={{
-                margin: 0,
-                padding: "var(--k-space-2) var(--k-space-3)",
-                borderRadius: "var(--k-radius-md)",
-                border: "1px solid var(--k-border)",
-                background: "var(--k-surface-raised)",
-              }}
-            >
-              Viewing incidents for <strong>{projectLabelFor(appFilter)}</strong>.{" "}
-              Run loop, mode, and live health probes still target{" "}
-              <strong style={{ color: "var(--k-text)" }}>{system.project}</strong>.
-            </p>
-          )}
+          <div className="k-incident-banner-actions">
+            {orderedFiltered.length > 0 && (
+              <PopoverDisclosure
+                open={queueOpen}
+                onOpenChange={setQueueOpen}
+                icon="list"
+                tone={activeIncidents.length > 0 ? "warn" : "muted"}
+                label={`Queue · ${activeIncidents.length} active (${orderedFiltered.length})`}
+                triggerLabel={`Switch incident (${activeIncidents.length} active of ${orderedFiltered.length} in view)`}
+                triggerTitle="Jump directly to another incident in the loaded queue"
+                panelAriaLabel="Loaded incident queue"
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <strong className="k-sm">Switch incident</strong>
+                    <span className="k-xs k-faint">
+                      {orderedFiltered.length} in {projectLabelFor(appFilter)}
+                    </span>
+                  </div>
+                  <div className="k-queue-list">
+                    {orderedFiltered.slice(0, STREAM_MAX).map((row) => (
+                      <button
+                        key={row.incident_id}
+                        type="button"
+                        className="k-queue-item"
+                        aria-current={row.incident_id === selectedId ? "true" : undefined}
+                        onClick={() => {
+                          explicitTargetRef.current = "";
+                          setSelectedId(row.incident_id);
+                          setQueueOpen(false);
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            width: "100%",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                          }}
+                        >
+                          <span className="k-mono-sm" style={{ fontWeight: 600 }}>
+                            {row.fault_class ?? "NO_FAULT"} · {row.incident_id}
+                          </span>
+                          <StatePill status={row.status} />
+                        </div>
+                        <span className="k-xs k-muted">
+                          {projectLabelFor(projectKeyFor(row.project))} ·{" "}
+                          {row.fault_class
+                            ? faultName(row.fault_class, row.fault_name)
+                            : "No fault"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <a
+                    href="#incident-queue"
+                    className="k-xs"
+                    style={{ fontWeight: 600, paddingTop: 4 }}
+                    onClick={() => setQueueOpen(false)}
+                  >
+                    Jump to full queue below ↓
+                  </a>
+                </div>
+              </PopoverDisclosure>
+            )}
+          </div>
+        </header>
 
-          {runNotice && (
-            <div
-              role="status"
-              aria-live="polite"
-              aria-label={`Loop run started for ${runNotice.project}`}
-              className="k-sm"
-              style={{
-                margin: 0,
-                padding: "var(--k-space-2) var(--k-space-3)",
-                borderRadius: "var(--k-radius-md)",
-                border: "1px solid var(--k-border-strong)",
-                background: "var(--k-surface-raised)",
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "var(--k-space-2)",
-              }}
-            >
-              <span style={{ overflowWrap: "anywhere" }}>
-                Started loop run <span className="k-mono-sm">{runNotice.runId}</span>{" "}
-                for configured target <strong>{runNotice.project}</strong> (keeping your{" "}
-                {projectLabelFor(appFilter)} view intact).
-              </span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--k-space-2)" }}>
-                <Link
-                  href={`/?incident=${encodeURIComponent(runNotice.runId)}`}
-                  onClick={(event) => {
-                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    setRunNotice(null);
-                    openLinkedIncident(runNotice.runId);
-                  }}
-                  className="k-sm"
-                  style={{ fontWeight: 600 }}
-                >
-                  Open run {runNotice.runId}
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setRunNotice(null)}
-                  className="k-xs"
+        <div className="k-workspace-split">
+          <section
+            aria-label="Incident investigation"
+            className="k-investigation-col"
+            data-span={showInspectorColumn ? undefined : "full"}
+          >
+            {inspected ? (
+              <>
+                <SymptomCard
+                  incident={inspected}
+                  detection={inspected?.detection ?? null}
+                />
+                {!quietNoFault && (
+                  <>
+                    <EvidenceList
+                      key={`evidence-${inspected?.incident_id ?? "none"}`}
+                      items={evidence}
+                      citedIds={cited}
+                      openId={openEvidence}
+                      onOpenChange={setOpenEvidence}
+                      hasRca={Boolean(inspected?.rca)}
+                      detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
+                    />
+                    <DiagnosisCard
+                      key={`diagnosis-${inspected?.incident_id ?? "none"}`}
+                      rca={inspected?.rca ?? null}
+                      onCitationClick={setOpenEvidence}
+                      availableEvidenceIds={evidence.map((e) => e.eid)}
+                      incidentStatus={inspected?.status ?? ""}
+                      diagnosedBy={inspected?.diagnosed_by ?? ""}
+                    />
+                  </>
+                )}
+              </>
+            ) : !detailError && !selectedId ? (
+              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
+                <h2 style={{ margin: "0 0 4px" }}>No incident selected</h2>
+                <p className="k-sm k-muted" style={{ margin: 0 }}>
+                  {appFilter !== ALL_APPS && filteredIncidents.length === 0
+                    ? `No loaded incidents match ${projectLabelFor(appFilter)}. Target health telemetry above remains active for ${system?.project ?? "the configured target"}.`
+                    : "The loaded queue has no active or recent incidents to inspect yet. Select an incident from Queue or History, or trigger Run loop."}
+                </p>
+                {appFilter !== ALL_APPS && filteredIncidents.length === 0 && (
+                  <div style={{ marginTop: "var(--k-space-3)" }}>
+                    <Button variant="secondary" onClick={() => changeAppFilter(ALL_APPS)}>
+                      Show All Apps
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : !detailError ? (
+              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
+                <p className="k-sm k-faint" style={{ margin: 0 }}>
+                  Loading incident <span className="k-mono-sm">{selectedId}</span>…
+                </p>
+              </div>
+            ) : (
+              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
+                <p className="k-sm k-muted" style={{ margin: 0 }}>
+                  Incident investigation details could not be loaded. Use Retry now in the inspector panel.
+                </p>
+              </div>
+            )}
+          </section>
+
+          {showInspectorColumn && (
+            <aside className="k-decision-col" aria-label="Inspector">
+              {detailError && !inspected && selectedId && (
+                <div
+                  role="alert"
+                  className="k-card"
                   style={{
-                    minHeight: 32,
-                    padding: "0 10px",
-                    borderRadius: "var(--k-radius-sm)",
-                    border: "1px solid var(--k-border)",
-                    background: "var(--k-surface)",
-                    color: "var(--k-text-muted)",
+                    borderColor: "var(--k-risk-high)",
+                    background: "var(--k-risk-high-bg)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "var(--k-space-2)",
                   }}
                 >
-                  Dismiss
-                </button>
-              </span>
-            </div>
+                  <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
+                    {detailError}
+                  </p>
+                  <div>
+                    <Button variant="secondary" onClick={refresh} style={{ minHeight: 34 }}>
+                      Retry now
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {visibleNotices.map((notice) => (
+                <DecisionFeedback
+                  key={notice.incidentId}
+                  outcome={notice}
+                  selectedIncidentId={selectedId}
+                  checking={checkingNoticeId === notice.incidentId}
+                  focusOnMount={focusNoticeId === notice.incidentId}
+                  suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
+                  onOpenIncident={(runId) => openLinkedIncident(runId)}
+                  onCheckStatus={(id) => void checkOutcomeStatus(id)}
+                  onDismiss={(id) =>
+                    setDecisionNotices((prev) =>
+                      prev.filter((item) => item.outcome.incidentId !== id),
+                    )
+                  }
+                />
+              ))}
+              {inspected?.awaiting_approval && (
+                <ApprovalPanel
+                  key={inspected.incident_id}
+                  incident={inspected}
+                  planUnavailable={Boolean(unavailablePlans[inspected.incident_id])}
+                  onOutcome={recordOutcome}
+                  onDecided={() => {
+                    refresh();
+                    refreshSystem();
+                    refreshSafety();
+                  }}
+                />
+              )}
+              {!quietNoFault && inspected && (
+                <>
+                  <ActionPlan
+                    action={inspected?.action ?? null}
+                    plannedAction={inspected?.planned_action ?? null}
+                    unwind={inspected?.unwind ?? null}
+                    decision={inspected?.decision ?? null}
+                    status={inspected?.status ?? ""}
+                    awaitingApproval={Boolean(inspected?.awaiting_approval)}
+                    currentMode={mode?.mode ?? system?.mode ?? ""}
+                  />
+                  <VerificationStrip
+                    verification={inspected?.verification ?? null}
+                    incident={inspected}
+                  />
+                </>
+              )}
+            </aside>
           )}
+        </div>
 
-          {startError && (
-            <p
-              role="alert"
-              className="k-sm"
-              style={{
-                margin: 0,
-                padding: "var(--k-space-3)",
-                borderRadius: "var(--k-radius-md)",
-                border: "1px solid var(--k-risk-high)",
-                background: "var(--k-risk-high-bg)",
-                color: "var(--k-risk-high)",
-              }}
-            >
-              {startError}
-            </p>
-          )}
-
+        <section
+          aria-label="Secondary activity and logs"
+          className="k-secondary-grid"
+        >
           <div
             className="k-panel"
             style={{
               padding: "var(--k-space-3) var(--k-space-4)",
               display: "flex",
               flexDirection: "column",
-              minHeight: 120,
-              flex: "1 1 130px",
+              gap: "var(--k-space-2)",
+              minHeight: 160,
             }}
           >
             <Timeline
@@ -771,156 +937,75 @@ export default function OperationsPage() {
               connected={connected}
               scopeLabel={inspected?.incident_id ?? (selectedId || undefined)}
             />
-          </div>
-
-          <div className="k-scroll k-stream-box">
-            <IncidentStream
-              incidents={filteredIncidents}
-              selectedId={selectedId}
-              onSelect={(id) => {
-                explicitTargetRef.current = "";
-                setSelectedId(id);
-              }}
-              events={events}
-              loading={incidentsLoading}
-              loaded={loaded}
-              error={incidentsError}
-              lastReceivedAt={incidentsLastAt}
-              onRetry={refresh}
-              maxVisible={STREAM_MAX}
-              appFilter={appFilter}
-              loadedTotal={incidents.length}
-              onShowAllApps={() => changeAppFilter(ALL_APPS)}
-            />
-          </div>
-
-          <div className="k-panel k-scroll k-logs-box" style={{ padding: "var(--k-space-3)" }}>
-            <RecentLogsPreview
-              entries={logsQuery.data}
-              loading={logsQuery.loading}
-              failed={logsQuery.failed}
-              stale={logsQuery.stale}
-              lastReceivedAt={logsQuery.lastReceivedAt}
-              onRetry={logsQuery.refresh}
-              viewingOtherAppLabel={viewingOtherApp ? projectLabelFor(appFilter) : ""}
-            />
-          </div>
-        </main>
-
-        {/* right: why. Order is fixed and never changes. */}
-        <aside
-          className="k-scroll"
-          aria-label="Inspector"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "var(--k-space-4)",
-            minWidth: 0,
-          }}
-        >
-          {detailError && !inspected && selectedId && (
-            <div
-              role="alert"
-              className="k-card"
-              style={{
-                borderColor: "var(--k-risk-high)",
-                background: "var(--k-risk-high-bg)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "var(--k-space-2)",
-              }}
-            >
-              <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
-                {detailError}
-              </p>
-              <div>
+            {unscopedLiveEvents.length > 0 && (
+              <div className="k-sunken" style={{ padding: "6px 10px" }}>
                 <button
                   type="button"
-                  onClick={refresh}
-                  className="k-xs"
+                  onClick={() => setShowUnscopedEvents((open) => !open)}
+                  aria-expanded={showUnscopedEvents}
+                  className="k-xs k-muted"
                   style={{
-                    minHeight: 34,
-                    padding: "0 10px",
-                    borderRadius: "var(--k-radius-sm)",
-                    border: "1px solid var(--k-risk-high)",
-                    background: "var(--k-surface)",
-                    color: "var(--k-text)",
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    textAlign: "left",
+                    width: "100%",
                   }}
                 >
-                  Retry now
+                  Unscoped global stream events ({unscopedLiveEvents.length} kept separate from incident trace)
                 </button>
+                {showUnscopedEvents && (
+                  <ul
+                    className="k-mono-sm k-faint"
+                    style={{ margin: "6px 0 0", paddingLeft: 16 }}
+                  >
+                    {unscopedLiveEvents.slice(-5).map((ev) => (
+                      <li key={`${ev.seq}|${ev.at}`}>
+                        {ev.at.slice(11, 19) || ev.at} · {ev.stage} ({ev.status}) · {ev.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
+            )}
+          </div>
+
+          <div className="k-secondary-side">
+            <div id="incident-queue" className="k-scroll k-stream-box">
+              <IncidentStream
+                incidents={filteredIncidents}
+                selectedId={selectedId}
+                onSelect={(id) => {
+                  explicitTargetRef.current = "";
+                  setSelectedId(id);
+                }}
+                events={events}
+                loading={incidentsLoading}
+                loaded={loaded}
+                error={incidentsError}
+                lastReceivedAt={incidentsLastAt}
+                onRetry={refresh}
+                maxVisible={STREAM_MAX}
+                appFilter={appFilter}
+                loadedTotal={incidents.length}
+                onShowAllApps={() => changeAppFilter(ALL_APPS)}
+              />
             </div>
-          )}
-          {visibleNotices.map((notice) => (
-            <DecisionFeedback
-              key={notice.incidentId}
-              outcome={notice}
-              selectedIncidentId={selectedId}
-              checking={checkingNoticeId === notice.incidentId}
-              focusOnMount={focusNoticeId === notice.incidentId}
-              suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
-              onOpenIncident={(runId) => openLinkedIncident(runId)}
-              onCheckStatus={(id) => void checkOutcomeStatus(id)}
-              onDismiss={(id) =>
-                setDecisionNotices((prev) =>
-                  prev.filter((item) => item.outcome.incidentId !== id),
-                )
-              }
-            />
-          ))}
-          {inspected?.awaiting_approval && (
-            <ApprovalPanel
-              key={inspected.incident_id}
-              incident={inspected}
-              planUnavailable={Boolean(unavailablePlans[inspected.incident_id])}
-              onOutcome={recordOutcome}
-              onDecided={() => {
-                refresh();
-                refreshSystem();
-                refreshSafety();
-              }}
-            />
-          )}
-          <SymptomCard
-            incident={inspected}
-            detection={inspected?.detection ?? null}
-          />
-          {!quietNoFault && (
-            <>
-              <EvidenceList
-                key={`evidence-${inspected?.incident_id ?? "none"}`}
-                items={evidence}
-                citedIds={cited}
-                openId={openEvidence}
-                onOpenChange={setOpenEvidence}
-                hasRca={Boolean(inspected?.rca)}
-                detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
+
+            <div className="k-panel k-scroll k-logs-box" style={{ padding: "var(--k-space-3)" }}>
+              <RecentLogsPreview
+                entries={logsQuery.data}
+                loading={logsQuery.loading}
+                failed={logsQuery.failed}
+                stale={logsQuery.stale}
+                lastReceivedAt={logsQuery.lastReceivedAt}
+                onRetry={logsQuery.refresh}
+                viewingOtherAppLabel={viewingOtherApp ? projectLabelFor(appFilter) : ""}
               />
-              <DiagnosisCard
-                key={`diagnosis-${inspected?.incident_id ?? "none"}`}
-                rca={inspected?.rca ?? null}
-                onCitationClick={setOpenEvidence}
-                availableEvidenceIds={evidence.map((e) => e.eid)}
-                incidentStatus={inspected?.status ?? ""}
-                diagnosedBy={inspected?.diagnosed_by ?? ""}
-              />
-              <ActionPlan
-                action={inspected?.action ?? null}
-                plannedAction={inspected?.planned_action ?? null}
-                unwind={inspected?.unwind ?? null}
-                decision={inspected?.decision ?? null}
-                status={inspected?.status ?? ""}
-                awaitingApproval={Boolean(inspected?.awaiting_approval)}
-              />
-              <VerificationStrip
-                verification={inspected?.verification ?? null}
-                incident={inspected}
-              />
-            </>
-          )}
-        </aside>
-      </div>
+            </div>
+          </div>
+        </section>
+      </main>
 
       <DecisionToast
         toast={activeToast}

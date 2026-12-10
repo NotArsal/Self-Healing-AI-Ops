@@ -88,24 +88,25 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     });
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const investigation = screen.getByRole("region", { name: "Incident investigation" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
 
     // 1. Observed symptom leads cleanly
-    await within(inspector).findByText("Observed symptom");
-    expect(within(inspector).getByText("RETRIEVAL_COLLAPSE")).toBeInTheDocument();
-    expect(within(inspector).getByText(/similarity healthy at 0\.658 while zero chunks were kept/)).toBeInTheDocument();
+    await within(investigation).findByText("Observed symptom");
+    expect(within(investigation).getByText("RETRIEVAL_COLLAPSE")).toBeInTheDocument();
+    expect(within(investigation).getByText(/similarity healthy at 0\.658 while zero chunks were kept/)).toBeInTheDocument();
 
     // 2. Diagnosis shows uncalibrated confidence, model suggestion, validator acceptance, and cited EV-* button
-    expect(within(inspector).getByText(/Uncalibrated: the model's own number/)).toBeInTheDocument();
-    expect(within(inspector).getByText(/Model suggestion:/)).toHaveTextContent("rollback_config");
-    expect(within(inspector).getByText(/Validation accepted · approved action rollback_config/)).toBeInTheDocument();
+    expect(within(investigation).getByText(/Uncalibrated: the model's own number/)).toBeInTheDocument();
+    expect(within(investigation).getByText(/Model suggestion:/)).toHaveTextContent("rollback_config");
+    expect(within(investigation).getByText(/Validation accepted · approved action rollback_config/)).toBeInTheDocument();
 
     // Open EV-M02 via keyboard Enter on the citation button
-    const evM02Citation = within(inspector).getByRole("button", { name: "EV-M02" });
+    const evM02Citation = within(investigation).getByRole("button", { name: "EV-M02" });
     evM02Citation.focus();
     await user.keyboard("{Enter}");
     expect(
-      await within(inspector).findByText(/Monitored app retrieval metric \(target telemetry\)/),
+      await within(investigation).findByText(/Monitored app retrieval metric \(target telemetry\)/),
     ).toBeInTheDocument();
 
     // 3. ActionPlan shows gate decision & execution; VerificationStrip shows passed probes
@@ -200,13 +201,13 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     });
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const investigation = screen.getByRole("region", { name: "Incident investigation" });
     return waitFor(() => {
-      expect(within(inspector).getByText("Observed symptom")).toBeInTheDocument();
-      expect(within(inspector).getByText(/all probes within SLO thresholds/)).toBeInTheDocument();
-      expect(within(inspector).queryByText("No evidence collected.")).not.toBeInTheDocument();
-      expect(within(inspector).queryByText("No repair proposed.")).not.toBeInTheDocument();
-      expect(within(inspector).queryByRole("heading", { name: "Verification" })).not.toBeInTheDocument();
+      expect(within(investigation).getByText("Observed symptom")).toBeInTheDocument();
+      expect(within(investigation).getByText(/all probes within SLO thresholds/)).toBeInTheDocument();
+      expect(within(investigation).queryByText("No evidence collected.")).not.toBeInTheDocument();
+      expect(within(investigation).queryByText("No repair proposed.")).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Verification" })).not.toBeInTheDocument();
     });
   });
 
@@ -397,13 +398,14 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     });
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const investigation = screen.getByRole("region", { name: "Incident investigation" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByRole("heading", { name: "Approval required" });
 
     // Open EV-M01 on INC-TRACE-A cleanly via its EvidenceList toggle
-    await user.click(within(inspector).getByRole("button", { name: /^EV-M01/ }));
-    expect(await within(inspector).findByText("0.4 to 0.9")).toBeInTheDocument();
-    expect(within(inspector).getByRole("button", { name: /^EV-M01/ })).toHaveAttribute(
+    await user.click(within(investigation).getByRole("button", { name: /^EV-M01/ }));
+    expect(await within(investigation).findByText("0.4 to 0.9")).toBeInTheDocument();
+    expect(within(investigation).getByRole("button", { name: /^EV-M01/ })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -416,7 +418,7 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
       expect(within(inspector).queryByRole("heading", { name: "Approval required" })).not.toBeInTheDocument(),
     );
     expect(
-      within(inspector).getByRole("button", { name: /^EV-M01/ }),
+      within(investigation).getByRole("button", { name: /^EV-M01/ }),
     ).toHaveAttribute("aria-expanded", "false");
   });
 

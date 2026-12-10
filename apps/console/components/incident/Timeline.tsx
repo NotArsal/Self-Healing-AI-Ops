@@ -45,10 +45,13 @@ export function Timeline({
   connected: boolean;
   scopeLabel?: string;
 }) {
-  const end = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+    const el = listRef.current;
+    if (el && el.scrollHeight > el.clientHeight) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [events.length]);
 
   return (
@@ -115,6 +118,7 @@ export function Timeline({
         </p>
       ) : (
         <ol
+          ref={listRef}
           className="k-scroll"
           aria-live="polite"
           aria-relevant="additions"
@@ -167,7 +171,6 @@ export function Timeline({
               </span>
             </li>
           ))}
-          <li ref={end as never} aria-hidden="true" />
         </ol>
       )}
     </section>

@@ -736,27 +736,35 @@ button:disabled {
   z-index: 25;
 }
 
+.k-ops-header-left,
+.k-ops-header-right,
+.k-ops-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-space-2) var(--k-space-3);
+  min-width: 0;
+}
+
+.k-ops-header-view {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
 @media (min-width: 1200px) and (max-width: 1439px) {
   .k-ops-header {
     padding: var(--k-space-2) var(--k-space-3);
     gap: var(--k-space-2);
   }
   .k-ops-header-left,
-  .k-ops-header-right {
+  .k-ops-header-right,
+  .k-ops-header-controls {
     gap: var(--k-space-2);
   }
   .k-ops-header .k-btn {
     padding: 0 10px;
   }
-}
-
-.k-ops-header-left,
-.k-ops-header-right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--k-space-2) var(--k-space-3);
-  min-width: 0;
 }
 
 .k-target-name {
@@ -835,23 +843,64 @@ button:disabled {
   .k-ops-header {
     padding: var(--k-space-2) var(--k-space-3);
     min-height: 0;
-    gap: var(--k-space-2);
+    gap: 6px;
+    align-items: center;
   }
   .k-ops-header-brand {
     display: none;
   }
-  .k-ops-header-left {
-    flex: 1 1 100%;
-    justify-content: space-between;
-  }
+  .k-ops-header-left,
   .k-ops-header-right {
-    flex: 1 1 100%;
-    gap: var(--k-space-2);
+    display: contents;
   }
-  .k-btn,
-  .k-select,
-  .k-status-chip {
-    min-height: 38px;
+  .k-ops-header-view {
+    order: 1;
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+  .k-ops-header-view > div {
+    width: 100%;
+    min-width: 0;
+  }
+  .k-ops-header-view .k-select-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .k-ops-header-view .k-select {
+    width: 100%;
+  }
+  .k-ops-header-run {
+    order: 2;
+    flex: 0 0 auto;
+  }
+  .k-ops-header-target {
+    order: 3;
+    flex: 1 1 100%;
+    min-height: 36px;
+  }
+  .k-ops-header-policy {
+    order: 4;
+    flex: 1 1 100%;
+    min-height: 36px;
+  }
+  .k-ops-header-controls {
+    order: 5;
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .k-ops-header-controls > .k-popover-anchor {
+    flex: 1 1 calc(50% - 3px);
+    min-width: 0;
+  }
+  .k-ops-header-controls .k-btn-trigger {
+    width: 100%;
+    justify-content: center;
+  }
+  .k-ops-header .k-btn,
+  .k-ops-header .k-select {
+    min-height: 40px;
   }
   .k-status-chip {
     flex-wrap: wrap;
@@ -960,67 +1009,364 @@ button:disabled {
   }
 }
 
-/* The three zones (§6), sized so the whole layout fits 1280x720 — the
-   projector constraint UX-06, and the real target device.
-
-   The arithmetic matters and was wrong once: with a 300px health column and a
-   `minmax(480px, 1fr)` centre, the row needed
-   64 + 32 padding + 300 + 480 + 380 + 32 gaps = 1288px and overflowed a
-   1280px viewport by 8px, which `minmax`'s floor turns into horizontal page
-   scroll rather than a narrower centre. The centre column is therefore
-   `minmax(0, 1fr)`: it yields instead of pushing the layout off screen. */
-.k-zones {
+/* Phase 4A Concept C workspace hierarchy: command header -> telemetry strip
+   -> incident banner -> asymmetric 7/12 + 5/12 investigation/decision grid
+   -> secondary timeline, queue, and operational logs. Every track uses
+   `minmax(0, ...)` rather than a pixel floor so projector (1280px), laptop,
+   tablet, and mobile viewports never induce horizontal page overflow. */
+.k-ops-scroll {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 340px;
-  grid-template-rows: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: var(--k-space-4);
-  padding: var(--k-space-4);
-  overflow: hidden;
+  padding: var(--k-space-4) var(--k-space-5);
+  overflow-x: hidden;
 }
 
-/* >= 1600: stream and inspector both grow; the rail does not. */
+.k-telemetry-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-telemetry-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  min-height: 78px;
+  padding: 10px 14px;
+  min-width: 0;
+}
+
+.k-telemetry-unavailable {
+  gap: var(--k-space-3);
+}
+
+.k-telemetry-primary,
+.k-telemetry-fleet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.k-telemetry-health {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 310px;
+}
+
+.k-telemetry-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--k-radius-md);
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.k-telemetry-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.k-telemetry-ring-cell {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--k-space-3);
+}
+
+.k-telemetry-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--k-space-2);
+}
+
+.k-telemetry-value {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--k-text);
+}
+
+.k-telemetry-sub {
+  line-height: 15px;
+}
+
+.k-telemetry-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--k-border);
+  flex: 0 0 auto;
+}
+
+.k-telemetry-actions {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.k-probe-segments {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 10px;
+}
+
+.k-probe-segment {
+  width: 14px;
+  height: 6px;
+  border-radius: var(--k-radius-pill);
+  flex: 0 0 auto;
+}
+
+.k-probe-segment[data-status="unknown"] {
+  opacity: 0.65;
+  box-shadow: inset 0 0 0 1px var(--k-border-strong);
+}
+
+.k-probe-segment-empty {
+  width: 48px;
+  background: var(--k-border);
+}
+
+.k-telemetry-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--k-space-2) var(--k-space-3);
+  min-width: 0;
+}
+
+.k-telemetry-note {
+  padding: var(--k-space-2) var(--k-space-3);
+  border-radius: var(--k-radius-md);
+  border: 1px solid var(--k-border);
+  background: var(--k-surface-raised);
+  color: var(--k-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-2);
+}
+
+.k-system-details {
+  padding: var(--k-space-4);
+  min-width: 0;
+}
+
+.k-system-details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--k-space-4);
+  align-items: start;
+}
+
+.k-incident-banner {
+  padding: var(--k-space-3) var(--k-space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-incident-banner-main {
+  display: flex;
+  align-items: center;
+  gap: var(--k-space-3);
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.k-incident-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-space-2);
+  flex: 0 0 auto;
+}
+
+.k-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.k-queue-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  transition:
+    background-color var(--k-dur-fast) var(--k-ease),
+    border-color var(--k-dur-fast) var(--k-ease);
+}
+
+.k-queue-item:hover {
+  background: var(--k-nav-hover-bg);
+}
+
+.k-queue-item[aria-current="true"] {
+  background: var(--k-surface-raised);
+  border-color: var(--k-border-strong);
+}
+
+.k-workspace-split {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--k-space-4);
+  align-items: start;
+  min-width: 0;
+}
+
+.k-workspace-split > * {
+  min-width: 0;
+}
+
+.k-investigation-col,
+.k-decision-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-investigation-col[data-span="full"] {
+  grid-column: 1 / -1;
+}
+
+.k-secondary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--k-space-4);
+  align-items: start;
+  min-width: 0;
+}
+
+.k-secondary-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-stream-box {
+  max-height: 290px;
+}
+
+.k-logs-box {
+  max-height: 250px;
+}
+
+@media (min-width: 1280px) {
+  .k-telemetry-value {
+    font-size: 22px;
+    line-height: 26px;
+  }
+}
+
 @media (min-width: 1600px) {
-  .k-zones {
-    grid-template-columns: 300px minmax(0, 1fr) var(--k-inspector);
+  .k-ops-scroll {
+    padding: var(--k-space-5) var(--k-space-6);
+    gap: var(--k-space-5);
+  }
+  .k-workspace-split,
+  .k-secondary-grid {
     gap: var(--k-space-5);
   }
 }
 
-/* 1024-1280: all three, inspector narrows (§6.1). */
+@media (min-width: 1200px) and (max-width: 1599px) {
+  .k-telemetry-bar {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .k-telemetry-primary,
+  .k-telemetry-fleet {
+    gap: 6px;
+  }
+  .k-telemetry-health {
+    max-width: 245px;
+    gap: 8px;
+  }
+  .k-telemetry-ring-cell {
+    gap: 7px;
+  }
+  .k-telemetry-actions .k-btn {
+    padding: 0 9px;
+  }
+}
+
 @media (max-width: 1279px) {
-  .k-zones {
-    grid-template-columns: 220px minmax(0, 1fr) 320px;
+  .k-ops-scroll {
     gap: var(--k-space-3);
-    padding: var(--k-space-3);
+    padding: var(--k-space-3) var(--k-space-4);
+  }
+  .k-telemetry-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .k-telemetry-primary,
+  .k-telemetry-fleet {
+    gap: 7px;
+  }
+  .k-probe-segment {
+    width: 11px;
   }
 }
 
-/* < 1024: the inspector drops below the incident rather than becoming an
-   overlay drawer. A drawer is the §6.1 design; this is the honest subset —
-   every zone is still reachable, and nothing is hidden behind a control that
-   does not exist yet. */
-.k-stream-box {
-  max-height: 180px;
+@media (max-width: 1199px) {
+  .k-telemetry-group-sep {
+    display: none;
+  }
+  .k-telemetry-primary,
+  .k-telemetry-fleet {
+    flex: 1 1 100%;
+  }
 }
 
-.k-logs-box {
-  max-height: 155px;
-}
-
-/* < 1024: stack the zones naturally without trapping nested scroll boxes. */
-@media (max-width: 1023px) {
-  .k-zones {
+/* When the user explicitly expands the sidebar on 1024-1199px tablets/laptops,
+   stack the two workspace panes so neither investigation nor decision crushes. */
+@media (max-width: 1199px) {
+  [data-sidebar-expanded="true"] .k-workspace-split,
+  [data-sidebar-expanded="true"] .k-secondary-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: max-content max-content max-content;
-    align-content: start;
-    overflow-y: auto;
   }
-  .k-zones > aside,
-  .k-zones > main {
-    overflow-y: visible;
+}
+
+/* < 1024: decision/approval surfaces directly below the incident summary,
+   followed by investigation and secondary logs/queue, using CSS order so
+   ApprovalPanel keeps a single stable mount across resizes. */
+@media (max-width: 1023px) {
+  .k-workspace-split,
+  .k-secondary-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--k-space-3);
+  }
+  .k-workspace-split > .k-decision-col {
+    order: -1;
   }
   .k-stream-box,
   .k-logs-box {
@@ -1029,25 +1375,53 @@ button:disabled {
   }
 }
 
-/* When the user explicitly expands the sidebar on 1024-1199px tablets/laptops,
-   stack zones so neither health nor inspector crushes the centre pane. */
-@media (max-width: 1199px) {
-  [data-sidebar-expanded="true"] .k-zones {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: max-content max-content max-content;
-    align-content: start;
-    overflow-y: auto;
-  }
-  [data-sidebar-expanded="true"] .k-zones > aside,
-  [data-sidebar-expanded="true"] .k-zones > main {
-    overflow-y: visible;
-  }
-}
-
 @media (max-width: 767px) {
-  .k-zones {
+  .k-ops-scroll {
     overflow: visible;
-    padding: var(--k-space-3);
+    padding: var(--k-space-2) var(--k-space-3);
+    gap: 10px;
+  }
+  .k-telemetry-bar {
+    padding: 10px 12px;
+    gap: var(--k-space-2);
+    min-height: 0;
+  }
+  .k-telemetry-divider {
+    display: none;
+  }
+  .k-telemetry-primary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--k-space-2) var(--k-space-3);
+    width: 100%;
+  }
+  .k-telemetry-health {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+  .k-incident-banner {
+    padding: 10px 12px;
+    gap: var(--k-space-2);
+  }
+  .k-telemetry-fleet {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--k-space-2) var(--k-space-3);
+    padding-top: var(--k-space-2);
+    border-top: 1px solid var(--k-border-subtle);
+    width: 100%;
+  }
+  .k-telemetry-value {
+    font-size: 18px;
+    line-height: 22px;
+  }
+  .k-telemetry-actions {
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
+  .k-telemetry-actions .k-btn {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 

@@ -628,11 +628,13 @@ export function useAutoCheckState(): AutoCheckSharedState {
 export function useSafetyState(): {
   mode: ModeState | null;
   metrics: FleetMetrics | null;
+  metricsFailed: boolean;
   setMode: (next: ModeState) => void;
   refresh: () => void;
 } {
   const [mode, setModeState] = useState<ModeState | null>(null);
   const [metrics, setMetrics] = useState<FleetMetrics | null>(null);
+  const [metricsFailed, setMetricsFailed] = useState(false);
 
   const load = useCallback(async () => {
     let m, f;
@@ -642,10 +644,16 @@ export function useSafetyState(): {
         api.GET("/v1/metrics"),
       ]);
     } catch {
+      setMetricsFailed(true);
       return false;
     }
     if (m.data) setModeState(m.data);
-    if (f.data) setMetrics(f.data);
+    if (f.data) {
+      setMetrics(f.data);
+      setMetricsFailed(false);
+    } else {
+      setMetricsFailed(true);
+    }
     // Both, not either: a half-loaded panel is the state this retry exists
     // to leave behind, and the two come from one API.
     return Boolean(m.data && f.data);
@@ -656,6 +664,7 @@ export function useSafetyState(): {
   return {
     mode,
     metrics,
+    metricsFailed,
     setMode: setModeState,
     refresh: () => void load(),
   };

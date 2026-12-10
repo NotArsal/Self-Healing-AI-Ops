@@ -30,7 +30,31 @@ const settingsText = (settings: Action["requested_settings"]): string => {
   return entries.map(([key, value]) => `${key}=${String(value)}`).join(" ");
 };
 
-function GateDecisionBlock({ decision }: { decision: Decision }) {
+function detectContradictoryGateFields(
+  decision: Decision,
+  action: Action | null,
+): string | null {
+  const hasBlockingReason = decision.reasons.some((r) =>
+    /\b(REQUIRE_APPROVAL|DENY|REFUSED)\b/i.test(r),
+  );
+  if (decision.verdict === "ALLOW_AUTO" && hasBlockingReason) {
+    return "Recorded gate payload pairs Allow auto with an approval or deny reason.";
+  }
+  if (decision.verdict === "DENY" && action?.executed) {
+    return "Recorded gate payload shows Deny even though the action record marks executed.";
+  }
+  return null;
+}
+
+function GateDecisionBlock({
+  decision,
+  currentMode,
+  contradiction,
+}: {
+  decision: Decision;
+  currentMode?: string;
+  contradiction: string | null;
+}) {
   const denied = decision.verdict === "DENY";
   const parked =
     decision.verdict === "REQUIRE_APPROVAL" ||
@@ -41,6 +65,9 @@ function GateDecisionBlock({ decision }: { decision: Decision }) {
       ? "var(--k-state-awaiting)"
       : "var(--k-risk-low)";
   const icon: IconName = denied ? "ban" : parked ? "shield-alert" : "check";
+  const modeDiffersFromCurrent = Boolean(
+    currentMode && decision.mode && currentMode !== decision.mode,
+  );
 
   return (
     <div
@@ -67,8 +94,32 @@ function GateDecisionBlock({ decision }: { decision: Decision }) {
       >
         <Icon name={icon} />
         Gate: {sentence(decision.verdict)}
-        {decision.mode ? ` · ${decision.mode} mode` : ""}
+        {decision.mode ? ` · evaluated under ${decision.mode} mode` : ""}
       </p>
+      {modeDiffersFromCurrent && (
+        <p className="k-xs k-faint" style={{ margin: 0 }}>
+          Current operating mode is {currentMode}; this record reflects the{" "}
+          {decision.mode} policy active at evaluation time.
+        </p>
+      )}
+      {contradiction && (
+        <p
+          role="note"
+          className="k-xs"
+          style={{
+            margin: "2px 0",
+            padding: "4px 6px",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px solid var(--k-risk-med)",
+            background: "var(--k-risk-med-bg)",
+            color: "var(--k-risk-med)",
+            overflowWrap: "anywhere",
+          }}
+        >
+          Uncertain gate record: {contradiction} Original recorded fields are
+          preserved below without modification.
+        </p>
+      )}
       {decision.reasons.length > 0 && (
         <ul
           className="k-xs k-muted"
@@ -121,6 +172,7 @@ export function ActionPlan({
   decision = null,
   status = "",
   awaitingApproval = false,
+  currentMode = "",
 }: {
   action: Action | null;
   plannedAction: string | null;
@@ -128,7 +180,11 @@ export function ActionPlan({
   decision?: Decision | null;
   status?: string;
   awaitingApproval?: boolean;
+  currentMode?: string;
 }) {
+  const contradiction = decision
+    ? detectContradictoryGateFields(decision, action)
+    : null;
   const isDenied = decision?.verdict === "DENY";
   const isParked =
     !isDenied &&
@@ -162,9 +218,15 @@ export function ActionPlan({
           >
             <h3>Repair</h3>
             {decision?.risk_tier && <RiskBadge tier={decision.risk_tier} />}
-          </header>
+        </header>
         </div>
-        {decision && <GateDecisionBlock decision={decision} />}
+        {decision && (
+          <GateDecisionBlock
+            decision={decision}
+            currentMode={currentMode}
+            contradiction={contradiction}
+          />
+        )}
         <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
           {isDenied
             ? `Denied by safety gate: ${proposalName || "repair"} was blocked and not executed.`
@@ -270,7 +332,13 @@ export function ActionPlan({
         </header>
       </div>
 
-      {decision && <GateDecisionBlock decision={decision} />}
+      {decision && (
+        <GateDecisionBlock
+          decision={decision}
+          currentMode={currentMode}
+          contradiction={contradiction}
+        />
+      )}
 
       <dl
         style={{

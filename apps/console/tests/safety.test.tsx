@@ -577,7 +577,7 @@ describe("approval panel", () => {
     render(<OperationsPage />);
 
     // Wait for incident A's ApprovalPanel
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
 
     // Read A to the end -> Approve enabled
@@ -821,7 +821,7 @@ describe("approval panel", () => {
     ]);
 
     const { unmount } = render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
 
     const plan = within(inspector).getByLabelText(/Proposed plan/);
@@ -888,7 +888,7 @@ describe("approval panel", () => {
       },
     ]);
     render(<OperationsPage />);
-    const inspector2 = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector2 = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector2).findByText(/^rollback_config:/);
 
     POST.mockImplementationOnce(() => {
@@ -987,7 +987,7 @@ describe("approval panel", () => {
       () => new Promise((resolve) => { resolveLateA = resolve; }),
     );
     const first = render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
 
     const planA = within(inspector).getByLabelText(/Proposed plan/);
@@ -1132,7 +1132,7 @@ describe("approval panel", () => {
     );
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
 
     const planA = within(inspector).getByLabelText(/Proposed plan/);
@@ -1252,7 +1252,7 @@ describe("approval panel", () => {
     );
 
     const { unmount } = render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
 
     const planA = within(inspector).getByLabelText(/Proposed plan/);
@@ -1310,7 +1310,7 @@ describe("approval panel", () => {
       () => new Promise((resolve) => { resolveReturnedA = resolve; }),
     );
     render(<OperationsPage />);
-    const inspector2 = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector2 = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector2).findByText(/^rollback_config:/);
 
     const planA2 = within(inspector2).getByLabelText(/Proposed plan/);
@@ -1674,7 +1674,7 @@ describe("approval panel", () => {
       () => new Promise((_, reject) => { rejectPost = reject; }),
     );
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
     const dashPlan = within(inspector).getByLabelText(/Proposed plan/);
     makeScrollable(dashPlan, true);
@@ -1800,7 +1800,7 @@ describe("approval panel", () => {
       () => new Promise((_, reject) => { rejectFirstA = reject; }),
     );
     const first = render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
 
     const planA = within(inspector).getByLabelText(/Proposed plan/);
@@ -1881,7 +1881,7 @@ describe("approval panel", () => {
     checkDeferred = null;
     trapNextStatusCheck = false;
     render(<OperationsPage />);
-    const inspector2 = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector2 = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector2).findByText(/^rollback_config:/);
     const p1 = within(inspector2).getByLabelText(/Proposed plan/);
     makeScrollable(p1, true);
@@ -2223,7 +2223,7 @@ describe("approval panel", () => {
       () => new Promise((_, reject) => { rejectPost = reject; }),
     );
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
     const planA = within(inspector).getByLabelText(/Proposed plan/);
     makeScrollable(planA, true);
@@ -2363,7 +2363,7 @@ describe("approval panel", () => {
     POST.mockReset().mockRejectedValueOnce(new TypeError("network reset"));
 
     render(<OperationsPage />);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^rollback_config:/);
     const plan = within(inspector).getByLabelText(/Proposed plan/);
     makeScrollable(plan, true);
