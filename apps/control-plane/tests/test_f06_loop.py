@@ -883,3 +883,34 @@ def test_a_partial_restart_is_never_reported_as_left_as_found(
     assert "rag_db" in inc.outcome
     assert inc.action["mutated"] is True
     assert [r["event"] for r in gate["audit"].rows()][-1] == "execute_partial"
+
+
+def test_an_executed_action_keeps_its_record_when_the_audit_write_fails(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 9: the action ran, then writing `execute_done` failed. The
+    exception reached the runner, which saved a generic escalation with no
+    action record, so a completed change looked like one never made."""
+    from kavach.loop import ApprovedPlan
+    gate = _gate(tmp_path)
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(_RUNBOOK_PLAN), **gate)
+    real = gate["audit"].append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "execute_done":
+            raise OSError("disk full")
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(gate["audit"], "append", append)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(_RUNBOOK_PLAN),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert t.writes, "the action did run"
+    assert inc.status is IncidentStatus.ESCALATED
+    assert inc.action and inc.action["action"] == "rollback_config"
+    assert inc.action["executed"] is True
+    assert "WAS changed" in inc.outcome and "disk full" in inc.escalation_reason

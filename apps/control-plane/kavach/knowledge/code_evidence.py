@@ -89,8 +89,12 @@ def _redact_all(lines: list[str]) -> list[str]:
     return out
 
 
+_CLIPPED = " ...[clipped]"
+
+
 def _clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit] + " ...[clipped]"
+    """At most `limit` characters, the marker included (review of PR 9)."""
+    return text if len(text) <= limit else text[:limit - len(_CLIPPED)] + _CLIPPED
 
 
 def _sources(root: Path, files: list[str]) -> dict[str, list[str]]:

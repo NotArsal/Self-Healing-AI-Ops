@@ -51,6 +51,10 @@ def main() -> int:
     p.add_argument("--target", default="http://localhost:8000")
     p.add_argument("--timeout", type=float, default=240.0)
     p.add_argument("--out", required=True)
+    # 19 of 20 is ADR 0037's step-0 bar. A stricter rule (the fv-01
+    # replacement probe: 0 failures in 130) is passed here, so the report's
+    # `qualifies` says what the decision said (review of PR 9).
+    p.add_argument("--pass-bar", type=int, default=PASS_BAR)
     a = p.parse_args()
 
     doc = yaml.safe_load(Path(a.candidates).read_text(encoding="utf-8"))
@@ -68,13 +72,13 @@ def main() -> int:
             lat = [float(r["latency_s"]) for r in mine]  # type: ignore[arg-type]
             summary[c["id"]] = {
                 "keyword": c["expected_keyword"], "runs": len(mine), "passed": passed,
-                "qualifies": len(mine) >= a.runs and passed >= PASS_BAR,
+                "qualifies": len(mine) >= a.runs and passed >= a.pass_bar,
                 "mean_s": round(sum(lat) / len(lat), 1) if lat else None,
                 "max_s": round(max(lat), 1) if lat else None,
             }
         out.write_text(json.dumps({
             "at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "target": a.target, "runs_per_case": a.runs, "pass_bar": PASS_BAR,
+            "target": a.target, "runs_per_case": a.runs, "pass_bar": a.pass_bar,
             "summary": summary, "rows": rows}, indent=2), encoding="utf-8")
 
     for rnd in range(1, a.runs + 1):

@@ -116,7 +116,7 @@ rejected_alternates:
     reason: >-
       Viable and distinctive. Held in reserve as the natural replacement if
       fv-01 ever becomes unusable. Re-probed 2026-12-10 as fv-01's replacement:
-      129/130, the same as fv-01 in the same run, so it was NOT swapped in
+      129/130, no better than fv-01 in the same run, so it was NOT swapped in
       (ADR 0039, lightrag-fv01-replacement-probe.json).
   - question: "What are the three operating modes?"
     expected_keyword: "SIMULATION"
@@ -124,6 +124,6 @@ rejected_alternates:
     measured_latency_s: 4.0
     reason: >-
       Viable and distinctive; fv-01 preferred because it exercises the same
-      document with a longer keyword. Re-probed 2026-12-10: 127/130, worse
+      document with a longer keyword. Re-probed 2026-12-10: 127/130, not better
       than fv-01. Every failure in that run, on all three questions, was a
       missing "### References" block, never the keyword.

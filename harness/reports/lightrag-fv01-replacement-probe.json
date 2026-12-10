@@ -2,13 +2,13 @@
   "at": "2026-12-10T13:25:02+00:00",
   "target": "http://100.96.60.30:8000",
   "runs_per_case": 130,
-  "pass_bar": 19,
+  "pass_bar": 130,
   "summary": {
     "fv-01": {
       "keyword": "ALLOW_AUTO",
       "runs": 130,
       "passed": 129,
-      "qualifies": true,
+      "qualifies": false,
       "mean_s": 4.2,
       "max_s": 6.5
     },
@@ -16,7 +16,7 @@
       "keyword": "F04",
       "runs": 130,
       "passed": 129,
-      "qualifies": true,
+      "qualifies": false,
       "mean_s": 2.0,
       "max_s": 4.4
     },
@@ -24,7 +24,7 @@
       "keyword": "SIMULATION",
       "runs": 130,
       "passed": 127,
-      "qualifies": true,
+      "qualifies": false,
       "mean_s": 5.0,
       "max_s": 6.8
     }

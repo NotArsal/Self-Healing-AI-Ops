@@ -174,5 +174,8 @@ def test_excerpts_are_bounded_in_size_not_only_in_lines(tmp_path: Path) -> None:
     long = "x" * 100_000
     (tmp_path / "big.py").write_text(f'raise OperationalError("{long}")\n', encoding="utf-8")
     (e,) = code_excerpts([_item("log", "l", "x: OperationalError")], tmp_path, ["big.py"])
-    assert len(e["text"]) <= MAX_LINE_CHARS + 40
+    line_no, _, line = e["text"].partition(": ")
+    assert line_no == "1" and len(line) == MAX_LINE_CHARS, "the marker counts toward the cap"
+    assert line.endswith("...[clipped]")
+    assert len(e["term"]) <= MAX_LINE_CHARS
     assert len(e["text"]) + len(e["term"]) <= MAX_TOTAL_CHARS

@@ -896,7 +896,11 @@ def run_once(
             # "left as found" (review of PR 9).
             inc.action = action.to_dict()
             if audit:
-                audit.append("execute_partial", **action.to_dict())
+                try:
+                    audit.append("execute_partial", **action.to_dict())
+                except OSError as audit_exc:
+                    inc.escalation_reason += (f"; writing its execute_partial "
+                                              f"audit row failed: {audit_exc}")
             inc.outcome = (f"escalated; the target WAS changed before {action.name} "
                            f"failed and was not verified; inspect "
                            f"{getattr(action, 'container', inc.service)} and the "
@@ -913,7 +917,22 @@ def run_once(
         )
     inc.action = action.to_dict()
     if audit:
-        audit.append("execute_done", **action.to_dict())
+        try:
+            audit.append("execute_done", **action.to_dict())
+        except OSError as exc:
+            # The action DID run. An exception here used to reach the runner,
+            # which saved a generic escalation without the action record, so
+            # an operator could not tell a completed restart from an
+            # interrupted one (review of PR 9). Keep the record and say so.
+            _notify(on_event, "repair", "failed",
+                    f"{action.name} executed but its audit row could not be written: {exc}")
+            transition(inc, IncidentStatus.ESCALATED)
+            inc.escalation_reason = (f"{action.name} executed; writing its execute_done "
+                                     f"audit row failed: {exc}")
+            inc.outcome = (f"escalated; the target WAS changed by {action.name} and not "
+                           f"verified; check it and the services that depend on it "
+                           f"before acting again")
+            return inc
     _notify(on_event, "repair", "ok",
             f"{action.name} executed; inverse recorded and on the undo stack")
 

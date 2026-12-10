@@ -197,14 +197,17 @@ run: a replacement needs 0 failures in 130.
 | reserve, the retired fault class | `F04` | 1 / 130 | 0.8% (0.1-4.2%) |
 | reserve, the three operating modes | `SIMULATION` | 3 / 130 | 2.3% (0.8-6.6%) |
 
-Neither reserve met the rule, so `fv-01` stays. **All five failures were the same kind: the
-keyword was present, there was no refusal, and the `### References` block was missing.** So this
-noise does not belong to one question. On this target the model sometimes leaves out its own
-references section. Pooled with the earlier probe, 6 of 780 answers lacked it (0.8%, 0.35-1.7%).
+Neither reserve met the rule, so `fv-01` stays. The three rates are not distinguishable at this
+sample size: the intervals overlap, and each question's true rate remains uncertain. **All five
+failures were the same kind: the keyword was present, there was no refusal, and the
+`### References` block was missing.** That points to the model sometimes leaving out its own
+references section, rather than to something specific to `fv-01`. Pooled with the earlier probe,
+6 of 780 answers lacked it (0.8%, 0.35-1.7%).
 
-Swapping the question would therefore not reduce the false-rollback risk. The one change that
-would is to treat a single missing `### References` differently. That is a change to the
-verification gate, so it is the owner's decision and not taken here.
+This does not prove that no other question would be cleaner. It does mean that none tested was,
+so a swap had no measured benefit. A change aimed at the failure kind itself would treat a single
+missing `### References` differently. That is a change to the verification gate, so it is the
+owner's decision and not taken here.
 
 ## Rejected
 
