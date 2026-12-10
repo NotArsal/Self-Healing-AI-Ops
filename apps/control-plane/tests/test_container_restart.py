@@ -116,3 +116,16 @@ def test_an_approved_restart_still_needs_the_allow_list() -> None:
         operator_approved="I0"), policy)
     assert d.verdict is Verdict.DENY
 
+
+
+def test_its_record_is_valid_api_output(fake: FakeDocker) -> None:
+    """Found live 2026-12-10: the incident endpoint returned 500 because this
+    record had no idempotency_key, which ActionOut requires."""
+    from kavach.api.schemas import ActionOut
+
+    a = cr.build_restart("INC-1", NO_CLIENT, TARGET)
+    a.execute(NO_CLIENT)
+    out = ActionOut.model_validate(a.to_dict())
+    from kavach.executor.config_rollback import idempotency_key
+    assert out.idempotency_key == idempotency_key(
+        "INC-1", cr.ACTION_NAME, {"container": "rag_db"})

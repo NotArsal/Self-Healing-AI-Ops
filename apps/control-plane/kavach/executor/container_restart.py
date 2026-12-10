@@ -21,6 +21,7 @@ from typing import Any
 
 from kavach.executor.adapters import docker as adapter
 from kavach.executor.base import MEDIUM, ActionError
+from kavach.executor.config_rollback import idempotency_key
 from kavach.target import TargetClient
 
 ACTION_NAME = "restart_container"
@@ -34,6 +35,7 @@ class RestartContainer:
         self.container = container
         self.compose_project = compose_project
         self.target_settings: dict[str, Any] = {"container": container}
+        self.idem_key = idempotency_key(incident_id, ACTION_NAME, self.target_settings)
         # Empty on purpose: the loop reads "no inverse" from this, and that is
         # what sends the plan to a human.
         self.inverse_settings: dict[str, Any] = {}
@@ -92,6 +94,7 @@ class RestartContainer:
         return {
             "incident_id": self.incident_id, "action": self.name,
             "risk_tier": self.risk_tier, "irreversible": True,
+            "idempotency_key": self.idem_key,
             "requested_settings": self.target_settings,
             "inverse_settings": self.inverse_settings,
             "pre_state": self.pre_state, "post_state": self.post_state,
