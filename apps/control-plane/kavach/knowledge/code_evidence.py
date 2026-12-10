@@ -30,10 +30,15 @@ MAX_LINE_CHARS = 240
 MAX_TOTAL_CHARS = 6000
 # "2026-12-10 09:09:28 [ERROR] db: Failed to get connection from pool: {e}"
 _ERROR_MESSAGE = re.compile(r"\[(?:ERROR|CRITICAL)\]\s+[\w.]+:\s+([^:{]{8,}?)\s*(?::|$)")
-# A line that names a credential has every string literal on it blanked, so a
-# default password in the target's code never reaches a cloud model.
+# A line that names a credential is replaced whole, with every line of the
+# expression it starts, so a default password in the target's code never
+# reaches a cloud model.
 _SECRET_LINE = re.compile(r"(?i)\b\w*(password|passwd|secret|api_?key|admin_token)\w*\b")
 _LITERAL = re.compile(r"(\"[^\"]*\"|'[^']*')")
+_TRIPLE_SPAN = re.compile(r"(\"\"\"|''').*?\1")
+# "postgres://kavach:hunter2@db" names no credential, and is one.
+_URL_PASSWORD = re.compile(r"(\b[a-zA-Z][\w+.-]*://[^\s/:@]*:)[^\s/@]+@")
+_REDACTED = "<redacted>"
 _NOTE = ("read-only excerpt from the target's declared source: where this name "
          "appears, not proof that this code is broken")
 
@@ -64,28 +69,46 @@ def _declared(root: Path, rel: str) -> Path | None:
     return path if path.is_relative_to(base) and path.is_file() else None
 
 
-_CONTINUES = ("=", "(", "[", "{", ",", "\\")
+# `:` `|` `>` for a YAML value on the next lines, `+` for a joined string.
+_CONTINUES = ("=", "(", "[", "{", ",", "\\", ":", "|", ">", "+")
+
+
+def _code_part(line: str) -> tuple[str, str]:
+    """`line` without its string literals, and the triple quote it leaves open."""
+    s = _TRIPLE_SPAN.sub("", line)
+    opened = min(((s.find(q), q) for q in ('"""', "'''") if q in s), default=(-1, ""))
+    if opened[1]:
+        s = s[:opened[0]]
+    return _LITERAL.sub("", s), opened[1]
 
 
 def _redact_all(lines: list[str]) -> list[str]:
-    """Blank every string literal in a credential expression, continuations included.
+    """Replace every line of a credential expression, continuations included.
 
-    A line naming a credential starts the expression. It continues while a
-    bracket opened in it is still open, or while a line ends in `=`, `(`, `[`,
-    `{`, `,` or a backslash, so `password = (` with the value on the next line
-    is redacted too (review of PR 9).
+    A line naming a credential starts the expression and is replaced whole.
+    Blanking only its string literals left an unquoted value (`password: x`)
+    and a triple-quoted one (`PASSWORD = '''x`) in place (review of PR 9).
+    The expression continues while a bracket opened in it is still open,
+    while a triple-quoted string opened in it is still open, or while a line
+    ends in a continuation character. Redacting too much is the safe failure.
     """
     out: list[str] = []
-    depth, cont = 0, False
+    depth, cont, quote = 0, False, ""
     for line in lines:
-        if _SECRET_LINE.search(line) or depth > 0 or cont:
-            out.append(_LITERAL.sub('"<redacted>"', line))
-            bare = _LITERAL.sub("", line)
-            depth = max(0, depth + sum(bare.count(c) for c in "([{")
-                        - sum(bare.count(c) for c in ")]}"))
-            cont = bare.rstrip().endswith(_CONTINUES)
+        if quote:
+            out.append(_REDACTED)
+            if quote not in line:
+                continue
+            bare, quote = _code_part(line.split(quote, 1)[1])
+        elif _SECRET_LINE.search(line) or depth > 0 or cont:
+            out.append(line[:len(line) - len(line.lstrip())] + _REDACTED)
+            bare, quote = _code_part(line)
         else:
-            out.append(line)
+            out.append(_URL_PASSWORD.sub(rf"\1{_REDACTED}@", line))
+            continue
+        depth = max(0, depth + sum(bare.count(c) for c in "([{")
+                    - sum(bare.count(c) for c in ")]}"))
+        cont = bare.rstrip().endswith(_CONTINUES)
     return out
 
 
@@ -97,27 +120,31 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - len(_CLIPPED)] + _CLIPPED
 
 
-def _sources(root: Path, files: list[str]) -> dict[str, list[str]]:
-    """Each declared, readable file, already redacted. An unreadable one is
-    skipped, never fatal: code evidence is optional to a diagnosis."""
+def _sources(root: Path, files: list[str],
+             problems: list[str] | None = None) -> dict[str, list[str]]:
+    """Each declared, readable file, already redacted. One that cannot be
+    checked or read is skipped and recorded in `problems`, never fatal: code
+    evidence is optional to a diagnosis (review of PR 9)."""
     out: dict[str, list[str]] = {}
     for rel in files:
-        p = _declared(root, rel)
-        if p is None:
-            continue
         try:
+            p = _declared(root, rel)
+            if p is None:
+                continue
             out[rel] = _redact_all(p.read_text(encoding="utf-8", errors="replace").splitlines())
-        except OSError:
-            continue
+        except OSError as exc:
+            if problems is not None:
+                problems.append(f"could not read declared source {rel}: {exc}")
     return out
 
 
 def code_excerpts(
     evidence: Iterable[dict[str, Any]], root: Path, files: list[str],
     max_excerpts: int = MAX_EXCERPTS, context: int = CONTEXT,
+    problems: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """The first declared line naming each term, +-`context` lines, no overlaps."""
-    sources = _sources(root, files)
+    sources = _sources(root, files, problems)
     out: list[dict[str, Any]] = []
     total = 0
     for term in search_terms(evidence):
@@ -150,4 +177,5 @@ def add_code_evidence(frame: EvidenceFrame, root: Path, files: list[str]) -> lis
              for i in frame.items]
     return [frame.add(eid=f"EV-K{n:02d}", kind="code", name=f"{e['file']}:{e['line']}",
                       value=f"(matches {e['term']!r})\n{e['text']}", note=_NOTE)
-            for n, e in enumerate(code_excerpts(items, root, files), start=1)]
+            for n, e in enumerate(code_excerpts(items, root, files,
+                                                problems=frame.problems), start=1)]

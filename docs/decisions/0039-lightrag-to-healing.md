@@ -200,9 +200,11 @@ run: a replacement needs 0 failures in 130.
 Neither reserve met the rule, so `fv-01` stays. The three rates are not distinguishable at this
 sample size: the intervals overlap, and each question's true rate remains uncertain. **All five
 failures were the same kind: the keyword was present, there was no refusal, and the
-`### References` block was missing.** That points to the model sometimes leaving out its own
-references section, rather than to something specific to `fv-01`. Pooled with the earlier probe,
-6 of 780 answers lacked it (0.8%, 0.35-1.7%).
+`### References` block was missing.** It appeared on all three questions, so it is not peculiar
+to `fv-01`. The probe records only the final answer, so it does not show which component left
+the block out: `docs/SECOND_TARGET.md` describes LightRAG as appending it, and the F07 sweep
+shows that a changed prompt removes it. Pooled with the earlier probe, 6 of 780 answers lacked
+it (0.8%, 0.35-1.7%).
 
 This does not prove that no other question would be cleaner. It does mean that none tested was,
 so a swap had no measured benefit. A change aimed at the failure kind itself would treat a single

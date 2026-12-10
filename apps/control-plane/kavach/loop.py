@@ -865,6 +865,15 @@ def run_once(
                 f"permit ALLOW_AUTO for {action.name} "
                 f"({decision.risk_tier}, {policy.mode})")
 
+    def charge_limits() -> None:
+        """Count an execution that reached the target against both limits."""
+        if safety is not None:
+            safety.record_execution(
+                ActionRequest(action=action.name, incident_id=inc.incident_id,
+                              service=inc.service or "",
+                              fault_class=inc.fault_class or "")
+            )
+
     # --- EXECUTE: one writer, inverse on the stack BEFORE the mutation.
     stack = UndoStack(inc.incident_id)
     lock_project = policy.name if policy else project
@@ -893,7 +902,10 @@ def run_once(
         if getattr(action, "mutated", False):
             # The action changed the target before it failed (a restart that
             # unpaused, then failed): keep its record and say so, never
-            # "left as found" (review of PR 9).
+            # "left as found" (review of PR 9). It reached the target, so it
+            # counts against the limits like a completed one; a refusal
+            # before any request does not.
+            charge_limits()
             inc.action = action.to_dict()
             if audit:
                 try:
@@ -909,12 +921,7 @@ def run_once(
             inc.outcome = "escalated; target left as found"
         return inc
 
-    if safety is not None:
-        safety.record_execution(
-            ActionRequest(action=action.name, incident_id=inc.incident_id,
-                          service=inc.service or "",
-                          fault_class=inc.fault_class or "")
-        )
+    charge_limits()
     inc.action = action.to_dict()
     if audit:
         try:

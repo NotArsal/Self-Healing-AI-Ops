@@ -145,12 +145,66 @@ def test_the_rca_stage_shows_the_model_the_declared_code(
 
 def test_a_secret_continued_on_the_next_line_is_redacted(tmp_path: Path) -> None:
     (tmp_path / "cfg.py").write_text(
-        'import x\nDB_PASSWORD = (\n    "hunter2"\n)\nAPI_KEY = "k-1" + \\n    "k-2"\n'
+        'import x\nDB_PASSWORD = (\n    "hunter2"\n)\nAPI_KEY = "k-1" + \\\n    "k-2"\n'
         'name = "kept"\nraise OperationalError\n', encoding="utf-8")
     (e,) = code_excerpts([_item("log", "l", "x: OperationalError")], tmp_path,
                          ["cfg.py"], context=8)
     assert "hunter2" not in e["text"] and "k-1" not in e["text"] and "k-2" not in e["text"]
     assert '"kept"' in e["text"], "a line outside any credential expression is untouched"
+    assert "API_KEY" not in e["text"]
+    lines = e["text"].splitlines()
+    assert any(ln.endswith('    <redacted>') for ln in lines), (
+        "the backslash continuation is a real second line, and it is redacted")
+
+
+@pytest.mark.parametrize("source", [
+    'DB_PASSWORD = """\nhunter2\n"""\n',            # value on its own line
+    'DB_PASSWORD = """hunter2\n"""\n',              # value after the opening quotes
+    "DB_PASSWORD = '''\nhunter2\nmore\n'''\n",      # single-quote triple, two lines
+    'DB_PASSWORD = (\n    """hunter2\n    """\n)\n',  # triple inside a bracket
+    "db:\n  password: |\n    hunter2\n",            # YAML block scalar
+    "db:\n  password:\n    hunter2\n",              # YAML value on the next line
+    "password: hunter2\n",                          # unquoted, nothing to blank
+    'URL = "postgres://kavach:hunter2@db/kavach"\n',  # a credential that names none
+])
+def test_no_credential_value_survives_in_any_form(tmp_path: Path, source: str) -> None:
+    """Review of PR 9: blanking only quoted literals left these in place."""
+    (tmp_path / "cfg.py").write_text(f"import x\n{source}name = 'kept'\nraise OperationalError\n",
+                                     encoding="utf-8")
+    (e,) = code_excerpts([_item("log", "l", "x: OperationalError")], tmp_path,
+                         ["cfg.py"], context=8)
+    assert "hunter2" not in e["text"] and "more" not in e["text"], e["text"]
+    assert "raise OperationalError" in e["text"], "the matched line itself is kept"
+    if not source.startswith("URL"):
+        assert "<redacted>" in e["text"]
+
+
+def test_a_closed_triple_quote_ends_the_redaction(tmp_path: Path) -> None:
+    (tmp_path / "cfg.py").write_text(
+        'SECRET = """\nhunter2\n"""\nname = "kept"\nraise OperationalError\n',
+        encoding="utf-8")
+    (e,) = code_excerpts([_item("log", "l", "x: OperationalError")], tmp_path, ["cfg.py"])
+    assert '"kept"' in e["text"] and "hunter2" not in e["text"]
+
+
+def test_a_source_whose_path_cannot_be_checked_is_skipped_and_recorded(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 9: `_declared()` itself can raise, and the skip was silent."""
+    real = Path.is_file
+
+    def is_file(self: Path) -> bool:
+        if self.name == "rag.py":
+            raise PermissionError("denied")
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+    frame = EvidenceFrame()
+    for i in U1_LOGS:
+        frame.add(eid="EV-L01", **i)
+    items = add_code_evidence(frame, repo, FILES)
+    assert [i.name.split(":")[0] for i in items] == ["backend/db.py"]
+    assert any("backend/rag.py" in p and "denied" in p for p in frame.problems)
 
 
 def test_an_unreadable_declared_file_is_skipped_not_fatal(

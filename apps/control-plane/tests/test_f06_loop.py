@@ -883,6 +883,40 @@ def test_a_partial_restart_is_never_reported_as_left_as_found(
     assert "rag_db" in inc.outcome
     assert inc.action["mutated"] is True
     assert [r["event"] for r in gate["audit"].rows()][-1] == "execute_partial"
+    # It reached the container, so it counts against the limits like a
+    # completed restart (review of PR 9).
+    assert gate["safety"].breaker.state() == {"db/RUNBOOK:3": 1}
+
+
+def test_a_restart_refused_before_any_request_is_not_charged(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A label refusal raises before Docker is asked to do anything."""
+    from kavach.executor.adapters import docker as adapter
+    from kavach.loop import ApprovedPlan
+
+    state = {"id": "c1", "status": "running", "started_at": "T1", "image": "sha:1",
+             "project": "target_rag-app", "service": "db"}
+    monkeypatch.setattr(adapter, "target_container_state", lambda _n: dict(state))
+
+    def refused(*_: str) -> None:
+        raise adapter.DockerAdapterError("'rag_db' was replaced since prepare()")
+
+    monkeypatch.setattr(adapter, "restart_target_container", refused)
+    plan = {**_RUNBOOK_PLAN, "action": "restart_container", "service": "db",
+            "target": {"container": "rag_db", "compose_project": "target_rag-app",
+                       "service": "db", "allowed": ["rag_db"]}}
+    gate = _gate(tmp_path)
+    gate["policy"].allowed_actions = frozenset({"restart_container"})
+    t = FakeTarget(BAD_THRESHOLD)
+    parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                      incident_id="INC-P", rca=_rca_stage(_RCA_OK),
+                      runbook=_runbook(plan), **gate)
+    inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
+                   rca=_rca_stage(_RCA_OK), runbook=_runbook(plan),
+                   approved=ApprovedPlan.of(parked), **gate)
+    assert inc.status is IncidentStatus.ESCALATED and "left as found" in inc.outcome
+    assert gate["safety"].breaker.state().get("db/RUNBOOK:3", 0) == 0
 
 
 def test_an_executed_action_keeps_its_record_when_the_audit_write_fails(
