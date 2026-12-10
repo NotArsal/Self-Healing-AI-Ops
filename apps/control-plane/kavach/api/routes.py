@@ -45,6 +45,7 @@ from kavach.apps.registry import (
     AppNotFoundError,
     RemediationPolicyConfig,
     TargetApp,
+    normalized_origin,
 )
 from kavach.config import Settings, get_settings
 from kavach.ingestion.logs import fetch_log_lines
@@ -827,8 +828,7 @@ async def target_logs(
         cached = runner.telemetry_store.recent_lines(app_id, limit=limit)
         if cached:
             return cached
-        parsed_health = urlparse(app.health_endpoint)
-        allowed_origins = {f"{parsed_health.scheme}://{parsed_health.netloc}"}
+        allowed_origins = {normalized_origin(app.health_endpoint)}
         allowed_dirs = (Path(app.target_path),) if app.target_path else ()
         lines = await asyncio.to_thread(
             fetch_log_lines,

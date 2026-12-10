@@ -36,13 +36,17 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import structlog
 
 from kavach import loop, telemetry
 from kavach.api.events import bus
-from kavach.apps.registry import AppNotFoundError, AppRegistry, TargetApp
+from kavach.apps.registry import (
+    AppNotFoundError,
+    AppRegistry,
+    TargetApp,
+    normalized_origin,
+)
 from kavach.audit.log import AuditLog
 from kavach.config import Mode, Settings
 from kavach.db.store import IncidentStore
@@ -299,6 +303,7 @@ class LoopRunner:
         self._auto_next: datetime | None = None
         self._auto_last: dict[str, str] = {}
         self._monitor_next: datetime | None = None
+        self._poll_task: asyncio.Task[list[AppHealthSnapshot]] | None = None
 
         # Incidents parked at the gate, with the plan a human approves. Held
         # in memory, and rebuilt from the stored incident after a restart
@@ -465,11 +470,23 @@ class LoopRunner:
                 elif (plan := parked_plan_of(record)) is not None:
                     # Still true: it waits for a person. Park it again rather
                     # than lapse it; approving re-checks the target first.
+                    restored_key = next(
+                        (
+                            str(r.get("target_key") or "")
+                            for r in reversed(newer)
+                            if r.get("event") == "parked_plan"
+                            and r.get("incident_id") == incident_id
+                        ),
+                        "",
+                    )
+                    if not restored_key and not record.get("app_id"):
+                        restored_key = self._enrollment_key(None, True)
                     self._awaiting[incident_id] = {  # parked-ok: row stays AWAITING
                         "plan": plan,
                         "use_rca": plan.diagnosed_by == "llm_rca",
                         "at": str(record.get("detected_at") or ""),
                         "app_id": str(record.get("app_id") or record.get("project") or ""),
+                        "target_key": restored_key,
                     }
                     self.audit.append("approval_restored", incident_id=incident_id,
                                       plan=plan.to_dict())
@@ -515,7 +532,10 @@ class LoopRunner:
         if not changes:
             return
         last = next((m for m in MODE_ORDER if m == changes[-1].get("mode")), None)
-        durable = self.manifest().mode
+        try:
+            durable = self.durable_mode_for_default()
+        except Exception:
+            durable = self.manifest().mode
         if last is None or last == durable:
             return
         if MODE_ORDER.index(last) < MODE_ORDER.index(durable):
@@ -622,12 +642,12 @@ class LoopRunner:
         consequential configuration act available and an unrecorded one is
         indistinguishable from a compromise.
         """
-        previous = self.mode
+        previous = self.policy_for_app(None).mode
         self._mode_override = mode
         self.audit.append("mode_change", actor="operator",
                           previous=str(previous), mode=str(mode))
         logger.info("mode changed", previous=str(previous), mode=str(mode))
-        return self.policy()
+        return self.policy_for_app(None)
 
     # --- target wiring ------------------------------------------------------
 
@@ -872,8 +892,7 @@ class LoopRunner:
                 allowed_origins: set[str] | None = None
                 allowed_dirs: tuple[Path, ...] = ()
                 if app_obj is not None:
-                    h_parsed = urlparse(app_obj.health_endpoint)
-                    allowed_origins = {f"{h_parsed.scheme}://{h_parsed.netloc}"}
+                    allowed_origins = {normalized_origin(app_obj.health_endpoint)}
                     if app_obj.target_path:
                         allowed_dirs = (Path(app_obj.target_path),)
                 app_lines = fetch_log_lines(
@@ -938,6 +957,14 @@ class LoopRunner:
         assert target_app is not None
         override = self._mode_override if target_app_id == default_id else None
         return target_app.to_policy(mode_override=override)
+
+    def _enrollment_key(self, target_app: TargetApp | None, is_default: bool) -> str:
+        if not is_default and target_app is not None:
+            return target_app.target_lock_key()
+        return (
+            f"{self.settings.target_compose_project}|"
+            f"{self.settings.target_config_url}"
+        )
 
     def durable_mode_for_default(self) -> Mode:
         """Return the configured durable mode for the effective default target."""
@@ -1081,7 +1108,10 @@ class LoopRunner:
                 )
                 fallback_tok = (
                     self.settings.target_admin_token
-                    if target_app_id == default_id
+                    if (
+                        target_app_id == default_id
+                        and not self.app_registry.is_overridden(default_id)
+                    )
                     else ""
                 )
                 client = target_app.to_client(fallback_token=fallback_tok)
@@ -1171,19 +1201,13 @@ class LoopRunner:
                     # the store, so another run may safely start meanwhile.
                     with self._lock:
                         if result.status is loop.IncidentStatus.AWAITING:
+                            parked_key = self._enrollment_key(target_app, is_default)
                             # The human now has the plan, the risk tier, the
                             # pre-state and the inverse, which is everything the
                             # approval dialog needs (DESIGN_SYSTEM §7.7).
                             self._awaiting[incident_id] = {  # parked-ok: status is AWAITING
                                 "app_id": target_app_id,
-                                "target_key": (
-                                    target_app.target_lock_key()
-                                    if target_app is not None
-                                    else (
-                                        f"{self.settings.target_compose_project}|"
-                                        f"{self.settings.target_config_url}"
-                                    )
-                                ),
+                                "target_key": parked_key,
                                 "baseline_value": baseline_value,
                                 "policy": policy,
                                 # How this plan was DERIVED, so approving it
@@ -1194,6 +1218,12 @@ class LoopRunner:
                                 "plan": loop.ApprovedPlan.of(result),
                                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
                             }
+                            self.audit.append(
+                                "parked_plan",
+                                incident_id=incident_id,
+                                app_id=target_app_id,
+                                target_key=parked_key,
+                            )
                         # In memory under the same lock that makes the plan
                         # approvable: until then `find()` returned the RUNNING
                         # placeholder, and an approve in that gap raised an
@@ -1272,17 +1302,28 @@ class LoopRunner:
         logger.info("automatic checks switched", enabled=enabled,
                     every_s=self.settings.auto_check_every_s)
 
+    async def _bounded_poll_all(self, timeout_s: float) -> list[AppHealthSnapshot]:
+        """Wait up to `timeout_s` for an in-flight fleet poll without cancelling it."""
+        if self._poll_task is None or self._poll_task.done():
+            self._poll_task = asyncio.create_task(self.monitor.poll_all())
+        task = self._poll_task
+        done, _ = await asyncio.wait({task}, timeout=timeout_s)
+        if task in done:
+            try:
+                return task.result()
+            finally:
+                if self._poll_task is task:
+                    self._poll_task = None
+        logger.warning("fleet monitor poll still in flight", timeout_s=timeout_s)
+        return list(self.monitor.snapshots().values())
+
     async def monitor_tick(self, now: datetime) -> list[AppHealthSnapshot]:
         """Poll all registered target apps concurrently on `monitor_interval_s`."""
         if self._monitor_next is not None and now < self._monitor_next:
             return []
         self._monitor_next = now + timedelta(seconds=self.settings.monitor_interval_s)
         timeout_s = min(5.0, float(self.settings.monitor_interval_s))
-        try:
-            return await asyncio.wait_for(self.monitor.poll_all(), timeout=timeout_s)
-        except TimeoutError:
-            logger.warning("monitor poll timed out", timeout_s=timeout_s)
-            return list(self.monitor.snapshots().values())
+        return await self._bounded_poll_all(timeout_s)
 
     async def auto_check_tick(self, now: datetime) -> str:
         """One tick of the automatic checker; returns what it did.
@@ -1336,11 +1377,8 @@ class LoopRunner:
             self._auto_last = {"at": now.isoformat(timespec="seconds"), "result": result}
             return result
 
-        # Multi-target concurrent monitoring (bounded) & per-app loop dispatch.
-        try:
-            await asyncio.wait_for(self.monitor.poll_all(), timeout=5.0)
-        except TimeoutError:
-            logger.warning("auto-check pre-poll timed out; continuing dispatch")
+        # Multi-target concurrent monitoring (bounded, non-cancelling) & dispatch.
+        await self._bounded_poll_all(5.0)
         default_id = self.app_registry.default_app_id() or self.project
         with self._lock:
             awaiting_apps = {
@@ -1409,14 +1447,17 @@ class LoopRunner:
                 )
             target_app_id = parked_app_id or default_id
             parked_target_key = str(parked_preview.get("target_key") or "")
-            if parked_target_key:
+            if not parked_target_key:
+                if parked_app_id:
+                    raise NotAwaitingError(
+                        f"cannot approve {incident_id}: missing target enrollment binding"
+                    )
+            else:
                 resolved_target, _, _, resolved_is_default = self._resolve_target(
                     parked_app_id or None
                 )
-                current_target_key = (
-                    resolved_target.target_lock_key()
-                    if not resolved_is_default and resolved_target is not None
-                    else f"{self.settings.target_compose_project}|{self.settings.target_config_url}"
+                current_target_key = self._enrollment_key(
+                    resolved_target, resolved_is_default
                 )
                 if current_target_key != parked_target_key:
                     raise NotAwaitingError(

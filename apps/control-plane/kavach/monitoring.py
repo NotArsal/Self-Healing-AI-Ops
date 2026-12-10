@@ -17,11 +17,10 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import structlog
 
-from kavach.apps.registry import AppRegistry, TargetApp
+from kavach.apps.registry import AppRegistry, TargetApp, normalized_origin
 from kavach.ingestion.logs import IsolatedTelemetryStore, fetch_log_lines
 from kavach.onboarding.baseline import _promql
 from kavach.promscope import scope
@@ -106,9 +105,10 @@ class MultiAppMonitor:
     def probe_app(self, app: TargetApp) -> AppHealthSnapshot:
         """Synchronously check one app's health, scoped metrics, and logs."""
         checked_at = datetime.now(UTC).isoformat(timespec="seconds")
+        default_id = self.registry.default_app_id()
         fallback_token = (
             self.fallback_admin_token
-            if app.app_id == self.registry.default_app_id()
+            if app.app_id == default_id and not self.registry.is_overridden(default_id)
             else ""
         )
         client = app.to_client(fallback_token=fallback_token)
@@ -154,8 +154,7 @@ class MultiAppMonitor:
         ingested_count = 0
         try:
             if self._log_fetcher is fetch_log_lines:
-                parsed_health = urlparse(app.health_endpoint)
-                allowed_origins = {f"{parsed_health.scheme}://{parsed_health.netloc}"}
+                allowed_origins = {normalized_origin(app.health_endpoint)}
                 allowed_dirs = (
                     (Path(app.target_path),) if app.target_path else ()
                 )

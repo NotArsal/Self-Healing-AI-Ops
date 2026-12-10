@@ -108,7 +108,7 @@ class _OriginCheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         parsed = urlparse(newurl)
-        origin = f"{parsed.scheme}://{parsed.netloc}"
+        origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
         if origin not in self._allowed_origins:
             raise ValueError(f"redirect to unauthorized log origin {origin!r}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -194,8 +194,8 @@ def fetch_log_lines(
         return []
 
     parsed = urlparse(source)
-    if parsed.scheme in ("http", "https"):
-        origin = f"{parsed.scheme}://{parsed.netloc}"
+    if parsed.scheme.lower() in ("http", "https"):
+        origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
         if allowed_origins is not None and origin not in allowed_origins:
             return []
         try:

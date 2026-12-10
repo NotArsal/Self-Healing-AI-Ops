@@ -17,7 +17,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -39,6 +39,11 @@ class AppNotFoundError(KeyError):
     """No target app with this app_id is registered."""
 
 
+def normalized_origin(url: str) -> str:
+    parsed = urlparse(url)
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
 def _validate_http_url(value: str, field_name: str) -> str:
     v = value.strip()
     if not v:
@@ -50,11 +55,14 @@ def _validate_http_url(value: str, field_name: str) -> str:
         )
     if parsed.fragment:
         raise ValueError(f"{field_name} must not contain a URL fragment: {value!r}")
-    path = parsed.path.rstrip("/") or "/"
-    rebuilt = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{path}"
-    if parsed.query:
-        rebuilt = f"{rebuilt}?{parsed.query}"
-    return rebuilt
+    return urlunparse((
+        parsed.scheme.lower(),
+        parsed.netloc.lower(),
+        parsed.path,
+        parsed.params,
+        parsed.query,
+        "",
+    ))
 
 
 def _origin_url(health_endpoint: str, path: str) -> str:
@@ -190,12 +198,8 @@ class TargetApp(BaseModel):
         raw_log = self.log_source.strip()
         if raw_log:
             parsed_log = urlparse(raw_log)
-            if parsed_log.scheme in ("http", "https"):
-                h_parsed = urlparse(self.health_endpoint)
-                if (parsed_log.scheme, parsed_log.netloc) != (
-                    h_parsed.scheme,
-                    h_parsed.netloc,
-                ):
+            if parsed_log.scheme.lower() in ("http", "https"):
+                if normalized_origin(raw_log) != normalized_origin(self.health_endpoint):
                     raise ValueError(
                         f"HTTP log_source {raw_log!r} must share origin with health_endpoint"
                     )
