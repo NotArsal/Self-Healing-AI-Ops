@@ -79,8 +79,13 @@ async def auto_check_forever(runner: LoopRunner, tick_s: float = 5.0) -> None:
         now = datetime.now(UTC)
         try:
             if hasattr(runner, "monitor_tick"):
-                await runner.monitor_tick(now)
-            await runner.auto_check_tick(now)
+                await asyncio.gather(
+                    runner.monitor_tick(now),
+                    runner.auto_check_tick(now),
+                    return_exceptions=True,
+                )
+            else:
+                await runner.auto_check_tick(now)
         except Exception:
             logger.exception("automatic check tick failed")
 

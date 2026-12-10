@@ -44,11 +44,17 @@ def _validate_http_url(value: str, field_name: str) -> str:
     if not v:
         raise ValueError(f"{field_name} cannot be blank")
     parsed = urlparse(v)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
         raise ValueError(
             f"{field_name} must be an http:// or https:// URL with a host: {value!r}"
         )
-    return v
+    if parsed.fragment:
+        raise ValueError(f"{field_name} must not contain a URL fragment: {value!r}")
+    path = parsed.path.rstrip("/") or "/"
+    rebuilt = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{path}"
+    if parsed.query:
+        rebuilt = f"{rebuilt}?{parsed.query}"
+    return rebuilt
 
 
 def _origin_url(health_endpoint: str, path: str) -> str:
@@ -220,6 +226,8 @@ class TargetApp(BaseModel):
         if not raw:
             return self.app_id
         parsed = urlparse(raw)
+        if parsed.scheme.lower() in ("http", "https"):
+            return raw
         if (parsed.scheme == "file" or "/" in raw or "\\" in raw) and self.target_path.strip():
             base_dir = Path(self.target_path).resolve()
             cand = Path(parsed.path if parsed.scheme == "file" else raw)

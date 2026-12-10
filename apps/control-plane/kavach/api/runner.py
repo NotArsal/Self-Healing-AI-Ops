@@ -848,16 +848,18 @@ class LoopRunner:
         )
         prompt_path = (PROMPT_PATH.with_name("diagnose_no_retrieval.txt")
                        if spec and not spec.retrieval else None)
-        baseline_value, _ = (
-            self.baseline()
-            if is_default
-            else newest_baseline(self.settings.baselines_dir(), resolved_app)
-        )
-        baseline_doc = (
-            self.baseline_doc()
-            if is_default
-            else newest_baseline_doc(self.settings.baselines_dir(), resolved_app)[0]
-        )
+        if is_default:
+            baseline_value, _ = self.baseline()
+            baseline_doc = self.baseline_doc()
+        else:
+            need_rerank = spec.retrieval if spec is not None else False
+            baseline_doc = newest_baseline_doc(
+                self.settings.baselines_dir(), resolved_app, need_rerank=need_rerank
+            )[0]
+            raw_thresh = baseline_doc.get("rerank_threshold")
+            baseline_value = (
+                float(raw_thresh) if isinstance(raw_thresh, int | float) else None
+            )
 
         def stage(
             fast_result: fast.FastVerificationResult,
@@ -930,11 +932,20 @@ class LoopRunner:
 
     def policy_for_app(self, app_id: str | None = None) -> ProjectPolicy:
         """Return the exact ProjectPolicy used to gate runs for `app_id`."""
-        target_app, _, _, is_default = self._resolve_target(app_id)
+        target_app, target_app_id, default_id, is_default = self._resolve_target(app_id)
         if is_default:
             return self.policy()
         assert target_app is not None
-        return target_app.to_policy(mode_override=None)
+        override = self._mode_override if target_app_id == default_id else None
+        return target_app.to_policy(mode_override=override)
+
+    def durable_mode_for_default(self) -> Mode:
+        """Return the configured durable mode for the effective default target."""
+        target_app, _, _, is_default = self._resolve_target(None)
+        if is_default:
+            return self.manifest().mode
+        assert target_app is not None
+        return target_app.remediation_policy.mode
 
     async def start(
         self, use_rca: bool = True, approved: loop.ApprovedPlan | None = None,
@@ -1030,7 +1041,8 @@ class LoopRunner:
                     ) from exc
             else:
                 assert target_app is not None
-                policy = target_app.to_policy(mode_override=None)
+                override = self._mode_override if target_app_id == default_id else None
+                policy = target_app.to_policy(mode_override=override)
                 faults = None
                 app_service = (
                     target_app.resolved_services()[0]
@@ -1164,6 +1176,14 @@ class LoopRunner:
                             # approval dialog needs (DESIGN_SYSTEM §7.7).
                             self._awaiting[incident_id] = {  # parked-ok: status is AWAITING
                                 "app_id": target_app_id,
+                                "target_key": (
+                                    target_app.target_lock_key()
+                                    if target_app is not None
+                                    else (
+                                        f"{self.settings.target_compose_project}|"
+                                        f"{self.settings.target_config_url}"
+                                    )
+                                ),
                                 "baseline_value": baseline_value,
                                 "policy": policy,
                                 # How this plan was DERIVED, so approving it
@@ -1257,7 +1277,12 @@ class LoopRunner:
         if self._monitor_next is not None and now < self._monitor_next:
             return []
         self._monitor_next = now + timedelta(seconds=self.settings.monitor_interval_s)
-        return await self.monitor.poll_all()
+        timeout_s = min(5.0, float(self.settings.monitor_interval_s))
+        try:
+            return await asyncio.wait_for(self.monitor.poll_all(), timeout=timeout_s)
+        except TimeoutError:
+            logger.warning("monitor poll timed out", timeout_s=timeout_s)
+            return list(self.monitor.snapshots().values())
 
     async def auto_check_tick(self, now: datetime) -> str:
         """One tick of the automatic checker; returns what it did.
@@ -1311,8 +1336,11 @@ class LoopRunner:
             self._auto_last = {"at": now.isoformat(timespec="seconds"), "result": result}
             return result
 
-        # Multi-target concurrent monitoring & per-app loop dispatch.
-        await self.monitor.poll_all()
+        # Multi-target concurrent monitoring (bounded) & per-app loop dispatch.
+        try:
+            await asyncio.wait_for(self.monitor.poll_all(), timeout=5.0)
+        except TimeoutError:
+            logger.warning("auto-check pre-poll timed out; continuing dispatch")
         default_id = self.app_registry.default_app_id() or self.project
         with self._lock:
             awaiting_apps = {
@@ -1380,6 +1408,21 @@ class LoopRunner:
                     f"cannot approve {incident_id}: target app {parked_app_id!r} is not registered"
                 )
             target_app_id = parked_app_id or default_id
+            parked_target_key = str(parked_preview.get("target_key") or "")
+            if parked_target_key:
+                resolved_target, _, _, resolved_is_default = self._resolve_target(
+                    parked_app_id or None
+                )
+                current_target_key = (
+                    resolved_target.target_lock_key()
+                    if not resolved_is_default and resolved_target is not None
+                    else f"{self.settings.target_compose_project}|{self.settings.target_config_url}"
+                )
+                if current_target_key != parked_target_key:
+                    raise NotAwaitingError(
+                        f"cannot approve {incident_id}: target enrollment for "
+                        f"{target_app_id!r} changed; re-run detection"
+                    )
             if target_app_id in self._running_by_app:
                 raise LoopBusyError(
                     f"a loop run is already in flight ({self._running_by_app[target_app_id]})"

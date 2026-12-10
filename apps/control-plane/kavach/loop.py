@@ -778,42 +778,41 @@ def run_once(
     # --- EXECUTE: one writer, inverse on the stack BEFORE the mutation.
     stack = UndoStack(inc.incident_id)
     lock_project = lock_key or inc.app_id or (policy.name if policy else project)
+    executed = False
+    recorded = False
     try:
-        with writer_lock.hold(lock_project, inc.incident_id):
-            stack.push(action)
-            if audit:
-                # The payload ALREADY carries incident_id and action - the
-                # protocol calls to_dict() "the audit record", so it is the
-                # whole row. Naming them again collided on both keys and raised
-                # TypeError, and it went unnoticed because nothing reached this
-                # line until permit() first returned ALLOW_AUTO.
-                audit.append("execute_start", **action.to_dict())
-            action.execute(client)
-    except LockBusyError as exc:
-        if safety is not None:
-            safety.release_reservation(inc.incident_id)
-        _notify(on_event, "repair", "failed", str(exc))
-        transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = str(exc)
-        inc.outcome = "escalated without acting; another writer holds the target"
-        inc.corpus_after = inc.corpus_before
-        return inc
-    except ActionError as exc:
-        if safety is not None:
-            safety.release_reservation(inc.incident_id)
-        _notify(on_event, "repair", "failed", f"action failed: {exc}")
-        transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = f"action failed: {exc}"
-        inc.outcome = "escalated; target left as found"
-        return inc
+        try:
+            with writer_lock.hold(lock_project, inc.incident_id):
+                stack.push(action)
+                if audit:
+                    audit.append("execute_start", **action.to_dict())
+                action.execute(client)
+                executed = True
+        except LockBusyError as exc:
+            _notify(on_event, "repair", "failed", str(exc))
+            transition(inc, IncidentStatus.ESCALATED)
+            inc.escalation_reason = str(exc)
+            inc.outcome = "escalated without acting; another writer holds the target"
+            inc.corpus_after = inc.corpus_before
+            return inc
+        except ActionError as exc:
+            _notify(on_event, "repair", "failed", f"action failed: {exc}")
+            transition(inc, IncidentStatus.ESCALATED)
+            inc.escalation_reason = f"action failed: {exc}"
+            inc.outcome = "escalated; target left as found"
+            return inc
 
-    if safety is not None:
-        safety.record_execution(
-            ActionRequest(action=action.name, incident_id=inc.incident_id,
-                          app_id=inc.app_id,
-                          service=inc.service or "",
-                          fault_class=inc.fault_class or "")
-        )
+        if safety is not None:
+            safety.record_execution(
+                ActionRequest(action=action.name, incident_id=inc.incident_id,
+                              app_id=inc.app_id,
+                              service=inc.service or "",
+                              fault_class=inc.fault_class or "")
+            )
+            recorded = True
+    finally:
+        if safety is not None and not recorded and not executed:
+            safety.release_reservation(inc.incident_id)
     inc.action = action.to_dict()
     if audit:
         audit.append("execute_done", **action.to_dict())

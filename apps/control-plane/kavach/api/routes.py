@@ -428,7 +428,7 @@ async def system(
     # row so a fallback mode can never be mistaken for a real one - which is
     # exactly what happened while this returned `settings.default_mode`.
     try:
-        mode = runner.mode
+        mode = runner.policy_for_app(None).mode
         policy_ok, policy_detail = True, f"mode {mode}, enforced by permit()"
     except Exception as exc:
         mode = settings.default_mode
@@ -677,15 +677,15 @@ async def run_loop(
 async def get_mode(
     runner: Annotated[LoopRunner, Depends(get_runner)],
 ) -> s.ModeOut:
-    policy = runner.policy()
-    manifest = runner.manifest()
+    policy = runner.policy_for_app(None)
+    manifest_mode = runner.durable_mode_for_default()
     return s.ModeOut(
         mode=policy.mode,
         # The mode is now READ by permit(), so it genuinely gates. Before P5
         # this was a configured value nothing consulted.
         enforced=True,
-        manifest_mode=manifest.mode,
-        overridden=policy.mode != manifest.mode,
+        manifest_mode=manifest_mode,
+        overridden=policy.mode != manifest_mode,
         allowed_actions=sorted(policy.allowed_actions),
         denied_mutations=sorted(policy.denied_mutations),
         confidence_threshold=policy.confidence_threshold,
