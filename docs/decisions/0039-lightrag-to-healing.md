@@ -184,6 +184,28 @@ caught two genuinely bad answers. Making the target deterministic (temperature 0
 not done: it would be a target change outside PRD 5.2, it would change the system under test, and
 it would not remove the missing-references case, which comes from LightRAG rather than sampling.
 
+### Replacing fv-01 was measured and not done (2026-12-10, owner's request)
+
+The PR 9 review asked for `fv-01` to be replaced under FR-07c. The two reserves the fast set
+already names were asked 130 times each on the healthy target, interleaved with `fv-01` as a
+control (`harness/reports/lightrag-fv01-replacement-probe.json`). The rule was fixed before the
+run: a replacement needs 0 failures in 130.
+
+| Question | Keyword | Failed | Rate (95% Wilson) |
+|---|---|---|---|
+| `fv-01`, the four verdicts | `ALLOW_AUTO` | 1 / 130 | 0.8% (0.1-4.2%) |
+| reserve, the retired fault class | `F04` | 1 / 130 | 0.8% (0.1-4.2%) |
+| reserve, the three operating modes | `SIMULATION` | 3 / 130 | 2.3% (0.8-6.6%) |
+
+Neither reserve met the rule, so `fv-01` stays. **All five failures were the same kind: the
+keyword was present, there was no refusal, and the `### References` block was missing.** So this
+noise does not belong to one question. On this target the model sometimes leaves out its own
+references section. Pooled with the earlier probe, 6 of 780 answers lacked it (0.8%, 0.35-1.7%).
+
+Swapping the question would therefore not reduce the false-rollback risk. The one change that
+would is to treat a single missing `### References` differently. That is a change to the
+verification gate, so it is the owner's decision and not taken here.
+
 ## Rejected
 
 - **Make F06 read a per-target setting name.** That changes Kavach for one target. Mapping the
