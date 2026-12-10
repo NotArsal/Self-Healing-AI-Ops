@@ -1,0 +1,26 @@
+﻿started 2026-12-09T21:31:50.8541899+05:30
+==============================================================================
+make bench - live metrics over repeated injections
+==============================================================================
+  mode               SIMULATION
+  switched to APPROVAL for the bench
+  corpus             {'chunks': 30.0, 'files': 2.0}
+  EXPERIMENT         expecting {'chunks': 30.0, 'files': 2.0}, not the paper's {'chunks': 30.0, 'files': 2.0}; written to ../../harness/reports/bench-simple-rag-5x5.json
+  plan               5 classes x 5 reps = 25 injections
+  estimated runtime  ~5.0h, paced under permit()'s blast radius. Unattended by design.
+
+  RCA model          openai/gpt-oss-120b via groq, backup gemini-2.5-flash via gemini
+
+  rep 1 F01  detect=53.1s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=79.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F02  detect=322.6s llm=F02(0.92)->switch_llm_endpoint resolved=True mttr=433.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F06  detect=56.3s llm=F06(0.92)->rollback_config resolved=True mttr=88.7 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F07  detect=13.5s llm=F07(0.92)->rollback_prompt resolved=True mttr=46.1 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F08  detect=13.4s llm=F08(0.92)->rollback_config resolved=True mttr=46.1 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 45.2 min for the window to slide. Nothing is being reset.
+  rep 2 F01  detect=28.6s llm=F01(0.93)->switch_llm_endpoint resolved=True mttr=51.8 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 7.5 min for the window to slide. Nothing is being reset.
+  rep 2 F02  detect=320.4s llm=F02(0.9)->switch_llm_endpoint resolved=True mttr=431.6 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F06  detect=56.3s llm=F06(0.92)->rollback_config resolved=True mttr=89.7 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F07  detect=13.9s llm=F07(0.86)->rollback_prompt resolved=True mttr=52.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F08  detect=12.7s llm=F08(0.93)->rollback_config resolved=True mttr=46.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 38.5 min for the window to slide. Nothing is being reset.
