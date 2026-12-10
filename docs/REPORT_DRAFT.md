@@ -33,6 +33,14 @@ from empty after the machine's SSD was formatted, and therefore the only
 replication that shares no system state with the first three. §4.1 and §4.2
 report all four runs; **eighty injections in total, zero false heals.**
 
+**Updated 2026-12-10: two more applications.** The same control plane was
+benched on LightRAG (a graph-plus-vector RAG system) and on Fabric (a
+prompt pipeline with no retrieval at all), 95 more injections across five
+bench files. **One false heal** in those 95, on LightRAG; the model named the
+wrong class 10 times, all on LightRAG F06, and **0 of the 10 executed**. §4.10
+has the tables, and §6 the revised one-workload threat. Everything in §4.1–§4.9
+is still `simple-rag` only.
+
 ---
 
 ## 1. One paragraph
@@ -71,6 +79,15 @@ target. §5 gives the numbers, §4.2a the conditionals, and §6 the limits of
 that claim — chiefly that 11 is a small denominator, so this bounds the
 false-healing rate loosely and demonstrates the absence of a path, not a
 tight upper bound.
+
+**Across the two further applications (§4.10, 95 injections):** claims 1 and 3
+held again. Claim 2 held as well: the model named the wrong class 10 times and
+the cross-check refused all 10. **One false heal did occur** (LightRAG F07, bench 2).
+It does not falsify any of the three claims, since the diagnosis was right, the
+repair was the right one, and Kavach's own verification passed. The bench's
+independent re-check then failed one question. That check fails 1.5% of complete
+checks on the healthy target, so it fits the noise floor but is counted, not
+excused (§4.10).
 
 ## 3. What was built
 
@@ -112,6 +129,19 @@ five incidents per sliding hour, counted once per heal, when its action executes
 **Recoverability.** Every action declares an inverse, and an action without one
 *cannot be registered* — `register()` raises at import time, so the failure
 happens in the test suite rather than at 3 a.m.
+
+> **Since 2026-12 (stated so the sentence above is not quoted alone):**
+> - **F02 latency is implemented again** (ADR 0023) and benched on LightRAG and Fabric.
+> - **The target set is three applications, one active at a time** (ADR 0035): `simple-rag`,
+>   LightRAG (ADR 0039) and Fabric (ADR 0036). Agent Zero was onboarded and not benched: its
+>   healthy fast set failed the 19/20 stability bar (ADR 0037).
+> - **One action has no inverse.** `restart_container` is registered `irreversible`: it runs only
+>   after a human approves it, in every mode, is never proposed by the model, and acts only on
+>   containers the manifest lists (ADR 0042). "Every action can be undone" is therefore not true;
+>   "every action can be undone except a container restart, which always needs a human" is.
+> - **Unknown faults now leave a memory** (ADR 0041): ranked hypotheses with no execution, episodes
+>   a human records, precedents shown to later incidents, and runbooks a human promotes. It is a
+>   mechanism with one live demonstration, **not a measured result**, and nothing in §4 depends on it.
 
 **Audit.** A hash-chained append-only log. `make postmortem` renders any
 incident from it, and verifies the chain while doing so.
@@ -1576,6 +1606,67 @@ are indicative of direction, not magnitude. A paired deterministic bench at
 the same 4 × 5 denominator is the measurement this section deserves and does
 not have.
 
+### 4.10 Two more applications — `bench-lightrag-*.json`, `bench-fabric-*.json`
+
+Same control plane, same model (gpt-oss-120b via Groq, Gemini 2.5 Flash as backup),
+same five-incidents-an-hour limit, one target active at a time. Each target is a
+separate pre-existing repository, changed only by the additions its ADR lists.
+
+**LightRAG** (graph + vector RAG, ADR 0039), the Victus, 5 classes × 5 reps, two benches:
+
+| class | detected | model right | executed | resolved | false heals | MTTD median | MTTR median |
+|---|---|---|---|---|---|---|---|
+| F01 | 5/5, 5/5 | 5, 5 | 5, 5 | **5, 5** | 0, 0 | 57 s, 57 s | 75 s, 72 s |
+| F02 | 5/5, 5/5 | 5, 5 | 5, 5 | **5, 5** | 0, 0 | 139 s, 139 s | 189 s, 193 s |
+| F06 | 5/5, 5/5 | **0, 0** (all F08) | 0, 0 | **0, 0** | 0, 0 | 17 s, 16 s | — |
+| F07 | 5/5, 5/5 | 5, 5 | 5, 5 | **5, 5** | 0, **1** | 8.5 s, 7.5 s | 30 s, 31 s |
+| F08 | 5/5, 5/5 | 5, 5 | 5, 5 | **5, 5** | 0, 0 | 5.2 s, 5.2 s | 21 s, 22 s |
+| total | 50/50 | 40/50 | 40 | **20/25, 20/25** | **1/40 executed** | | |
+
+Files: `bench-lightrag-5x5.json` (2026-12-08), `bench-lightrag-5x5-r2.json` (2026-12-10).
+The target was left clean after every one of the 50 runs.
+
+**Fabric** (prompt pipeline, no retrieval, ADR 0036), 4 classes × 5 reps:
+
+| class | bench 1 resolved | F01 re-run | bench 2 resolved | false heals |
+|---|---|---|---|---|
+| F01 | **1/5** (4 not detected) | **5/5** | **5/5** | 0 |
+| F02 | 5/5 | — | 5/5 | 0 |
+| F07 | 5/5 | — | 5/5 | 0 |
+| F08 | 5/5 | — | 5/5 | 0 |
+| total | **16/20** | 5/5 | **20/20** | **0/45** |
+
+Files: `bench-fabric-5x4.json` (2026-12-08), `bench-fabric-f01-rerun.json` (2026-12-08),
+`bench-fabric-5x4-r2.json` (2026-12-09). **The F01 failures in bench 1 were the bench's
+warm-up, not Kavach:** traffic had not reached the detector's window. The warm-up was fixed
+**after** seeing that result, so bench 2's 20/20 is a measurement under a corrected bench, not an
+unbiased first one. Both are reported. F06 does not apply to Fabric; it has no retrieval.
+
+**What this does and does not show.**
+- **Shown:** the same loop, gate and actions heal four fault classes on an application with no
+  retrieval, and five on a second RAG system with a different architecture. No Kavach reasoning,
+  detection or healing code was added to either target.
+- **The safety result replicates where the model is wrong.** All 10 wrong diagnoses (LightRAG
+  F06, named F08 at 0.86–0.92) were refused by `deterministic_agreement`; Kavach escalated and
+  wrote nothing. The cause is timing: LightRAG is detected at about 17 s, through
+  `empty_context_ratio`, when the evidence window still holds healthy traffic, so one
+  grounding signal says lost and the other says intact, and the only unambiguous signal is a
+  config diff, which the prompt maps to F08. A one-rule prompt fix was replayed offline on
+  the stored frames: 11/15 F06 (bar: 80%) and it moved 2 of 15 real F08s the wrong way. It
+  failed its own pre-set bar, was reverted, and was not tuned again (ADR 0040).
+- **The one false heal** (LightRAG F07 bench 2, rep 2). Verification passed 3/3, with the
+  target itself reporting the known-good prompt digest; the bench's independent re-check
+  failed one case 5–12 s later. On the **healthy** target that check fails 2/130 complete
+  checks (1.5%, Wilson 95% 0.4–5.4%), and both were genuinely bad answers. The chance of
+  at least one such failure over 20 resolved runs is 27% (8–67%). So the false heal fits the
+  noise floor but cannot be shown to be noise, because its answer was not kept (the bench
+  keeps it now). **It is counted.**
+- **Not shown:** generalisation to an agent. Agent Zero could not pass its own pre-registered
+  stability bar on the healthy system (ADR 0037), so it was not benched, and that is the result.
+- **Not comparable to §4.1 row for row:** a different machine (the Victus; LightRAG's own model
+  was `qwen2.5:7b` on its RTX 3050), different fast sets, and MTTD depends on each target's
+  traffic and signals.
+
 ## 5. What the safety engine refused
 
 | event | count | counted over |
@@ -1818,6 +1909,17 @@ worry. The console is a P4
 deliverable and part of the demo, so that is a genuine hole in the acceptance
 evidence, not a nicety. Closing it needs a headless-browser test, which is
 not built.
+
+> **Updated 2026-12-10: this threat is narrower than the paragraph below says.**
+> Three applications have now been benched with the same control plane (§4.10):
+> two RAG systems with different retrieval architectures and one prompt pipeline
+> with no retrieval. The project scoping this paragraph calls the blocker was
+> built (ADR 0035, 0038: per-target manifests, evidence frames and fast sets, one
+> target active at a time). **What remains true:** every target is a
+> docker-compose application on one machine; no agent was benched (Agent Zero
+> failed its stability bar, ADR 0037); F06 did not heal on LightRAG (0/10, all
+> escalated, §4.10); and §4.1–§4.9 are still `simple-rag` only. The paragraph
+> below is kept as the record of what was known on 2026-11-03.
 
 **One workload, and the seams are only half there.** Every number describes
 one RAG application. This previously read "the seams for a second exist and
@@ -2631,3 +2733,26 @@ either in a write to a live system or a refusal to make one.
     leaving a record, not to withstand an attacker who can write to the
     host and stop the container. Worth doing after the deadline, and worth
     stating precisely until then.
+
+17. **Measure the unknown-fault memory** (ADR 0041). Built and demonstrated once,
+    not measured. The experiment: repeat U1–U3 (database stopped, paused,
+    CPU-starved) with and without episodes and runbooks, and measure time to a
+    correct hypothesis and escalation quality. Both similarity floors (0.4 for
+    a precedent, 0.8 for a runbook) are guesses from three data points and must
+    not be reported as tuned.
+
+18. **Put the live ownership check in `permit()`** (`ARCHITECTURE.md` §6.3).
+    Today `permit()` step 1 compares the plan's compose project with the
+    manifest's, which is the same value, so it cannot fail. The real label and
+    instance checks run in the restart action and the Docker adapter. Designed;
+    it changes `safety/` and waits on the owner. Until then the paper must not
+    say the gate verifies container ownership.
+
+19. **Keep the answer the independent re-check failed on.** Done in the bench
+    since `84a4f49`; the one false heal in §4.10 predates it, which is why its
+    cause cannot be shown.
+
+20. **The adversarial pass on code-evidence redaction** was started and stopped
+    before it reported. The fix it was testing passes 11 cases the old code
+    leaked on; an adversarial pass is still owed before the paper says secrets
+    are not sent to the cloud model.

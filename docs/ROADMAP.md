@@ -1467,7 +1467,7 @@ P0–P8 numbers above are unchanged by it.
 | Work | Status | Result | Record |
 |---|---|---|---|
 | More than one kind of AI application, one at a time | ✅ Built | `make target T=...` switches the active target | ADR 0035 |
-| Fabric, a prompt pipeline with no retrieval | ✅ Benched | 16/20 healed, 0 false heals (F01 1/5 from a bench warm-up flaw, since fixed and re-run 5/5) | ADR 0036 |
+| Fabric, a prompt pipeline with no retrieval | ✅ Benched | 16/20 healed, 0 false heals (F01 1/5 from a bench warm-up flaw); after the fix, F01 re-run 5/5 and bench 2 20/20 | ADR 0036 |
 | Agent Zero, a tool-using agent | ✅ Closed on measurement | Not benched: step 0 (3 cases at 19/20 on the healthy agent) failed with both models tried | ADR 0037 |
 | Evidence frame, validator and prompt per target | ✅ Built | simple-rag's frame unchanged, byte for byte | ADR 0038 |
 | LightRAG, from detection-only to healed | ✅ Benched | 20/25 healed twice; 1 false heal in bench 2 (F07); F06 0/5 in both, every one escalated without a wrong repair | ADR 0039 |

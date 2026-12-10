@@ -1289,7 +1289,7 @@ on success").
 | Claim | Status | Evidence |
 |---|---|---|
 | 0 false heals on simple-rag, 40 injections | **Measured** | `harness/reports/`, README |
-| Three applications healed by the same control plane (RAG, graph RAG, prompt pipeline) | **Measured** | simple-rag P8; LightRAG 20/25 ×2; Fabric 16/20 |
+| Three applications healed by the same control plane (RAG, graph RAG, prompt pipeline) | **Measured** | simple-rag P8; LightRAG 20/25 ×2; Fabric 16/20, then 20/20 after a bench warm-up fix |
 | False heals across all benches | **Measured: 1** (LightRAG F07), against a 1.5% check noise floor | §15 |
 | The deterministic gate stops wrong model diagnoses from acting | **Measured** | LightRAG F06 0/5 healed, 0/5 wrong repairs, §14 |
 | Works on an agent | **No.** Agent Zero failed step 0 (stability), reported as the result | ADR 0037 |
