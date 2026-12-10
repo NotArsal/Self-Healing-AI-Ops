@@ -195,7 +195,9 @@ describe("live updates", () => {
     render(<Harness />);
     await waitFor(() => expect(lastSocket()).toBeDefined());
 
-    expect(screen.getByText(/No events yet/)).toBeInTheDocument();
+    // FakeSocket fires onopen on a microtask after instantiation; wait for the
+    // connected empty state cleanly before pushing live frames.
+    expect(await screen.findByText(/No events yet/)).toBeInTheDocument();
 
     act(() => lastSocket()?.receive(fx.events[0]));
     await waitFor(() =>

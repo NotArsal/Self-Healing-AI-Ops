@@ -37,7 +37,8 @@ export type IconName =
   | "play"
   | "pause"
   | "rotate-ccw"
-  | "wrench";
+  | "wrench"
+  | "minus";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   check: <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />,
@@ -179,6 +180,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   wrench: (
     <path d="M10.8 2.8a3.2 3.2 0 0 0-4.1 4.1L2.9 10.7a1.1 1.1 0 1 0 1.5 1.5l3.8-3.8a3.2 3.2 0 0 0 4.1-4.1l-1.9 1.9-1.5-1.5 1.9-1.9z" />
   ),
+  minus: <line x1="4" y1="8" x2="12" y2="8" />,
 };
 
 export function Icon({

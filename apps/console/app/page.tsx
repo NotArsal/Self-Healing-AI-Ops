@@ -18,8 +18,8 @@ import Link from "next/link";
 import { ActionPlan } from "@/components/incident/ActionPlan";
 import { DiagnosisCard } from "@/components/incident/DiagnosisCard";
 import { EvidenceList } from "@/components/incident/EvidenceList";
-import { IncidentStream, reachedStages } from "@/components/incident/IncidentStream";
-import { LoopRing } from "@/components/incident/LoopRing";
+import { HealingEngine } from "@/components/incident/HealingEngine";
+import { IncidentStream } from "@/components/incident/IncidentStream";
 import { SymptomCard } from "@/components/incident/SymptomCard";
 import { Timeline } from "@/components/incident/Timeline";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
@@ -34,6 +34,7 @@ import { Button, PopoverDisclosure } from "@/components/ui/controls";
 import { DecisionToast, type DecisionToastNotice } from "@/components/ui/DecisionToast";
 import { StatePill, sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
+import { deriveHealingStages } from "@/lib/healingPipeline";
 import {
   ALL_APPS,
   RECENT_INCIDENTS_WINDOW,
@@ -255,11 +256,6 @@ export default function OperationsPage() {
     [events],
   );
 
-  const ring = useMemo(
-    () => reachedStages(scopedEvents, selectedId),
-    [scopedEvents, selectedId],
-  );
-
   const run = async (): Promise<void> => {
     setStarting(true);
     setStartError("");
@@ -342,6 +338,33 @@ export default function OperationsPage() {
     !inspected.planned_action &&
     !inspected.verification &&
     !inspected.unwind;
+  const pipelineModel = useMemo(
+    () =>
+      deriveHealingStages({
+        incident: inspected,
+        selectedId,
+        events,
+        storedEvents,
+        socketStatus,
+        storedFailed,
+        storedStale,
+        detailError: inspected ? "" : detailError,
+        systemLoopRunning: Boolean(system?.loop_running),
+        runningIncidentId: system?.running_incident_id ?? "",
+      }),
+    [
+      inspected,
+      selectedId,
+      events,
+      storedEvents,
+      socketStatus,
+      storedFailed,
+      storedStale,
+      detailError,
+      system?.loop_running,
+      system?.running_incident_id,
+    ],
+  );
 
   const isTerminalOutcome = (kind: DecisionOutcome["kind"]): boolean =>
     kind === "approved" || kind === "rejected" || kind === "reconciled";
@@ -762,60 +785,15 @@ export default function OperationsPage() {
           </>
         ) : (
           <>
-            <header
-              className="k-panel k-incident-banner"
-              style={{
-                // The 2px gradient top border is permitted only on the active
-                // incident panel (§2.4).
-                borderTop: busy ? "2px solid transparent" : undefined,
-                backgroundImage: busy
-                  ? "linear-gradient(var(--k-surface), var(--k-surface)), var(--k-loop-gradient)"
-                  : undefined,
-                backgroundOrigin: busy ? "border-box" : undefined,
-                backgroundClip: busy ? "padding-box, border-box" : undefined,
-              }}
-            >
-              <div className="k-incident-banner-main">
-                <LoopRing
-                  reached={ring.reached}
-                  failed={ring.failed}
-                  inFlight={ring.inFlight && busy}
-                  size={52}
-                />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <h1 title={title} style={{ margin: 0, overflowWrap: "anywhere" }}>
-                    {inspected?.fault_class ? (
-                      <>
-                        <span className="k-mono">{inspected.fault_class}</span>{" "}
-                        {faultName(inspected.fault_class, inspected.fault_name)}
-                      </>
-                    ) : (
-                      title
-                    )}
-                  </h1>
-                  {inspected ? (
-                    <div
-                      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 }}
-                    >
-                      <StatePill status={inspected.status} />
-                      <p
-                        className="k-mono-sm k-faint"
-                        title={meta}
-                        style={{ margin: 0, minWidth: 0, overflowWrap: "anywhere" }}
-                      >
-                        {meta}
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="k-mono-sm k-faint" style={{ margin: "4px 0 0" }}>
-                      Loading incident <span className="k-mono-sm">{selectedId}</span>…
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="k-incident-banner-actions">
-                {orderedFiltered.length > 0 && (
+            <HealingEngine
+              model={pipelineModel}
+              incident={inspected}
+              selectedId={selectedId}
+              title={title}
+              meta={meta}
+              onOpenIncident={openLinkedIncident}
+              headerActions={
+                orderedFiltered.length > 0 ? (
                   <PopoverDisclosure
                     open={queueOpen}
                     onOpenChange={setQueueOpen}
@@ -879,9 +857,9 @@ export default function OperationsPage() {
                       </a>
                     </div>
                   </PopoverDisclosure>
-                )}
-              </div>
-            </header>
+                ) : null
+              }
+            />
 
             <div className="k-workspace-split">
               <section
