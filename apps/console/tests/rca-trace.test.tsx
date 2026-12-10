@@ -88,7 +88,7 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     });
 
     render(<OperationsPage />);
-    const investigation = screen.getByRole("region", { name: "Incident investigation" });
+    const investigation = await screen.findByRole("region", { name: "Incident investigation" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
 
     // 1. Observed symptom leads cleanly
@@ -115,7 +115,7 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     expect(within(inspector).getByText("18.4s of 120s budget")).toBeInTheDocument();
   });
 
-  it("handles detection without RCA cleanly and keeps NO_FAULT runs concise without empty noise", () => {
+  it("handles detection without RCA cleanly and keeps NO_FAULT runs concise without empty noise", async () => {
     const detOnly: Incident = {
       ...fx.resolvedIncident,
       incident_id: "INC-DET-ONLY",
@@ -201,8 +201,8 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     });
 
     render(<OperationsPage />);
-    const investigation = screen.getByRole("region", { name: "Incident investigation" });
-    return waitFor(() => {
+    const investigation = await screen.findByRole("region", { name: "Incident investigation" });
+    await waitFor(() => {
       expect(within(investigation).getByText("Observed symptom")).toBeInTheDocument();
       expect(within(investigation).getByText(/all probes within SLO thresholds/)).toBeInTheDocument();
       expect(within(investigation).queryByText("No evidence collected.")).not.toBeInTheDocument();
@@ -398,7 +398,7 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
     });
 
     render(<OperationsPage />);
-    const investigation = screen.getByRole("region", { name: "Incident investigation" });
+    const investigation = await screen.findByRole("region", { name: "Incident investigation" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByRole("heading", { name: "Approval required" });
 

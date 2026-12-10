@@ -413,7 +413,7 @@ describe("diagnosis card", () => {
 // --- 9. verification state renders ------------------------------------------
 
 describe("verification strip", () => {
-  it("shows all three probes, including the one that is not implemented", () => {
+  it("shows supported verification probes honestly without claiming SLO window is pending", () => {
     render(
       <VerificationStrip
         verification={fx.resolvedIncident.verification ?? null}
@@ -421,8 +421,11 @@ describe("verification strip", () => {
       />,
     );
     expect(screen.getByText("health")).toBeInTheDocument();
-    expect(screen.getByText("SLO window")).toBeInTheDocument();
     expect(screen.getByText("fast quality")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Standalone SLO-window verification is not reported/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("pending")).not.toBeInTheDocument();
   });
 
   it("labels the third probe fast quality, never eval", () => {
@@ -435,19 +438,30 @@ describe("verification strip", () => {
     expect(screen.queryByText(/\beval\b/i)).not.toBeInTheDocument();
   });
 
-  it("reports the corpus as unchanged and shows the final state", () => {
-    render(
+  it("reports the corpus as unchanged and distinguishes final vs current incident state", () => {
+    const { rerender } = render(
       <VerificationStrip
         verification={fx.resolvedIncident.verification ?? null}
         incident={fx.resolvedIncident}
       />,
     );
     expect(screen.getByText(/unchanged · 30 chunks \/ 2 files/)).toBeInTheDocument();
-    expect(screen.getByText("Resolved")).toBeInTheDocument();
+    expect(screen.getByText(/Final state/).closest("p")).toHaveTextContent(/Final state Resolved/);
     expect(screen.getByText("9f1c2ab4")).toBeInTheDocument();
+
+    const healingIncident = {
+      ...fx.resolvedIncident,
+      status: "HEALING",
+      resolved_at: "",
+      verification: null,
+    };
+    rerender(<VerificationStrip verification={null} incident={healingIncident} />);
+    expect(screen.getByText(/Current state/).closest("p")).toHaveTextContent(/Current state Healing/);
+    expect(screen.queryByText(/Final state/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("pending")).toHaveLength(2);
   });
 
-  it("renders every probe result as a word as well as an icon", () => {
+  it("renders every supported probe result as a word as well as an icon", () => {
     render(
       <VerificationStrip
         verification={fx.resolvedIncident.verification ?? null}
@@ -455,7 +469,7 @@ describe("verification strip", () => {
       />,
     );
     expect(screen.getAllByText("passed").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("pending")).toBeInTheDocument();
+    expect(screen.queryByText("pending")).not.toBeInTheDocument();
   });
   it("shows a confirmed rollback when unwind.clean is true", () => {
     const rolledBack = {

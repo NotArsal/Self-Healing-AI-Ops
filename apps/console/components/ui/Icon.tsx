@@ -33,7 +33,11 @@ export type IconName =
   | "waterfall"
   | "menu"
   | "panel-left-close"
-  | "panel-left-open";
+  | "panel-left-open"
+  | "play"
+  | "pause"
+  | "rotate-ccw"
+  | "wrench";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   check: <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />,
@@ -158,6 +162,22 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <line x1="6" y1="2.5" x2="6" y2="13.5" />
       <polyline points="9.5 6.5 11.5 8 9.5 9.5" />
     </>
+  ),
+  play: <polygon points="5 3.5 12.5 8 5 12.5 5 3.5" />,
+  pause: (
+    <>
+      <line x1="5.8" y1="3.8" x2="5.8" y2="12.2" />
+      <line x1="10.2" y1="3.8" x2="10.2" y2="12.2" />
+    </>
+  ),
+  "rotate-ccw": (
+    <>
+      <path d="M3.8 8.5a4.5 4.5 0 1 0 1.4-4.2L3.5 6" />
+      <polyline points="3.5 2.8 3.5 6 6.7 6" />
+    </>
+  ),
+  wrench: (
+    <path d="M10.8 2.8a3.2 3.2 0 0 0-4.1 4.1L2.9 10.7a1.1 1.1 0 1 0 1.5 1.5l3.8-3.8a3.2 3.2 0 0 0 4.1-4.1l-1.9 1.9-1.5-1.5 1.9-1.9z" />
   ),
 };
 

@@ -284,16 +284,15 @@ describe("TelemetryOverview & Phase 4A operations hierarchy", () => {
     expect(within(telemetry).getByText("Awaiting approval")).toBeInTheDocument();
   });
 
-  it("renders a clear operational empty state when no incidents exist without empty noise or hidden Inspector", async () => {
+  it("renders a single composed empty state when no incidents exist without empty noise, developer instructions, or hidden Inspector", async () => {
     stubBaseDashboard({ incidents: [] });
     render(<OperationsPage />);
 
-    expect(await screen.findByRole("heading", { name: "No active incident" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "No incident selected" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Incident investigation" })).toHaveAttribute("data-span", "full");
+    expect(await screen.findByRole("heading", { name: "No incidents to investigate" })).toBeInTheDocument();
+    expect(screen.queryByText(/Inject F06/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Execution timeline" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View history" })).toHaveAttribute("href", "/history");
     expect(screen.queryByRole("complementary", { name: "Inspector" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Approval required" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Verification" })).not.toBeInTheDocument();
   });
 
   it("omits Inspector landmark completely for quiet NO_FAULT runs without leaving hidden controls", async () => {
@@ -522,7 +521,7 @@ describe("TelemetryOverview & Phase 4A operations hierarchy", () => {
     expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled();
 
     // Open header Queue switcher to switch directly to INC-SECOND-F01 without scrolling down
-    const queueBtn = screen.getByRole("button", { name: /Switch incident \(1 active of 2/i });
+    const queueBtn = screen.getByRole("button", { name: /Switch incident \(1 active · 2 loaded/i });
     await user.click(queueBtn);
     const queuePanel = screen.getByRole("dialog", { name: "Loaded incident queue" });
     await user.click(within(queuePanel).getByRole("button", { name: /INC-SECOND-F01/ }));

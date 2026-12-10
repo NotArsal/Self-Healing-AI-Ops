@@ -23,6 +23,7 @@ import { LoopRing } from "@/components/incident/LoopRing";
 import { SymptomCard } from "@/components/incident/SymptomCard";
 import { Timeline } from "@/components/incident/Timeline";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
+import { ICOSAHEDRON } from "@/components/ascii/icosahedron";
 import { OperationsHeader } from "@/components/operations/OperationsHeader";
 import { TelemetryOverview } from "@/components/operations/TelemetryOverview";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
@@ -35,6 +36,7 @@ import { StatePill, sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
 import {
   ALL_APPS,
+  RECENT_INCIDENTS_WINDOW,
   buildAppOptions,
   filterIncidentsByApp,
   partitionIncidents,
@@ -49,7 +51,7 @@ import {
   useIncidents,
   usePolled,
   useSafetyState,
-  useStoredEvents,
+  useStoredEventsState,
   useSystem,
 } from "@/lib/live";
 
@@ -230,7 +232,14 @@ export default function OperationsPage() {
   // `incident_id` only from that per-incident store read while rejecting
   // foreign IDs). Global WebSocket frames must match `selectedId` strictly;
   // any unscoped live events stay separated so they are never misattributed.
-  const storedEvents = useStoredEvents(selectedId);
+  const {
+    events: storedEvents,
+    loading: storedLoading,
+    failed: storedFailed,
+    stale: storedStale,
+    lastReceivedAt: storedLastAt,
+    refresh: refreshStoredEvents,
+  } = useStoredEventsState(selectedId);
   const scopedEvents = useMemo(
     () =>
       selectedId
@@ -525,6 +534,12 @@ export default function OperationsPage() {
     Boolean(system?.project) &&
     projectKeyFor(system?.project) !== appFilter;
 
+  const loadingInitialQueue = incidentsLoading && !loaded && !incidentsError && !inspected;
+  const noIncidentsLoaded = loaded && filteredIncidents.length === 0 && !selectedId;
+  const queueLoadFailed = !loaded && Boolean(incidentsError) && !selectedId;
+  const showEmptyWorkspace = noIncidentsLoaded || queueLoadFailed;
+  const showFullSecondary = !loadingInitialQueue && !showEmptyWorkspace;
+
   const switchingSelectedDetail = Boolean(selectedId && !inspected && !detailError);
   const showInspectorColumn = Boolean(
     switchingSelectedDetail ||
@@ -655,344 +670,436 @@ export default function OperationsPage() {
           </p>
         )}
 
-        <header
-          className="k-panel k-incident-banner"
-          style={{
-            // The 2px gradient top border is permitted only on the active
-            // incident panel (§2.4).
-            borderTop: busy ? "2px solid transparent" : undefined,
-            backgroundImage: busy
-              ? "linear-gradient(var(--k-surface), var(--k-surface)), var(--k-loop-gradient)"
-              : undefined,
-            backgroundOrigin: busy ? "border-box" : undefined,
-            backgroundClip: busy ? "padding-box, border-box" : undefined,
-          }}
-        >
-          <div className="k-incident-banner-main">
-            <LoopRing
-              reached={ring.reached}
-              failed={ring.failed}
-              inFlight={ring.inFlight && busy}
-              size={52}
-            />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h1 title={title} style={{ margin: 0, overflowWrap: "anywhere" }}>
-                {inspected?.fault_class ? (
-                  <>
-                    <span className="k-mono">{inspected.fault_class}</span>{" "}
-                    {faultName(inspected.fault_class, inspected.fault_name)}
-                  </>
-                ) : (
-                  title
-                )}
-              </h1>
-              {inspected ? (
+        {loadingInitialQueue ? (
+          <div className="k-workspace-split">
+            <section
+              aria-label="Loading incident workspace"
+              className="k-investigation-col"
+              data-span="full"
+            >
+              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
                 <div
-                  style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 }}
-                >
-                  <StatePill status={inspected.status} />
-                  <p
-                    className="k-mono-sm k-faint"
-                    title={meta}
-                    style={{ margin: 0, minWidth: 0, overflowWrap: "anywhere" }}
-                  >
-                    {meta}
-                  </p>
-                </div>
-              ) : (
-                <p className="k-mono-sm k-faint" style={{ margin: "4px 0 0" }}>
-                  {appFilter !== ALL_APPS && filteredIncidents.length === 0
-                    ? `No incidents for ${projectLabelFor(appFilter)} in this view`
-                    : "Inject F06, then start a run to watch the loop"}
+                  data-testid="incidents-skeleton"
+                  style={{
+                    height: 84,
+                    borderRadius: "var(--k-radius-sm)",
+                    background: "var(--k-surface-raised)",
+                  }}
+                />
+                <span className="k-sr-only">Loading incidents and execution timeline.</span>
+              </div>
+            </section>
+          </div>
+        ) : showEmptyWorkspace ? (
+          <>
+            <header className="k-panel k-empty-hero">
+              <div className="k-empty-hero-copy">
+                <h1 style={{ margin: 0 }}>
+                  {queueLoadFailed
+                    ? "Incident queue unavailable"
+                    : appFilter !== ALL_APPS
+                      ? `No incidents matching ${projectLabelFor(appFilter)}`
+                      : "No incidents to investigate"}
+                </h1>
+                <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+                  {queueLoadFailed
+                    ? `Could not load recent incidents (${incidentsError}). Live health probes above continue querying ${system?.project ?? "the control plane"}.`
+                    : appFilter !== ALL_APPS
+                      ? `No active or historical incidents matched ${projectLabelFor(appFilter)} across the ${incidents.length} newest loaded records. Health telemetry and controls above still target ${system?.project ?? "the configured target"}.`
+                      : `No incidents are recorded in the recent control-plane window (${incidents.length} loaded). Health probes above continue monitoring ${system?.project ?? "the configured target"} independently.`}
                 </p>
+                <div className="k-empty-hero-actions">
+                  {queueLoadFailed && (
+                    <Button variant="secondary" onClick={refresh}>
+                      Retry loading
+                    </Button>
+                  )}
+                  {appFilter !== ALL_APPS && noIncidentsLoaded && (
+                    <Button variant="secondary" onClick={() => changeAppFilter(ALL_APPS)}>
+                      Clear application filter
+                    </Button>
+                  )}
+                  {!queueLoadFailed && (
+                    <Button variant="primary" loading={busy} onClick={() => void run()}>
+                      {busy ? "Running" : "Run loop"}
+                    </Button>
+                  )}
+                  <Link href="/history" className="k-btn k-btn-secondary" style={{ textDecoration: "none" }}>
+                    View history
+                  </Link>
+                </div>
+              </div>
+              {incidents.length === 0 && !queueLoadFailed && (
+                <pre aria-hidden="true" className="k-ascii-art k-empty-ascii">
+                  {ICOSAHEDRON}
+                </pre>
+              )}
+            </header>
+
+            {showInspectorColumn && (
+              <div className="k-workspace-split">
+                <aside className="k-decision-col" aria-label="Inspector" style={{ gridColumn: "1 / -1" }}>
+                  {visibleNotices.map((notice) => (
+                    <DecisionFeedback
+                      key={notice.incidentId}
+                      outcome={notice}
+                      selectedIncidentId={selectedId}
+                      checking={checkingNoticeId === notice.incidentId}
+                      focusOnMount={focusNoticeId === notice.incidentId}
+                      suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
+                      onOpenIncident={(runId) => openLinkedIncident(runId)}
+                      onCheckStatus={(id) => void checkOutcomeStatus(id)}
+                      onDismiss={(id) =>
+                        setDecisionNotices((prev) =>
+                          prev.filter((item) => item.outcome.incidentId !== id),
+                        )
+                      }
+                    />
+                  ))}
+                </aside>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <header
+              className="k-panel k-incident-banner"
+              style={{
+                // The 2px gradient top border is permitted only on the active
+                // incident panel (§2.4).
+                borderTop: busy ? "2px solid transparent" : undefined,
+                backgroundImage: busy
+                  ? "linear-gradient(var(--k-surface), var(--k-surface)), var(--k-loop-gradient)"
+                  : undefined,
+                backgroundOrigin: busy ? "border-box" : undefined,
+                backgroundClip: busy ? "padding-box, border-box" : undefined,
+              }}
+            >
+              <div className="k-incident-banner-main">
+                <LoopRing
+                  reached={ring.reached}
+                  failed={ring.failed}
+                  inFlight={ring.inFlight && busy}
+                  size={52}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <h1 title={title} style={{ margin: 0, overflowWrap: "anywhere" }}>
+                    {inspected?.fault_class ? (
+                      <>
+                        <span className="k-mono">{inspected.fault_class}</span>{" "}
+                        {faultName(inspected.fault_class, inspected.fault_name)}
+                      </>
+                    ) : (
+                      title
+                    )}
+                  </h1>
+                  {inspected ? (
+                    <div
+                      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 }}
+                    >
+                      <StatePill status={inspected.status} />
+                      <p
+                        className="k-mono-sm k-faint"
+                        title={meta}
+                        style={{ margin: 0, minWidth: 0, overflowWrap: "anywhere" }}
+                      >
+                        {meta}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="k-mono-sm k-faint" style={{ margin: "4px 0 0" }}>
+                      Loading incident <span className="k-mono-sm">{selectedId}</span>…
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="k-incident-banner-actions">
+                {orderedFiltered.length > 0 && (
+                  <PopoverDisclosure
+                    open={queueOpen}
+                    onOpenChange={setQueueOpen}
+                    icon="list"
+                    tone={activeIncidents.length > 0 ? "warn" : "muted"}
+                    label={`Queue · ${activeIncidents.length} active · ${orderedFiltered.length} loaded`}
+                    triggerLabel={`Switch incident (${activeIncidents.length} active · ${orderedFiltered.length} loaded)`}
+                    triggerTitle="Jump directly to another incident in the loaded queue"
+                    panelAriaLabel="Loaded incident queue"
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <strong className="k-sm">Switch incident</strong>
+                        <span className="k-xs k-faint">
+                          {orderedFiltered.length} in {projectLabelFor(appFilter)} (max {RECENT_INCIDENTS_WINDOW})
+                        </span>
+                      </div>
+                      <div className="k-queue-list">
+                        {orderedFiltered.slice(0, STREAM_MAX).map((row) => (
+                          <button
+                            key={row.incident_id}
+                            type="button"
+                            className="k-queue-item"
+                            aria-current={row.incident_id === selectedId ? "true" : undefined}
+                            onClick={() => {
+                              explicitTargetRef.current = "";
+                              setSelectedId(row.incident_id);
+                              setQueueOpen(false);
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                width: "100%",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                              }}
+                            >
+                              <span className="k-mono-sm" style={{ fontWeight: 600 }}>
+                                {row.fault_class ?? "NO_FAULT"} · {row.incident_id}
+                              </span>
+                              <StatePill status={row.status} />
+                            </div>
+                            <span className="k-xs k-muted">
+                              {projectLabelFor(projectKeyFor(row.project))} ·{" "}
+                              {row.fault_class
+                                ? faultName(row.fault_class, row.fault_name)
+                                : "No fault"}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      <a
+                        href="#incident-queue"
+                        className="k-xs"
+                        style={{ fontWeight: 600, paddingTop: 4 }}
+                        onClick={() => setQueueOpen(false)}
+                      >
+                        Jump to full queue below ↓
+                      </a>
+                    </div>
+                  </PopoverDisclosure>
+                )}
+              </div>
+            </header>
+
+            <div className="k-workspace-split">
+              <section
+                aria-label="Incident investigation"
+                className="k-investigation-col"
+                data-span={showInspectorColumn ? undefined : "full"}
+              >
+                {inspected ? (
+                  <>
+                    <SymptomCard
+                      incident={inspected}
+                      detection={inspected?.detection ?? null}
+                    />
+                    {!quietNoFault && (
+                      <>
+                        <EvidenceList
+                          key={`evidence-${inspected?.incident_id ?? "none"}`}
+                          items={evidence}
+                          citedIds={cited}
+                          openId={openEvidence}
+                          onOpenChange={setOpenEvidence}
+                          hasRca={Boolean(inspected?.rca)}
+                          detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
+                        />
+                        <DiagnosisCard
+                          key={`diagnosis-${inspected?.incident_id ?? "none"}`}
+                          rca={inspected?.rca ?? null}
+                          onCitationClick={setOpenEvidence}
+                          availableEvidenceIds={evidence.map((e) => e.eid)}
+                          incidentStatus={inspected?.status ?? ""}
+                          diagnosedBy={inspected?.diagnosed_by ?? ""}
+                        />
+                      </>
+                    )}
+                  </>
+                ) : !detailError ? (
+                  <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
+                    <p className="k-sm k-faint" style={{ margin: 0 }}>
+                      Loading incident <span className="k-mono-sm">{selectedId}</span>…
+                    </p>
+                  </div>
+                ) : (
+                  <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
+                    <p className="k-sm k-muted" style={{ margin: 0 }}>
+                      Incident investigation details could not be loaded. Use Retry now in the inspector panel.
+                    </p>
+                  </div>
+                )}
+              </section>
+
+              {showInspectorColumn && (
+                <aside className="k-decision-col" aria-label="Inspector">
+                  {detailError && !inspected && selectedId && (
+                    <div
+                      role="alert"
+                      className="k-card"
+                      style={{
+                        borderColor: "var(--k-risk-high)",
+                        background: "var(--k-risk-high-bg)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "var(--k-space-2)",
+                      }}
+                    >
+                      <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
+                        {detailError}
+                      </p>
+                      <div>
+                        <Button variant="secondary" onClick={refresh} style={{ minHeight: 34 }}>
+                          Retry now
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {visibleNotices.map((notice) => (
+                    <DecisionFeedback
+                      key={notice.incidentId}
+                      outcome={notice}
+                      selectedIncidentId={selectedId}
+                      checking={checkingNoticeId === notice.incidentId}
+                      focusOnMount={focusNoticeId === notice.incidentId}
+                      suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
+                      onOpenIncident={(runId) => openLinkedIncident(runId)}
+                      onCheckStatus={(id) => void checkOutcomeStatus(id)}
+                      onDismiss={(id) =>
+                        setDecisionNotices((prev) =>
+                          prev.filter((item) => item.outcome.incidentId !== id),
+                        )
+                      }
+                    />
+                  ))}
+                  {inspected?.awaiting_approval && (
+                    <ApprovalPanel
+                      key={inspected.incident_id}
+                      incident={inspected}
+                      planUnavailable={Boolean(unavailablePlans[inspected.incident_id])}
+                      onOutcome={recordOutcome}
+                      onDecided={() => {
+                        refresh();
+                        refreshSystem();
+                        refreshSafety();
+                      }}
+                    />
+                  )}
+                  {!quietNoFault && inspected && (
+                    <>
+                      <ActionPlan
+                        action={inspected?.action ?? null}
+                        plannedAction={inspected?.planned_action ?? null}
+                        unwind={inspected?.unwind ?? null}
+                        decision={inspected?.decision ?? null}
+                        status={inspected?.status ?? ""}
+                        awaitingApproval={Boolean(inspected?.awaiting_approval)}
+                        currentMode={mode?.mode ?? system?.mode ?? ""}
+                      />
+                      <VerificationStrip
+                        verification={inspected?.verification ?? null}
+                        incident={inspected}
+                      />
+                    </>
+                  )}
+                </aside>
               )}
             </div>
-          </div>
-
-          <div className="k-incident-banner-actions">
-            {orderedFiltered.length > 0 && (
-              <PopoverDisclosure
-                open={queueOpen}
-                onOpenChange={setQueueOpen}
-                icon="list"
-                tone={activeIncidents.length > 0 ? "warn" : "muted"}
-                label={`Queue · ${activeIncidents.length} active (${orderedFiltered.length})`}
-                triggerLabel={`Switch incident (${activeIncidents.length} active of ${orderedFiltered.length} in view)`}
-                triggerTitle="Jump directly to another incident in the loaded queue"
-                panelAriaLabel="Loaded incident queue"
-              >
-                <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <strong className="k-sm">Switch incident</strong>
-                    <span className="k-xs k-faint">
-                      {orderedFiltered.length} in {projectLabelFor(appFilter)}
-                    </span>
-                  </div>
-                  <div className="k-queue-list">
-                    {orderedFiltered.slice(0, STREAM_MAX).map((row) => (
-                      <button
-                        key={row.incident_id}
-                        type="button"
-                        className="k-queue-item"
-                        aria-current={row.incident_id === selectedId ? "true" : undefined}
-                        onClick={() => {
-                          explicitTargetRef.current = "";
-                          setSelectedId(row.incident_id);
-                          setQueueOpen(false);
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            width: "100%",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                          }}
-                        >
-                          <span className="k-mono-sm" style={{ fontWeight: 600 }}>
-                            {row.fault_class ?? "NO_FAULT"} · {row.incident_id}
-                          </span>
-                          <StatePill status={row.status} />
-                        </div>
-                        <span className="k-xs k-muted">
-                          {projectLabelFor(projectKeyFor(row.project))} ·{" "}
-                          {row.fault_class
-                            ? faultName(row.fault_class, row.fault_name)
-                            : "No fault"}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <a
-                    href="#incident-queue"
-                    className="k-xs"
-                    style={{ fontWeight: 600, paddingTop: 4 }}
-                    onClick={() => setQueueOpen(false)}
-                  >
-                    Jump to full queue below ↓
-                  </a>
-                </div>
-              </PopoverDisclosure>
-            )}
-          </div>
-        </header>
-
-        <div className="k-workspace-split">
-          <section
-            aria-label="Incident investigation"
-            className="k-investigation-col"
-            data-span={showInspectorColumn ? undefined : "full"}
-          >
-            {inspected ? (
-              <>
-                <SymptomCard
-                  incident={inspected}
-                  detection={inspected?.detection ?? null}
-                />
-                {!quietNoFault && (
-                  <>
-                    <EvidenceList
-                      key={`evidence-${inspected?.incident_id ?? "none"}`}
-                      items={evidence}
-                      citedIds={cited}
-                      openId={openEvidence}
-                      onOpenChange={setOpenEvidence}
-                      hasRca={Boolean(inspected?.rca)}
-                      detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
-                    />
-                    <DiagnosisCard
-                      key={`diagnosis-${inspected?.incident_id ?? "none"}`}
-                      rca={inspected?.rca ?? null}
-                      onCitationClick={setOpenEvidence}
-                      availableEvidenceIds={evidence.map((e) => e.eid)}
-                      incidentStatus={inspected?.status ?? ""}
-                      diagnosedBy={inspected?.diagnosed_by ?? ""}
-                    />
-                  </>
-                )}
-              </>
-            ) : !detailError && !selectedId ? (
-              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
-                <h2 style={{ margin: "0 0 4px" }}>No incident selected</h2>
-                <p className="k-sm k-muted" style={{ margin: 0 }}>
-                  {appFilter !== ALL_APPS && filteredIncidents.length === 0
-                    ? `No loaded incidents match ${projectLabelFor(appFilter)}. Target health telemetry above remains active for ${system?.project ?? "the configured target"}.`
-                    : "The loaded queue has no active or recent incidents to inspect yet. Select an incident from Queue or History, or trigger Run loop."}
-                </p>
-                {appFilter !== ALL_APPS && filteredIncidents.length === 0 && (
-                  <div style={{ marginTop: "var(--k-space-3)" }}>
-                    <Button variant="secondary" onClick={() => changeAppFilter(ALL_APPS)}>
-                      Show All Apps
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ) : !detailError ? (
-              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
-                <p className="k-sm k-faint" style={{ margin: 0 }}>
-                  Loading incident <span className="k-mono-sm">{selectedId}</span>…
-                </p>
-              </div>
-            ) : (
-              <div className="k-panel" style={{ padding: "var(--k-space-4)" }}>
-                <p className="k-sm k-muted" style={{ margin: 0 }}>
-                  Incident investigation details could not be loaded. Use Retry now in the inspector panel.
-                </p>
-              </div>
-            )}
-          </section>
-
-          {showInspectorColumn && (
-            <aside className="k-decision-col" aria-label="Inspector">
-              {detailError && !inspected && selectedId && (
-                <div
-                  role="alert"
-                  className="k-card"
-                  style={{
-                    borderColor: "var(--k-risk-high)",
-                    background: "var(--k-risk-high-bg)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "var(--k-space-2)",
-                  }}
-                >
-                  <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
-                    {detailError}
-                  </p>
-                  <div>
-                    <Button variant="secondary" onClick={refresh} style={{ minHeight: 34 }}>
-                      Retry now
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {visibleNotices.map((notice) => (
-                <DecisionFeedback
-                  key={notice.incidentId}
-                  outcome={notice}
-                  selectedIncidentId={selectedId}
-                  checking={checkingNoticeId === notice.incidentId}
-                  focusOnMount={focusNoticeId === notice.incidentId}
-                  suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
-                  onOpenIncident={(runId) => openLinkedIncident(runId)}
-                  onCheckStatus={(id) => void checkOutcomeStatus(id)}
-                  onDismiss={(id) =>
-                    setDecisionNotices((prev) =>
-                      prev.filter((item) => item.outcome.incidentId !== id),
-                    )
-                  }
-                />
-              ))}
-              {inspected?.awaiting_approval && (
-                <ApprovalPanel
-                  key={inspected.incident_id}
-                  incident={inspected}
-                  planUnavailable={Boolean(unavailablePlans[inspected.incident_id])}
-                  onOutcome={recordOutcome}
-                  onDecided={() => {
-                    refresh();
-                    refreshSystem();
-                    refreshSafety();
-                  }}
-                />
-              )}
-              {!quietNoFault && inspected && (
-                <>
-                  <ActionPlan
-                    action={inspected?.action ?? null}
-                    plannedAction={inspected?.planned_action ?? null}
-                    unwind={inspected?.unwind ?? null}
-                    decision={inspected?.decision ?? null}
-                    status={inspected?.status ?? ""}
-                    awaitingApproval={Boolean(inspected?.awaiting_approval)}
-                    currentMode={mode?.mode ?? system?.mode ?? ""}
-                  />
-                  <VerificationStrip
-                    verification={inspected?.verification ?? null}
-                    incident={inspected}
-                  />
-                </>
-              )}
-            </aside>
-          )}
-        </div>
+          </>
+        )}
 
         <section
           aria-label="Secondary activity and logs"
           className="k-secondary-grid"
         >
-          <div
-            className="k-panel"
-            style={{
-              padding: "var(--k-space-3) var(--k-space-4)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "var(--k-space-2)",
-              minHeight: 160,
-            }}
-          >
-            <Timeline
-              events={scopedEvents}
-              connected={connected}
-              scopeLabel={inspected?.incident_id ?? (selectedId || undefined)}
-            />
-            {unscopedLiveEvents.length > 0 && (
-              <div className="k-sunken" style={{ padding: "6px 10px" }}>
-                <button
-                  type="button"
-                  onClick={() => setShowUnscopedEvents((open) => !open)}
-                  aria-expanded={showUnscopedEvents}
-                  className="k-xs k-muted"
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: 0,
-                    textAlign: "left",
-                    width: "100%",
-                  }}
-                >
-                  Unscoped global stream events ({unscopedLiveEvents.length} kept separate from incident trace)
-                </button>
-                {showUnscopedEvents && (
-                  <ul
-                    className="k-mono-sm k-faint"
-                    style={{ margin: "6px 0 0", paddingLeft: 16 }}
+          {showFullSecondary && (
+            <div
+              key="secondary-timeline"
+              className="k-panel"
+              style={{
+                padding: "var(--k-space-3) var(--k-space-4)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "var(--k-space-2)",
+                minHeight: 160,
+              }}
+            >
+              <Timeline
+                events={scopedEvents}
+                connected={connected}
+                socketStatus={socketStatus}
+                scopeLabel={inspected?.incident_id ?? (selectedId || undefined)}
+                incidentStatus={inspected?.status}
+                storedLoading={storedLoading}
+                storedFailed={storedFailed}
+                storedStale={storedStale}
+                storedLastAt={storedLastAt}
+                onRetryStored={refreshStoredEvents}
+              />
+              {unscopedLiveEvents.length > 0 && (
+                <div className="k-sunken" style={{ padding: "6px 10px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowUnscopedEvents((open) => !open)}
+                    aria-expanded={showUnscopedEvents}
+                    className="k-xs k-muted"
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      textAlign: "left",
+                      width: "100%",
+                    }}
                   >
-                    {unscopedLiveEvents.slice(-5).map((ev) => (
-                      <li key={`${ev.seq}|${ev.at}`}>
-                        {ev.at.slice(11, 19) || ev.at} · {ev.stage} ({ev.status}) · {ev.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                    Unscoped global stream events ({unscopedLiveEvents.length} kept separate from incident trace)
+                  </button>
+                  {showUnscopedEvents && (
+                    <ul
+                      className="k-mono-sm k-faint"
+                      style={{ margin: "6px 0 0", paddingLeft: 16 }}
+                    >
+                      {unscopedLiveEvents.slice(-5).map((ev) => (
+                        <li key={`${ev.seq}|${ev.at}`}>
+                          {ev.at.slice(11, 19) || ev.at} · {ev.stage} ({ev.status}) · {ev.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div
+            key="secondary-side"
+            className="k-secondary-side"
+            style={showFullSecondary ? undefined : { gridColumn: "1 / -1" }}
+          >
+            {showFullSecondary && (
+              <div key="incident-queue" id="incident-queue" className="k-panel k-stream-box">
+                <IncidentStream
+                  incidents={filteredIncidents}
+                  selectedId={selectedId}
+                  onSelect={(id) => {
+                    explicitTargetRef.current = "";
+                    setSelectedId(id);
+                  }}
+                  events={events}
+                  loading={incidentsLoading}
+                  loaded={loaded}
+                  error={incidentsError}
+                  lastReceivedAt={incidentsLastAt}
+                  onRetry={refresh}
+                  maxVisible={STREAM_MAX}
+                  appFilter={appFilter}
+                  loadedTotal={incidents.length}
+                  onShowAllApps={() => changeAppFilter(ALL_APPS)}
+                />
               </div>
             )}
-          </div>
 
-          <div className="k-secondary-side">
-            <div id="incident-queue" className="k-scroll k-stream-box">
-              <IncidentStream
-                incidents={filteredIncidents}
-                selectedId={selectedId}
-                onSelect={(id) => {
-                  explicitTargetRef.current = "";
-                  setSelectedId(id);
-                }}
-                events={events}
-                loading={incidentsLoading}
-                loaded={loaded}
-                error={incidentsError}
-                lastReceivedAt={incidentsLastAt}
-                onRetry={refresh}
-                maxVisible={STREAM_MAX}
-                appFilter={appFilter}
-                loadedTotal={incidents.length}
-                onShowAllApps={() => changeAppFilter(ALL_APPS)}
-              />
-            </div>
-
-            <div className="k-panel k-scroll k-logs-box" style={{ padding: "var(--k-space-3)" }}>
+            <div key="recent-logs" className="k-panel k-logs-box">
               <RecentLogsPreview
                 entries={logsQuery.data}
                 loading={logsQuery.loading}

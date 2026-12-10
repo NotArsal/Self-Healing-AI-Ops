@@ -82,27 +82,19 @@ function IncidentRow({
     incident.incident_id,
   );
   const appName = projectLabelFor(projectKeyFor(incident.project));
+  const detectedUtc = incident.detected_at ? `${incident.detected_at.slice(11, 19)} UTC` : "";
+  const dur = duration(incident.detected_at, incident.resolved_at);
+
   return (
     <li>
       <button
         type="button"
         onClick={() => onSelect(incident.incident_id)}
         aria-current={selected ? "true" : undefined}
+        className="k-incident-row"
+        data-selected={selected ? "true" : undefined}
         style={{
-          display: "grid",
-          gridTemplateColumns: "20px minmax(0, 1fr)",
-          gap: "var(--k-space-3)",
-          alignItems: "center",
-          width: "100%",
-          minHeight: 64,
-          padding: "var(--k-space-2) var(--k-space-3)",
-          textAlign: "left",
-          background: selected ? "var(--k-surface-raised)" : "var(--k-surface)",
-          border: `1px solid ${selected ? "var(--k-border-strong)" : "var(--k-border)"}`,
-          borderLeft: `2px solid ${selected ? stateVar(incident.status) : "transparent"}`,
-          borderRadius: "var(--k-radius-md)",
-          marginBottom: "var(--k-space-2)",
-          transition: "background var(--k-dur-fast) var(--k-ease)",
+          borderLeftColor: selected ? stateVar(incident.status) : "transparent",
         }}
       >
         <LoopRing
@@ -118,22 +110,38 @@ function IncidentRow({
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: "var(--k-space-2) var(--k-space-3)",
+            gap: "6px var(--k-space-3)",
           }}
         >
-          <span style={{ flex: "1 1 180px", minWidth: 0 }}>
-            <span style={{ display: "block", fontWeight: 500, overflowWrap: "anywhere" }}>
-              {incident.fault_class
-                ? `${incident.fault_class} ${faultName(incident.fault_class, incident.fault_name)}`
-                : "No fault class"}
+          <span style={{ flex: "1 1 190px", minWidth: 0 }}>
+            <span
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+                gap: "6px",
+                fontWeight: selected ? 600 : 500,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {incident.fault_class ? (
+                <>
+                  <span className="k-mono-sm" style={{ color: "var(--k-text-muted)" }}>
+                    {incident.fault_class}
+                  </span>{" "}
+                  <span>{faultName(incident.fault_class, incident.fault_name)}</span>
+                </>
+              ) : (
+                <span>No fault class</span>
+              )}
             </span>
             <span
               className="k-mono-sm k-faint"
-              style={{ display: "block", overflowWrap: "anywhere" }}
+              style={{ display: "block", marginTop: 2, overflowWrap: "anywhere" }}
             >
               {appName} · {incident.incident_id}
               {incident.service ? ` · ${incident.service}` : ""}
-              {incident.diagnosed_by ? ` · ${incident.diagnosed_by}` : ""}
+              {detectedUtc ? ` · ${detectedUtc}` : ""}
             </span>
           </span>
           <span
@@ -145,11 +153,18 @@ function IncidentRow({
             }}
           >
             <StatePill status={incident.status} />
-            <span className="k-xs k-muted" style={{ whiteSpace: "nowrap" }}>
+            <span
+              className="k-xs"
+              style={{
+                whiteSpace: "nowrap",
+                fontWeight: selected ? 600 : 400,
+                color: selected ? "var(--k-accent-cyan)" : "var(--k-text-muted)",
+              }}
+            >
               {selected ? "Inspecting" : "Inspect"}
             </span>
-            <span className="k-mono-sm k-faint" style={{ whiteSpace: "nowrap" }}>
-              {duration(incident.detected_at, incident.resolved_at)}
+            <span className="k-mono-sm k-faint k-num" style={{ whiteSpace: "nowrap" }}>
+              {dur}
             </span>
           </span>
         </span>
@@ -367,10 +382,20 @@ export function IncidentStream({
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
           <div>
-            <h3 className="k-sm" style={{ margin: "0 0 var(--k-space-2)" }}>
-              Active incidents ({active.length}
-              {awaitingCount > 0 ? ` · ${awaitingCount} awaiting approval` : ""})
-            </h3>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                justifyContent: "space-between",
+                gap: "var(--k-space-2)",
+                margin: "0 0 var(--k-space-2)",
+              }}
+            >
+              <h3 className="k-sm" style={{ margin: 0 }}>
+                Active incidents ({active.length}
+                {awaitingCount > 0 ? ` · ${awaitingCount} awaiting approval` : ""})
+              </h3>
+            </div>
             {shownActive.length > 0 ? (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {shownActive.map((incident) => (
@@ -391,8 +416,13 @@ export function IncidentStream({
             )}
           </div>
 
-          <div>
-            <h3 className="k-xs k-muted" style={{ margin: "0 0 var(--k-space-2)" }}>
+          <div
+            style={{
+              paddingTop: "var(--k-space-3)",
+              borderTop: "1px solid var(--k-border-subtle)",
+            }}
+          >
+            <h3 className="k-sm k-muted" style={{ margin: "0 0 var(--k-space-2)" }}>
               Past activity ({past.length})
             </h3>
             {shownPast.length > 0 ? (
@@ -424,16 +454,22 @@ export function IncidentStream({
           style={{
             display: "flex",
             flexWrap: "wrap",
-            gap: "var(--k-space-3)",
-            marginTop: "var(--k-space-2)",
+            gap: "6px var(--k-space-4)",
+            marginTop: "var(--k-space-3)",
+            paddingTop: "var(--k-space-2)",
+            borderTop: "1px solid var(--k-border-subtle)",
           }}
         >
-          <span className="k-sm">
-            <Link href="/history">Open the full history</Link>
+          <span className="k-xs">
+            <Link href="/history" style={{ fontWeight: 500 }}>
+              Open the full history
+            </Link>
             <span className="k-faint"> · all stored runs (global)</span>
           </span>
-          <span className="k-sm">
-            <Link href="/logs">Operational logs (global)</Link>
+          <span className="k-xs">
+            <Link href="/logs" style={{ fontWeight: 500 }}>
+              Operational logs (global)
+            </Link>
             <span className="k-faint"> · control-plane &amp; target logs</span>
           </span>
         </nav>

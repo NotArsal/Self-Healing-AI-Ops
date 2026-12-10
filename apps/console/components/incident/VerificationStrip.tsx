@@ -18,6 +18,13 @@ import { ProbePill, sentence } from "../ui/pills";
 import type { Incident, Verification } from "@/lib/api";
 import { BAR_CELLS, bar } from "@/lib/ascii";
 
+const TERMINAL_STATUSES = new Set([
+  "RESOLVED",
+  "ESCALATED",
+  "APPROVED",
+  "NO_FAULT",
+]);
+
 const probeState = (
   value: boolean | null | undefined,
 ): "pending" | "passed" | "failed" =>
@@ -85,26 +92,28 @@ export function VerificationStrip({
           {missingReason ?? "No post-repair verification recorded."}
         </p>
       ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
-          <ProbePill
-            label="health"
-            state={probeState(v?.health_ok)}
-            detail={v?.health_detail || "target /healthz"}
-          />
-          <ProbePill
-            label="SLO window"
-            state="pending"
-            detail="Not reported as a standalone probe in /v1/incidents VerificationOut; health, fast quality, repair_applied, and scope_respected are recorded."
-          />
-          <ProbePill
-            label="fast quality"
-            state={probeState(v?.quality_ok)}
-            detail={
-              v
-                ? `${v.cases.filter((c) => c.passed).length}/${v.cases.length} cases in ${v.total_s}s, budget ${v.budget_s}s`
-                : "3 deterministic cases, serial"
-            }
-          />
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
+            <ProbePill
+              label="health"
+              state={probeState(v?.health_ok)}
+              detail={v?.health_detail || "target /healthz"}
+            />
+            <ProbePill
+              label="fast quality"
+              state={probeState(v?.quality_ok)}
+              detail={
+                v
+                  ? `${v.cases.filter((c) => c.passed).length}/${v.cases.length} cases in ${v.total_s}s, budget ${v.budget_s}s`
+                  : "3 deterministic cases, serial"
+              }
+            />
+          </div>
+          <p className="k-xs k-faint" style={{ margin: 0, overflowWrap: "anywhere" }}>
+            Standalone SLO-window verification is not reported by{" "}
+            <span className="k-mono-sm">/v1/incidents</span>; post-repair probes
+            verify health and fast quality.
+          </p>
         </div>
       )}
 
@@ -319,7 +328,9 @@ export function VerificationStrip({
             Outcome
           </h4>
           <p className="k-sm" style={{ margin: 0, overflowWrap: "anywhere" }}>
-            <span className="k-faint">Final state </span>
+            <span className="k-faint">
+              {TERMINAL_STATUSES.has(incident.status) ? "Final state" : "Current state"}{" "}
+            </span>
             {/* Sentence case (§3.2): "Resolved", never "RESOLVED". */}
             <strong>{sentence(incident.status)}</strong>
             {incident.outcome ? (
