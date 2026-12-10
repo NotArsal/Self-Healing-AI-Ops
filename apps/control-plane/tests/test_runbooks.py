@@ -138,3 +138,43 @@ def test_a_failed_demotion_is_not_reported_as_no_such_runbook(
     with pytest.raises(error):
         r.demote(1)
     assert not any(x["event"] == "runbook_demoted" for x in r.audit.rows())
+
+
+# --- review of PR 9: a crash between the commit and the audit row -------------
+
+
+def test_a_retried_promotion_reuses_the_row_and_audits_once(
+    runner: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r, saved = runner
+    real = r.audit.append
+    calls = {"n": 0}
+
+    def crash_once(event: str, **kw: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("process died after the commit")
+        return real(event, **kw)
+
+    monkeypatch.setattr(r.audit, "append", crash_once)
+    with pytest.raises(OSError):
+        r.promote("INC-U1", "restart_container", {"container": "rag_db"}, "db")
+    assert len(saved) == 1, "the runbook was committed before the crash"
+
+    assert r.promote("INC-U1", "restart_container", {"container": "rag_db"}, "db")["id"] == 7
+    assert r.promote("INC-U1", "restart_container", {"container": "rag_db"}, "db")["id"] == 7
+    assert len(saved) == 1, "a retry recovers the first row, it does not add one"
+    assert [x["event"] for x in r.audit.rows()] == ["runbook_promoted"]
+
+
+def test_a_retried_demotion_recovers_its_audit_row(
+    runner: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r, _ = runner
+    monkeypatch.setattr(r.store, "demote_runbook", lambda _rid: False)   # already inactive
+    monkeypatch.setattr(r.store, "runbooks", lambda: [{"id": 7, "active": False}])
+    r.demote(7)
+    r.demote(7)
+    assert [x["event"] for x in r.audit.rows()] == ["runbook_demoted"]
+    with pytest.raises(LookupError):
+        r.demote(8)

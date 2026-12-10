@@ -1121,12 +1121,26 @@ class LoopRunner:
                              f"comes from the manifest and baseline, got {sorted(params)}")
         rb = {"incident_id": incident_id, "fingerprint": list(ep["fingerprint"]),
               "action": action, "params": dict(params), "service": service}
-        rid = self.store.save_runbook(rb)
+        # The store commits before the audit file is written, so a crash in
+        # between leaves a durable runbook with no audit row. A retry must
+        # recover THAT change, not add a second active row (review of PR 9):
+        # the same active promotion is reused, and audited only if missing.
+        same = next((x for x in self.store.runbooks()
+                     if x.get("active") and x.get("incident_id") == incident_id
+                     and x.get("action") == action and x.get("params") == dict(params)
+                     and x.get("service") == service), None)
+        rid = same["id"] if same else self.store.save_runbook(rb)
         if rid is None:
             raise RuntimeError("the incident store is unavailable; nothing was promoted")
-        self.audit.append("runbook_promoted", incident_id=incident_id, actor="operator",
-                          runbook_id=rid, action=action, params=dict(params))
+        if not self._audited("runbook_promoted", rid):
+            self.audit.append("runbook_promoted", incident_id=incident_id, actor="operator",
+                              runbook_id=rid, action=action, params=dict(params))
         return {**rb, "id": rid, "active": True}
+
+    def _audited(self, event: str, runbook_id: int) -> bool:
+        """Whether the audit log already records `event` for this runbook."""
+        return any(r.get("event") == event and r.get("runbook_id") == runbook_id
+                   for r in self.audit.rows())
 
     def demote(self, runbook_id: int) -> None:
         done = self.store.demote_runbook(runbook_id)
@@ -1134,7 +1148,14 @@ class LoopRunner:
             raise RuntimeError(f"the incident store failed; runbook {runbook_id} may still "
                                f"be active and can still be proposed")
         if not done:
-            raise LookupError(f"no active runbook {runbook_id}")
+            # Already inactive is a retry after a crash between the commit and
+            # the audit row: succeed, and write the row if it is missing.
+            # Only a runbook that does not exist is "not found".
+            gone = next((x for x in self.store.runbooks() if x.get("id") == runbook_id), None)
+            if gone is None or gone.get("active"):
+                raise LookupError(f"no active runbook {runbook_id}")
+            if self._audited("runbook_demoted", runbook_id):
+                return
         self.audit.append("runbook_demoted", runbook_id=runbook_id, actor="operator")
 
     def runbook_plan(self, items: list[dict[str, Any]]) -> dict[str, Any] | None:
