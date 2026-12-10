@@ -153,6 +153,37 @@ repair.
 Either one changes Kavach's RCA, needs its own decision, and needs a re-bench of F06 on both
 targets.
 
+## Bench r2 and its one false heal (2026-12-10, the Victus)
+
+`harness/reports/bench-lightrag-5x5-r2.json`: **20/25 healed, 1 false heal**, the same 20/25 as the
+first bench, with F06 again 0/5 and nothing executed (the model said F08 each time; the validator
+refused the mismatch). The false heal is rep 2 of F07 (INC-20261210-091943): Kavach's verification
+passed 3/3 at 09:20:00 UTC, with the target itself reporting the known-good `answer.txt` digest, and
+the bench's independent re-check failed one case 5-12 s later. The bench kept only that verdict, so
+which case failed is not known (fixed for future benches by `84a4f49`).
+
+**The independent check has a measured noise floor on the healthy target.** After the bench, the
+three fast-set questions were asked 390 times (130 complete checks) on the healthy LightRAG and
+scored with the fast set's own rules (`harness/reports/lightrag-healthy-fastset-probe.json`):
+
+| | |
+|---|---|
+| Questions failed | 2 / 390 |
+| Complete 3-question checks failed | 2 / 130 = 1.5% (95% Wilson interval 0.4%-5.4%) |
+| Chance of at least one such failure across 20 resolved runs | 27% (8%-67%) |
+
+Both failures were `fv-01` ("What are the four verdicts permit() can return?") and both were
+correct verdicts by the check, not a picky rule: one answer named a verdict that does not exist
+(`REQUIRE_AUTO` for `ALLOW_AUTO`), the other was correct but carried no `### References` block.
+qwen2.5:7b on the healthy target occasionally answers wrongly or without its sources.
+
+**For the paper:** the false heal is counted as measured (1/20 resolved). It is consistent with
+this noise floor, so it does not by itself show a repair that failed; it cannot be shown to be noise
+either, because its answer was not kept. Neither the check nor the rule is loosened: the check
+caught two genuinely bad answers. Making the target deterministic (temperature 0) was considered and
+not done: it would be a target change outside PRD 5.2, it would change the system under test, and
+it would not remove the missing-references case, which comes from LightRAG rather than sampling.
+
 ## Rejected
 
 - **Make F06 read a per-target setting name.** That changes Kavach for one target. Mapping the
