@@ -47,6 +47,7 @@ class LogOut(BaseModel):
     event: str
     logger: str = ""
     incident_id: str = ""
+    app_id: str | None = None
     detail: str = ""
     exception: str = ""
 
@@ -65,6 +66,7 @@ class LlmCallOut(BaseModel):
     """
 
     incident_id: str
+    app_id: str | None = None
     at: str
     model: str
     provider: str = ""
@@ -87,6 +89,7 @@ class AlertOut(BaseModel):
     """A rule that fired over Kavach's own state. Displayed, never delivered."""
 
     id: str
+    app_id: str | None = None
     severity: Literal["critical", "warning", "info"]
     title: str
     detail: str
@@ -279,6 +282,7 @@ class IncidentSummary(BaseModel):
     """The history table row (`DESIGN_SYSTEM.md` §7.3)."""
 
     incident_id: str
+    app_id: str | None = None
     project: str
     status: str
     detected_at: str = ""
@@ -368,6 +372,7 @@ class SystemOut(BaseModel):
     dependencies: list[Dependency]
     loop_running: bool = False
     running_incident_id: str = ""
+    running_apps: dict[str, str] | None = None
 
 
 # --- preflight --------------------------------------------------------------
@@ -405,10 +410,103 @@ class EventOut(BaseModel):
 
 class RunStarted(BaseModel):
     incident_id: str
+    app_id: str | None = None
     started_at: str
     mode: Mode
     rca_enabled: bool
     approved_from: str = ""
+
+
+# --- multi-target registry & isolated telemetry -----------------------------
+
+
+class RemediationPolicyIn(BaseModel):
+    """Per-app remediation safety configuration."""
+
+    mode: Mode = "SIMULATION"
+    allowed_actions: list[str] = Field(default_factory=list)
+    denied_mutations: list[str] = Field(default_factory=list)
+    confidence_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
+    compose_project: str = ""
+    services: list[str] = Field(default_factory=list)
+
+
+class RemediationPolicyOut(BaseModel):
+    mode: Mode
+    allowed_actions: list[str]
+    denied_mutations: list[str]
+    confidence_threshold: float
+    compose_project: str
+    services: list[str]
+
+
+class AppCreate(BaseModel):
+    """Register a target application (`POST /apps`)."""
+
+    app_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=200)
+    health_endpoint: str
+    log_source: str = ""
+    remediation_policy: RemediationPolicyIn = Field(
+        default_factory=RemediationPolicyIn
+    )
+    chat_endpoint: str = ""
+    config_endpoint: str = ""
+    admin_token: str = ""
+    admin_token_env: str = ""
+    compose_project: str = ""
+    services: list[str] = Field(default_factory=lambda: ["backend"])
+    target_path: str = ""
+    prometheus_project: str = ""
+    enabled: bool = True
+
+
+class AppHealthOut(BaseModel):
+    app_id: str
+    name: str
+    healthy: bool
+    status_detail: str = ""
+    latency_ms: float | None = None
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+    log_chunks_ingested: int = 0
+    checked_at: str = ""
+    error: str = ""
+
+
+class AppOut(BaseModel):
+    app_id: str
+    name: str
+    health_endpoint: str
+    log_source: str
+    chat_endpoint: str
+    config_endpoint: str
+    compose_project: str
+    services: list[str]
+    remediation_policy: RemediationPolicyOut
+    enabled: bool
+    has_admin_token: bool
+    created_at: str
+    health: AppHealthOut | None = None
+
+
+class LogChunkOut(BaseModel):
+    chunk_id: str
+    app_id: str
+    source: str
+    lines: list[str]
+    line_count: int
+    ingested_at: str
+    digest: str
+
+
+class RetrievalOut(BaseModel):
+    retrieval_id: str
+    app_id: str
+    kind: str
+    query: str
+    chunks: list[dict[str, Any]]
+    sources: list[str]
+    retrieved_at: str
 
 
 class ModeOut(BaseModel):

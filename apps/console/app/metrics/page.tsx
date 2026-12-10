@@ -10,6 +10,9 @@
 
 "use client";
 
+import { useCallback, useState } from "react";
+
+import { AppScopeSelect } from "@/components/apps/AppScopeSelect";
 import { SystemHealth } from "@/components/safety/SystemHealth";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import {
@@ -22,8 +25,9 @@ import {
 } from "@/components/ui/Page";
 import { sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
+import { ALL_APPS, resolveTargetApp } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
-import { usePolled, useSystem } from "@/lib/live";
+import { useApps, usePolled, useSystem } from "@/lib/live";
 import { byFaultClass, median } from "@/lib/stats";
 
 const GRAFANA_BASE = process.env.NEXT_PUBLIC_KAVACH_GRAFANA ?? "http://localhost:3002";
@@ -35,9 +39,6 @@ const SEVERITY: Record<string, { colour: string; icon: IconName }> = {
 };
 
 const loadFleet = (signal?: AbortSignal) => api.GET("/v1/metrics", { signal });
-const loadIncidents = (signal?: AbortSignal) =>
-  api.GET("/v1/incidents", { params: { query: { limit: 1000 } }, signal });
-const loadAlerts = (signal?: AbortSignal) => api.GET("/v1/alerts", { signal });
 const loadCalls = (signal?: AbortSignal) =>
   api.GET("/v1/llm-calls", { params: { query: { limit: 200 } }, signal });
 
@@ -59,10 +60,30 @@ const TD = { padding: "8px 10px 8px 0" } as const;
 
 export default function MetricsPage() {
   const { system, error, stale: sysStale, lastReceivedAt: sysAt, refresh: refreshSystem } = useSystem();
+  const { apps } = useApps();
+  const [selectedApp, setSelectedApp] = useState(ALL_APPS);
+  const loadIncidents = useCallback(
+    (signal?: AbortSignal) =>
+      selectedApp === ALL_APPS
+        ? api.GET("/v1/incidents", { params: { query: { limit: 1000 } }, signal })
+        : api.GET("/v1/incidents", {
+            params: { query: { limit: 1000, app_id: selectedApp } },
+            signal,
+          }),
+    [selectedApp],
+  );
+  const loadAlerts = useCallback(
+    (signal?: AbortSignal) =>
+      selectedApp === ALL_APPS
+        ? api.GET("/v1/alerts", { signal })
+        : api.GET("/v1/alerts", { params: { query: { app_id: selectedApp } }, signal }),
+    [selectedApp],
+  );
   const fleet = usePolled(loadFleet, 10_000);
   const incidents = usePolled(loadIncidents, 30_000);
   const alerts = usePolled(loadAlerts, 10_000);
   const calls = usePolled(loadCalls, 30_000);
+  const activeTarget = resolveTargetApp(selectedApp, apps);
 
   const f = fleet.data;
   const classes = byFaultClass(incidents.data ?? []);
@@ -92,6 +113,7 @@ export default function MetricsPage() {
       title="Metrics"
       intro="How Kavach is doing across every stored incident: outcomes, time to repair by fault class, what the gate would refuse right now, and what the model costs."
     >
+      <AppScopeSelect apps={apps} value={selectedApp} onChange={setSelectedApp} />
       <Unreachable message={anyFirstFail ? UNREACHABLE : ""} onRetry={retryAll} />
 
       <Section
@@ -363,6 +385,7 @@ export default function MetricsPage() {
           error={error}
           stale={sysStale}
           lastReceivedAt={sysAt}
+          activeTarget={activeTarget}
           onRetry={refreshSystem}
         />
       </Section>

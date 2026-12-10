@@ -48,6 +48,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -70,13 +71,33 @@ class SandboxError(RuntimeError):
     """The sandbox could not be created, seeded or verified."""
 
 
+class SandboxPhase(StrEnum):
+    """Explicit lifecycle phase of sandbox provisioning."""
+
+    INIT = "INIT"
+    CREATED = "CREATED"
+    HEALTHY = "HEALTHY"
+    SEEDED = "SEEDED"
+    FAILED = "FAILED"
+
+
 @dataclass
 class SandboxState:
+    phase: SandboxPhase = SandboxPhase.INIT
     created: bool = False
     healthy: bool = False
     corpus_rows: int = 0
     seconds: float = 0.0
     problems: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.phase is SandboxPhase.INIT:
+            if self.created and self.healthy and self.corpus_rows > 0:
+                self.phase = SandboxPhase.SEEDED
+            elif self.created and self.healthy:
+                self.phase = SandboxPhase.HEALTHY
+            elif self.created:
+                self.phase = SandboxPhase.CREATED
 
     @property
     def usable(self) -> bool:
@@ -86,7 +107,12 @@ class SandboxState:
         question with "I don't know", so a repair tried in it would look
         like a failure whatever it did.
         """
-        return self.created and self.healthy and self.corpus_rows > 0
+        return (
+            self.phase is SandboxPhase.SEEDED
+            and self.created
+            and self.healthy
+            and self.corpus_rows > 0
+        )
 
 
 def _root() -> Path:
@@ -208,6 +234,7 @@ def ensure(wait_s: float = 180.0) -> SandboxState:
         # healthcheck depends on. A dependency that is simply not running
         # should not read as a broken clone.
         if not ollama_reachable():
+            state.phase = SandboxPhase.FAILED
             state.problems.append(
                 "the model host at 127.0.0.1:11434 is not reachable, so the "
                 "sandbox backend's healthcheck cannot pass. This is not a "
@@ -216,17 +243,21 @@ def ensure(wait_s: float = 180.0) -> SandboxState:
             return state
         if health():
             state.created = True
+            state.phase = SandboxPhase.CREATED
         else:
             create()
             state.created = True
+            state.phase = SandboxPhase.CREATED
 
         deadline = time.time() + wait_s
         while time.time() < deadline:
             if health():
                 state.healthy = True
+                state.phase = SandboxPhase.HEALTHY
                 break
             time.sleep(5)
         if not state.healthy:
+            state.phase = SandboxPhase.FAILED
             state.problems.append(
                 f"sandbox did not become healthy within {wait_s}s")
             return state
@@ -235,12 +266,17 @@ def ensure(wait_s: float = 180.0) -> SandboxState:
         if state.corpus_rows == 0:
             state.corpus_rows = seed()
         if state.corpus_rows == 0:
+            state.phase = SandboxPhase.FAILED
             state.problems.append(
                 "sandbox has no corpus after seeding; any verification run "
                 "against it would fail for a reason unrelated to the repair")
+        else:
+            state.phase = SandboxPhase.SEEDED
     except docker.DockerAdapterError as exc:
+        state.phase = SandboxPhase.FAILED
         state.problems.append(f"docker: {exc}")
     except Exception as exc:
+        state.phase = SandboxPhase.FAILED
         state.problems.append(f"{type(exc).__name__}: {exc}")
     finally:
         state.seconds = round(time.perf_counter() - t0, 1)

@@ -9,16 +9,30 @@
 
 "use client";
 
+import { useCallback, useState } from "react";
+
+import { AppScopeSelect } from "@/components/apps/AppScopeSelect";
 import { HistoryTable } from "@/components/incident/IncidentStream";
 import { Empty, Page, RetainedNotice, Unreachable, UNREACHABLE } from "@/components/ui/Page";
 import { api } from "@/lib/api";
-import { usePolled, useSystem } from "@/lib/live";
+import { ALL_APPS } from "@/lib/dashboard";
+import { useApps, usePolled, useSystem } from "@/lib/live";
 
 const LIMIT = 1000;
-const loadAll = () => api.GET("/v1/incidents", { params: { query: { limit: LIMIT } } });
 
 export default function HistoryPage() {
   const { system } = useSystem();
+  const { apps } = useApps();
+  const [selectedApp, setSelectedApp] = useState(ALL_APPS);
+  const loadAll = useCallback(
+    () =>
+      selectedApp === ALL_APPS
+        ? api.GET("/v1/incidents", { params: { query: { limit: LIMIT } } })
+        : api.GET("/v1/incidents", {
+            params: { query: { limit: LIMIT, app_id: selectedApp } },
+          }),
+    [selectedApp],
+  );
   const {
     data: incidents,
     loading,
@@ -35,6 +49,7 @@ export default function HistoryPage() {
       title="History"
       intro="Every incident in the store, newest first. Open one to see its evidence, diagnosis, plan and verification on the operations screen."
     >
+      <AppScopeSelect apps={apps} value={selectedApp} onChange={setSelectedApp} />
       {!stale && <Unreachable message={failed ? UNREACHABLE : ""} onRetry={refresh} />}
       {stale && incidents !== null && (
         <RetainedNotice

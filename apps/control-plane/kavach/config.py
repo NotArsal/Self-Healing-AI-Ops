@@ -145,6 +145,14 @@ class Settings(BaseSettings):
     # it on or off for the life of the process; a restart returns to this.
     auto_check: bool = False
     auto_check_every_s: int = Field(default=300, ge=60)
+    # Concurrent monitoring poll interval (health + log ingestion across apps).
+    monitor_interval_s: float = Field(default=30.0, ge=1.0)
+
+    # Multi-target app registry configuration (optional).
+    # Points to a YAML/JSON file declaring multiple target apps, or an inline
+    # JSON list of target app objects via KAVACH_APPS_JSON.
+    apps_config_path: str = ""
+    apps_json: str = ""
 
     # --- the target, as the console and the loop runner address it (P4) ------
     # These mirror `kavach.yaml`'s control interface and the harness defaults.

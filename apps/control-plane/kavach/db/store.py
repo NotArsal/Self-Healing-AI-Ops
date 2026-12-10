@@ -19,14 +19,24 @@ import contextlib
 import math
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 import structlog
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import and_, create_engine, func, inspect, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from kavach.db.models import Base, Hypothesis, Incident, LoopEvent, RiskDecision
+from kavach.db.models import (
+    Base,
+    Hypothesis,
+    Incident,
+    LogChunkRecord,
+    LoopEvent,
+    RagRetrievalRecord,
+    RiskDecision,
+    TargetAppRecord,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -78,6 +88,14 @@ def sync_url(url: str) -> str:
     return url
 
 
+class StoreStatus(StrEnum):
+    """Explicit lifecycle state of the SQL incident store."""
+
+    UNINITIALIZED = "UNINITIALIZED"
+    CONNECTED = "CONNECTED"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
 class IncidentStore:
     """Incidents, risk decisions and hypotheses. Best-effort by design."""
 
@@ -87,6 +105,7 @@ class IncidentStore:
         self._engine: Engine | None = None
         self._sessions: sessionmaker[Session] | None = None
         self._echo = echo
+        self._status = StoreStatus.UNINITIALIZED
         self._reason = "not initialised"
 
     # --- lifecycle ----------------------------------------------------------
@@ -94,31 +113,65 @@ class IncidentStore:
     def init(self, create: bool = True) -> bool:
         """Connect and create tables. Returns False instead of raising."""
         try:
-            engine = create_engine(
-                self.url,
-                echo=self._echo,
-                pool_pre_ping=True,
-                pool_size=5,
-                # Bookkeeping must fail FAST. Without this, libpq retries every
-                # address the host resolves to with its own long default, and
-                # an unreachable database blocked app startup for 135 seconds -
-                # the API appearing hung because its audit store was down.
-                connect_args={"connect_timeout": self.connect_timeout},
-                pool_timeout=self.connect_timeout,
-            )
+            if self.url.startswith("sqlite"):
+                engine = create_engine(
+                    self.url,
+                    echo=self._echo,
+                    connect_args={
+                        "timeout": self.connect_timeout,
+                        "check_same_thread": False,
+                    },
+                )
+            else:
+                engine = create_engine(
+                    self.url,
+                    echo=self._echo,
+                    pool_pre_ping=True,
+                    pool_size=5,
+                    # Bookkeeping must fail FAST. Without this, libpq retries every
+                    # address the host resolves to with its own long default, and
+                    # an unreachable database blocked app startup for 135 seconds -
+                    # the API appearing hung because its audit store was down.
+                    connect_args={"connect_timeout": self.connect_timeout},
+                    pool_timeout=self.connect_timeout,
+                )
             if create:
                 Base.metadata.create_all(engine)
+                self._ensure_app_id_columns(engine)
             self._engine = engine
             self._sessions = sessionmaker(engine, expire_on_commit=False)
+            self._status = StoreStatus.CONNECTED
             self._reason = ""
             return True
         except Exception as exc:
+            self._status = StoreStatus.UNAVAILABLE
             self._reason = f"{type(exc).__name__}: {exc}"
             logger.warning("incident store unavailable", error=self._reason)
             return False
 
+    @staticmethod
+    def _ensure_app_id_columns(engine: Engine) -> None:
+        """Add `app_id` column to pre-existing tables created without migrations."""
+        inspector = inspect(engine)
+        for table in ("incidents", "loop_events"):
+            if not inspector.has_table(table):
+                continue
+            cols = {c["name"] for c in inspector.get_columns(table)}
+            if "app_id" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE {table} "
+                            "ADD COLUMN app_id VARCHAR(128) DEFAULT ''"
+                        )
+                    )
+
+    @property
+    def status(self) -> StoreStatus:
+        return self._status
+
     def available(self) -> bool:
-        return self._sessions is not None
+        return self._status is StoreStatus.CONNECTED and self._sessions is not None
 
     @property
     def unavailable_reason(self) -> str:
@@ -129,6 +182,7 @@ class IncidentStore:
             self._engine.dispose()
         self._engine = None
         self._sessions = None
+        self._status = StoreStatus.UNINITIALIZED
 
     @contextlib.contextmanager
     def _session(self) -> Iterator[Session | None]:
@@ -168,6 +222,7 @@ class IncidentStore:
             if row is None:
                 row = Incident(incident_id=incident_id)
                 session.add(row)
+            row.app_id = str(record.get("app_id") or record.get("project") or "")
             row.project = str(record.get("project") or "")
             row.status = str(record.get("status") or "")
             row.detected_at = detected
@@ -223,12 +278,70 @@ class IncidentStore:
                 return
             session.add(LoopEvent(
                 incident_id=incident_id,
+                app_id=str(event.get("app_id") or ""),
                 seq=int(event.get("seq") or 0),
                 at=str(event.get("at") or ""),
                 stage=str(event.get("stage") or ""),
                 status=str(event.get("status") or ""),
                 message=str(event.get("message") or ""),
             ))
+
+    def save_app(self, app_data: dict[str, Any]) -> None:
+        app_id = str(app_data.get("app_id") or "")
+        if not app_id:
+            return
+        with self._session() as session:
+            if session is None:
+                return
+            row = session.get(TargetAppRecord, app_id)
+            if row is None:
+                row = TargetAppRecord(app_id=app_id)
+                session.add(row)
+            row.name = str(app_data.get("name") or app_id)
+            row.health_endpoint = str(app_data.get("health_endpoint") or "")
+            row.log_source = str(app_data.get("log_source") or "")
+            row.enabled = bool(app_data.get("enabled", True))
+            row.remediation_policy = json_safe(
+                dict(app_data.get("remediation_policy") or {})
+            )
+            row.config = json_safe(dict(app_data))
+
+    def save_log_chunk(self, chunk: dict[str, Any]) -> None:
+        chunk_id = str(chunk.get("chunk_id") or "")
+        app_id = str(chunk.get("app_id") or "")
+        if not chunk_id or not app_id:
+            return
+        with self._session() as session:
+            if session is None:
+                return
+            if session.get(LogChunkRecord, chunk_id) is None:
+                session.add(LogChunkRecord(
+                    chunk_id=chunk_id,
+                    app_id=app_id,
+                    source=str(chunk.get("source") or ""),
+                    digest=str(chunk.get("digest") or ""),
+                    ingested_at=str(chunk.get("ingested_at") or ""),
+                    lines=list(chunk.get("lines") or []),
+                ))
+
+    def save_retrieval(self, retrieval: dict[str, Any]) -> None:
+        retrieval_id = str(retrieval.get("retrieval_id") or "")
+        app_id = str(retrieval.get("app_id") or "")
+        if not retrieval_id or not app_id:
+            return
+        with self._session() as session:
+            if session is None:
+                return
+            if session.get(RagRetrievalRecord, retrieval_id) is None:
+                session.add(RagRetrievalRecord(
+                    retrieval_id=retrieval_id,
+                    app_id=app_id,
+                    kind=str(retrieval.get("kind") or "log_rag"),
+                    query=str(retrieval.get("query") or ""),
+                    chunks=json_safe(list(retrieval.get("chunks") or [])),
+                    sources=list(retrieval.get("sources") or []),
+                    retrieved_at=str(retrieval.get("retrieved_at") or ""),
+                ))
 
     # --- reading ------------------------------------------------------------
 
@@ -243,8 +356,71 @@ class IncidentStore:
                     .order_by(LoopEvent.at, LoopEvent.seq)
                 ).scalars().all()
                 out = [{"seq": r.seq, "at": r.at, "incident_id": r.incident_id,
-                        "stage": r.stage, "status": r.status, "message": r.message}
+                        "app_id": r.app_id, "stage": r.stage, "status": r.status,
+                        "message": r.message}
                        for r in rows]
+        return out
+
+    def list_apps(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                rows = session.execute(
+                    select(TargetAppRecord).order_by(TargetAppRecord.created_at)
+                ).scalars().all()
+                out = [dict(r.config) for r in rows]
+        return out
+
+    def log_chunks(
+        self, app_id: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                stmt = select(LogChunkRecord)
+                if app_id is not None:
+                    stmt = stmt.where(LogChunkRecord.app_id == app_id)
+                rows = session.execute(
+                    stmt.order_by(LogChunkRecord.ingested_at.desc()).limit(limit)
+                ).scalars().all()
+                out = [
+                    {
+                        "chunk_id": r.chunk_id,
+                        "app_id": r.app_id,
+                        "source": r.source,
+                        "lines": list(r.lines),
+                        "line_count": len(r.lines),
+                        "ingested_at": r.ingested_at,
+                        "digest": r.digest,
+                    }
+                    for r in rows
+                ]
+        return out
+
+    def retrievals(
+        self, app_id: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                stmt = select(RagRetrievalRecord)
+                if app_id is not None:
+                    stmt = stmt.where(RagRetrievalRecord.app_id == app_id)
+                rows = session.execute(
+                    stmt.order_by(RagRetrievalRecord.retrieved_at.desc()).limit(limit)
+                ).scalars().all()
+                out = [
+                    {
+                        "retrieval_id": r.retrieval_id,
+                        "app_id": r.app_id,
+                        "kind": r.kind,
+                        "query": r.query,
+                        "chunks": list(r.chunks),
+                        "sources": list(r.sources),
+                        "retrieved_at": r.retrieved_at,
+                    }
+                    for r in rows
+                ]
         return out
 
     def get(self, incident_id: str) -> dict[str, Any] | None:
@@ -262,6 +438,25 @@ class IncidentStore:
             if session is not None:
                 rows = session.execute(
                     select(Incident)
+                    .order_by(Incident.detected_at.desc().nullslast())
+                    .limit(limit)
+                ).scalars().all()
+                out = [dict(r.payload) for r in rows]
+        return out
+
+    def recent_for_app(self, app_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Newest first, strictly isolated to `app_id`."""
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                rows = session.execute(
+                    select(Incident)
+                    .where(
+                        or_(
+                            Incident.app_id == app_id,
+                            and_(Incident.app_id == "", Incident.project == app_id),
+                        )
+                    )
                     .order_by(Incident.detected_at.desc().nullslast())
                     .limit(limit)
                 ).scalars().all()

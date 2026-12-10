@@ -158,6 +158,7 @@ class EvidenceFrame:
     #                           prompts, rerank
     declared_corpus_chunks: int | None = None
     known_good: dict[str, bool] | None = None
+    app_id: str = ""
 
     def add(self, **kw: Any) -> EvidenceItem:
         item = EvidenceItem(**kw)
@@ -190,6 +191,8 @@ class EvidenceFrame:
             extra["declared_corpus_chunks"] = self.declared_corpus_chunks
         if self.known_good is not None:
             extra["known_good"] = self.known_good
+        if self.app_id:
+            extra["app_id"] = self.app_id
         return {
             "collected_at": self.collected_at,
             "problems": self.problems,
@@ -320,6 +323,8 @@ def collect(
     spec: EvidenceContract | None = None,
     declared_services: list[str] | None = None,
     declared_corpus_chunks: int | None = None,
+    app_id: str = "",
+    log_lines: list[str] | None = None,
 ) -> EvidenceFrame:
     """Build the frame from the live system.
 
@@ -343,6 +348,7 @@ def collect(
     frame = EvidenceFrame(
         collected_at=datetime.now(UTC).isoformat(timespec="seconds"),
         declared_corpus_chunks=declared_corpus_chunks,
+        app_id=app_id or project,
         known_good={"settings": bool(baseline_settings),
                     # Check 9 asks "can this be rolled back?", which needs the
                     # captured text, not just its digests. None: callers that
@@ -477,7 +483,8 @@ def collect(
     # --- recent logs, user content removed
     if include_logs:
         container = spec.log_container if spec else backend_container
-        for n, line in enumerate(_recent_logs(container), start=1):
+        lines = log_lines if log_lines is not None else _recent_logs(container)
+        for n, line in enumerate(lines, start=1):
             frame.add(eid=f"EV-L{n:02d}", kind="log", name="backend_log", value=line)
 
     return frame

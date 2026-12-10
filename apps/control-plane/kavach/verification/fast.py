@@ -62,6 +62,7 @@ class FastVerificationResult:
     budget_s: int = 120
     health_ok: bool = False
     health_detail: str = ""
+    app_id: str = ""
     # True when the cases were asked at once (ADR 0026). `total_s` is then the
     # slowest case, not the sum, which anything reading the time must know.
     parallel: bool = False
@@ -85,6 +86,7 @@ class FastVerificationResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            **({"app_id": self.app_id} if self.app_id else {}),
             "passed": self.passed,
             "health_ok": self.health_ok,
             "health_detail": self.health_detail,
@@ -179,6 +181,7 @@ def run(
     fast_set_path: str | Path,
     check_health: bool = True,
     parallel: bool = False,
+    app_id: str = "",
 ) -> FastVerificationResult:
     """Run the set. Serially unless `parallel`, which asks every case at once.
 
@@ -193,7 +196,7 @@ def run(
     # The set's own vocabulary, not the module's. See `load_markers`: this is
     # a no-op for the first target, whose set declares exactly the constants.
     refusal_markers, sources_marker = load_markers(fast_set_path)
-    result = FastVerificationResult(budget_s=budget, parallel=parallel)
+    result = FastVerificationResult(budget_s=budget, parallel=parallel, app_id=app_id)
 
     if check_health:
         try:

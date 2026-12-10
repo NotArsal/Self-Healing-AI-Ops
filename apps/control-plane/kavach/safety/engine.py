@@ -119,6 +119,7 @@ class ActionRequest:
 
     action: str
     incident_id: str
+    app_id: str = ""
     service: str = ""
     fault_class: str = ""
     params: dict[str, Any] = field(default_factory=dict)
@@ -269,15 +270,19 @@ class SafetyEngine:
         fixed = self.registry.tier_is_fixed(request.action)
         ok("risk_tier", f"{tier}{' (fixed by the action)' if fixed else ''}")
 
-        # --- 9. blast radius
-        within, blast_detail = self.blast.check(request.incident_id)
+        # --- 9. blast radius (atomic admission + reservation)
+        within, blast_detail = self.blast.reserve(request.incident_id)
         if not within:
             return deny("blast_radius", blast_detail)
         ok("blast_radius", blast_detail)
 
         # --- 10. circuit breaker
-        closed, breaker_detail = self.breaker.check(request.service, request.fault_class)
+        scope_app = request.app_id or policy.name
+        closed, breaker_detail = self.breaker.check(
+            request.service, request.fault_class, app_id=scope_app
+        )
         if not closed:
+            self.blast.release(request.incident_id)
             return deny("circuit_breaker", breaker_detail)
         ok("circuit_breaker", breaker_detail)
 
@@ -294,6 +299,7 @@ class SafetyEngine:
             + f" -> {decision.verdict}"
         ))
         if decision.verdict is not Verdict.ALLOW_AUTO:
+            self.blast.release(request.incident_id)
             decision.reasons.append(
                 f"mode_policy: {decision.verdict} under {policy.mode} for a "
                 f"{tier}-risk action"
@@ -379,7 +385,13 @@ class SafetyEngine:
             return Verdict.ALLOW_AUTO
         return Verdict.REQUIRE_APPROVAL
 
+    def release_reservation(self, incident_id: str) -> None:
+        """Release a blast-radius reservation when execution does not run."""
+        self.blast.release(incident_id)
+
     def record_execution(self, request: ActionRequest) -> None:
         """Count a real execution against both limits. After the act, not before."""
         self.blast.record(request.incident_id)
-        self.breaker.record(request.service, request.fault_class)
+        self.breaker.record(
+            request.service, request.fault_class, app_id=request.app_id
+        )

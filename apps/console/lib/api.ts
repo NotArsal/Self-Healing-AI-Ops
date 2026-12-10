@@ -51,6 +51,11 @@ export type AuditTrail = components["schemas"]["AuditOut"];
 export type LogLine = components["schemas"]["LogOut"];
 export type LlmCall = components["schemas"]["LlmCallOut"];
 export type Alert = components["schemas"]["AlertOut"];
+export type TargetApp = components["schemas"]["AppOut"];
+export type AppCreate = components["schemas"]["AppCreate"];
+export type AppHealth = components["schemas"]["AppHealthOut"];
+export type LogChunk = components["schemas"]["LogChunkOut"];
+export type RetrievalHit = components["schemas"]["RetrievalOut"];
 
 /** The live event socket. Derived from API_BASE so there is one place to point. */
 export const wsUrl = (): string =>
