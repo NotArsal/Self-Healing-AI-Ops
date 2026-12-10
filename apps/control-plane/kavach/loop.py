@@ -363,6 +363,7 @@ def run_once(
     llm_latency_slo_s: float | None = None,
     app_id: str = "",
     prom_project: str = "",
+    lock_key: str = "",
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -776,7 +777,7 @@ def run_once(
 
     # --- EXECUTE: one writer, inverse on the stack BEFORE the mutation.
     stack = UndoStack(inc.incident_id)
-    lock_project = inc.app_id or (policy.name if policy else project)
+    lock_project = lock_key or inc.app_id or (policy.name if policy else project)
     try:
         with writer_lock.hold(lock_project, inc.incident_id):
             stack.push(action)

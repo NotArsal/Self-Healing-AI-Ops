@@ -14,7 +14,10 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import structlog
 
@@ -41,6 +44,16 @@ MONITOR_METRIC_QUERIES: dict[str, str] = {
 }
 
 
+class AppHealthStatus(StrEnum):
+    """Explicit health state of a monitored target app."""
+
+    PENDING = "PENDING"
+    HEALTHY = "HEALTHY"
+    DEGRADED = "DEGRADED"
+    UNREACHABLE = "UNREACHABLE"
+    ERROR = "ERROR"
+
+
 @dataclass(frozen=True)
 class AppHealthSnapshot:
     """Latest health, metric, and log-ingestion reading for one target app."""
@@ -50,6 +63,7 @@ class AppHealthSnapshot:
     health_endpoint: str
     log_source: str
     healthy: bool
+    status: AppHealthStatus = AppHealthStatus.PENDING
     status_detail: str = ""
     latency_ms: float | None = None
     metrics: dict[str, float | None] = field(default_factory=dict)
@@ -92,9 +106,15 @@ class MultiAppMonitor:
     def probe_app(self, app: TargetApp) -> AppHealthSnapshot:
         """Synchronously check one app's health, scoped metrics, and logs."""
         checked_at = datetime.now(UTC).isoformat(timespec="seconds")
-        client = app.to_client(fallback_token=self.fallback_admin_token)
+        fallback_token = (
+            self.fallback_admin_token
+            if app.app_id == self.registry.default_app_id()
+            else ""
+        )
+        client = app.to_client(fallback_token=fallback_token)
 
         healthy = False
+        app_status = AppHealthStatus.PENDING
         status_detail = ""
         error = ""
         t0 = time.monotonic()
@@ -103,16 +123,19 @@ class MultiAppMonitor:
             latency_ms: float | None = round((time.monotonic() - t0) * 1000.0, 2)
             healthy = payload.get("status") == "ok"
             status_detail = str(payload.get("status") or ("ok" if healthy else "unhealthy"))
+            app_status = AppHealthStatus.HEALTHY if healthy else AppHealthStatus.DEGRADED
             if not healthy:
                 error = f"health returned status {status_detail!r}"
         except TargetError as exc:
             latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
             error = str(exc)[:200]
             status_detail = "unreachable"
+            app_status = AppHealthStatus.UNREACHABLE
         except Exception as exc:
             latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
             error = f"{type(exc).__name__}: {exc}"[:200]
             status_detail = "error"
+            app_status = AppHealthStatus.ERROR
 
         metrics: dict[str, float | None] = {}
         if self.prometheus_url:
@@ -130,7 +153,19 @@ class MultiAppMonitor:
         source = app.resolved_log_source()
         ingested_count = 0
         try:
-            lines = self._log_fetcher(source)
+            if self._log_fetcher is fetch_log_lines:
+                parsed_health = urlparse(app.health_endpoint)
+                allowed_origins = {f"{parsed_health.scheme}://{parsed_health.netloc}"}
+                allowed_dirs = (
+                    (Path(app.target_path),) if app.target_path else ()
+                )
+                lines = fetch_log_lines(
+                    source,
+                    allowed_origins=allowed_origins,
+                    allowed_dirs=allowed_dirs,
+                )
+            else:
+                lines = self._log_fetcher(source)
             if lines:
                 added = self.telemetry_store.ingest_logs(app.app_id, source, lines)
                 ingested_count = len(added)
@@ -147,6 +182,7 @@ class MultiAppMonitor:
             health_endpoint=app.health_endpoint,
             log_source=source,
             healthy=healthy,
+            status=app_status,
             status_detail=status_detail,
             latency_ms=latency_ms,
             metrics=metrics,
@@ -178,6 +214,7 @@ class MultiAppMonitor:
                     health_endpoint=app.health_endpoint,
                     log_source=app.resolved_log_source(),
                     healthy=False,
+                    status=AppHealthStatus.ERROR,
                     status_detail="error",
                     error=f"{type(res).__name__}: {res}"[:200],
                 )

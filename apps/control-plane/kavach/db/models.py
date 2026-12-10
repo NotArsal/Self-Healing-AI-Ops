@@ -172,7 +172,7 @@ class LogChunkRecord(Base):
 
     __tablename__ = "log_chunks"
 
-    chunk_id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    chunk_id: Mapped[str] = mapped_column(String(160), primary_key=True)
     app_id: Mapped[str] = mapped_column(String(128), index=True)
     source: Mapped[str] = mapped_column(String(256), default="")
     digest: Mapped[str] = mapped_column(String(64), index=True)
@@ -189,7 +189,7 @@ class RagRetrievalRecord(Base):
 
     __tablename__ = "rag_retrievals"
 
-    retrieval_id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    retrieval_id: Mapped[str] = mapped_column(String(160), primary_key=True)
     app_id: Mapped[str] = mapped_column(String(128), index=True)
     kind: Mapped[str] = mapped_column(String(64), default="log_rag")
     query: Mapped[str] = mapped_column(Text, default="")

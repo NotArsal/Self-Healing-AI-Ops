@@ -188,14 +188,16 @@ export default function OperationsPage() {
   // Always honor an explicit deep-link or Back/Forward selection first.
   const followed = useRef("");
   useEffect(() => {
-    const running =
-      (selectedTarget && system?.running_apps?.[selectedTarget.app_id]) ||
-      system?.running_incident_id ||
-      "";
-    const runningApp =
-      selectedTarget && system?.running_apps?.[selectedTarget.app_id]
-        ? selectedTarget.app_id
-        : system?.project;
+    const running = selectedTarget
+      ? (system?.running_apps?.[selectedTarget.app_id] ?? "")
+      : system?.running_apps
+        ? appFilter !== ALL_APPS
+          ? (system.running_apps[appFilter] ?? "")
+          : (system.running_incident_id ?? "")
+        : (system?.running_incident_id ?? "");
+    const runningApp = selectedTarget
+      ? selectedTarget.app_id
+      : system?.project;
     if (explicitTargetRef.current) {
       if (running) followed.current = running;
       return;
@@ -255,10 +257,10 @@ export default function OperationsPage() {
   // registered target app is selected (zero extra requests in legacy mode).
   useEffect(() => {
     const targetAppId = selectedTarget?.app_id;
+    setScopedAlerts([]);
+    setScopedTargetLogs([]);
+    setScopedChunks([]);
     if (!targetAppId) {
-      setScopedAlerts([]);
-      setScopedTargetLogs([]);
-      setScopedChunks([]);
       return;
     }
     let cancelled = false;

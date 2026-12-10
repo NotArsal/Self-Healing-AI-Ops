@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 import urllib.request
 import uuid
 from collections import deque
@@ -29,6 +30,8 @@ _WORD_RE = re.compile(r"[a-z0-9_.-]+")
 
 CHUNKS_MAX_PER_APP = 200
 RETRIEVALS_MAX_PER_APP = 200
+MAX_HTTP_LOG_BYTES = 512 * 1024
+MAX_FILE_LOG_BYTES = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -89,11 +92,98 @@ def clean_log_lines(raw: str, *, limit: int = 300) -> list[str]:
     return out[-limit:] if limit > 0 else out
 
 
-def fetch_log_lines(log_source: str, tail: int = 200, timeout: float = 5.0) -> list[str]:
-    """Read cleaned log lines from a container, HTTP endpoint, or file path.
+class _OriginCheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Authorize redirect targets against `allowed_origins` before following."""
 
-    Best-effort and read-only: failures degrade to `[]` rather than breaking
-    concurrent monitoring of other applications.
+    def __init__(self, allowed_origins: set[str]) -> None:
+        self._allowed_origins = allowed_origins
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        parsed = urlparse(newurl)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in self._allowed_origins:
+            raise ValueError(f"redirect to unauthorized log origin {origin!r}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_bounded_http_body(
+    req: urllib.request.Request,
+    *,
+    timeout: float,
+    max_bytes: int,
+    allowed_origins: set[str] | None,
+) -> str:
+    opener = (
+        urllib.request.build_opener(_OriginCheckedRedirectHandler(allowed_origins))
+        if allowed_origins is not None
+        else urllib.request.build_opener()
+    )
+    deadline = time.monotonic() + max(0.1, timeout)
+    chunks: list[bytes] = []
+    total = 0
+    with opener.open(req, timeout=timeout) as resp:
+        reader = getattr(resp, "read1", resp.read)
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError("log HTTP response exceeded total deadline")
+            part = reader(8192)
+            if not part:
+                break
+            total += len(part)
+            if total > max_bytes:
+                raise ValueError(f"log HTTP response exceeded {max_bytes} bytes")
+            chunks.append(part)
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+
+def _read_bounded_file_tail(path: Path, max_bytes: int = MAX_FILE_LOG_BYTES) -> str:
+    with path.open("rb") as fh:
+        fh.seek(0, 2)
+        size = fh.tell()
+        offset = max(0, size - max_bytes)
+        fh.seek(offset)
+        raw = fh.read(max_bytes).decode("utf-8", errors="replace")
+    if offset > 0 and "\n" in raw:
+        raw = raw.split("\n", 1)[1]
+    return raw
+
+
+def _is_path_allowed(candidate: Path, allowed_dirs: tuple[Path, ...]) -> bool:
+    if not allowed_dirs:
+        return False
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return False
+    for root in allowed_dirs:
+        try:
+            if resolved.is_relative_to(root.resolve()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def fetch_log_lines(
+    log_source: str,
+    tail: int = 200,
+    timeout: float = 5.0,
+    *,
+    allowed_origins: set[str] | None = None,
+    allowed_dirs: tuple[Path, ...] = (),
+) -> list[str]:
+    """Read cleaned log lines from a container, HTTP endpoint, or approved file path.
+
+    Best-effort and read-only: failures and unauthorized destinations degrade to
+    `[]` rather than breaking concurrent monitoring of other applications.
     """
     source = log_source.strip()
     if not source:
@@ -101,10 +191,17 @@ def fetch_log_lines(log_source: str, tail: int = 200, timeout: float = 5.0) -> l
 
     parsed = urlparse(source)
     if parsed.scheme in ("http", "https"):
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if allowed_origins is not None and origin not in allowed_origins:
+            return []
         try:
             req = urllib.request.Request(source, method="GET")
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
+            body = _read_bounded_http_body(
+                req,
+                timeout=timeout,
+                max_bytes=MAX_HTTP_LOG_BYTES,
+                allowed_origins=allowed_origins,
+            )
             try:
                 payload = json.loads(body)
                 if isinstance(payload, list):
@@ -122,24 +219,20 @@ def fetch_log_lines(log_source: str, tail: int = 200, timeout: float = 5.0) -> l
     if parsed.scheme == "file":
         file_path = Path(parsed.path)
         try:
-            if file_path.is_file():
-                return clean_log_lines(
-                    file_path.read_text(encoding="utf-8", errors="replace"),
-                    limit=tail,
-                )
+            if file_path.is_file() and _is_path_allowed(file_path, allowed_dirs):
+                return clean_log_lines(_read_bounded_file_tail(file_path), limit=tail)
         except Exception:
             return []
         return []
 
     candidate = Path(source)
-    if ("/" in source or "\\" in source) and candidate.is_file():
+    if "/" in source or "\\" in source:
         try:
-            return clean_log_lines(
-                candidate.read_text(encoding="utf-8", errors="replace"),
-                limit=tail,
-            )
+            if candidate.is_file() and _is_path_allowed(candidate, allowed_dirs):
+                return clean_log_lines(_read_bounded_file_tail(candidate), limit=tail)
         except Exception:
             return []
+        return []
 
     raw = docker_adapter.container_logs(source, tail=tail)
     return clean_log_lines(raw, limit=tail)

@@ -30,6 +30,11 @@ const BLURB: Record<Mode, string> = {
   AUTONOMOUS: "Low-risk repairs run without asking.",
 };
 
+type ModePhase =
+  | { kind: "idle"; error: string }
+  | { kind: "confirming"; target: Mode; error: string }
+  | { kind: "submitting"; target: Mode };
+
 export function ModeSwitch({
   state,
   onChanged,
@@ -39,14 +44,15 @@ export function ModeSwitch({
   onChanged: (next: ModeState) => void;
   targetProject?: string;
 }) {
-  const [confirming, setConfirming] = useState<Mode | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState("");
+  const [phase, setPhase] = useState<ModePhase>({ kind: "idle", error: "" });
   const autonomousRef = useRef<HTMLButtonElement>(null);
   const confirmDialogRef = useRef<HTMLDivElement>(null);
   const wasConfirmingRef = useRef(false);
 
   const current = state?.mode ?? "SIMULATION";
+  const confirming = phase.kind === "confirming" ? phase.target : null;
+  const busy = phase.kind === "submitting";
+  const failed = phase.kind === "submitting" ? "" : phase.error;
 
   useEffect(() => {
     if (confirming) {
@@ -59,33 +65,29 @@ export function ModeSwitch({
   }, [confirming]);
 
   const apply = async (mode: Mode): Promise<void> => {
-    setBusy(true);
-    setFailed("");
-    // try/finally: `api.PUT` REJECTS when the control plane is down, and the
-    // plain `setBusy(false)` after the await never ran - every segment stayed
-    // disabled with no message.
+    setPhase({ kind: "submitting", target: mode });
     try {
       const { data, error } = await api.PUT("/v1/mode", { body: { mode } });
       if (error || !data) {
-        setFailed("The control plane refused the mode change.");
+        setPhase({ kind: "idle", error: "The control plane refused the mode change." });
         return;
       }
       wasConfirmingRef.current = false;
+      setPhase({ kind: "idle", error: "" });
       onChanged(data);
     } catch {
-      setFailed(
-        "Cannot reach the Kavach control plane. Start it with `make dev-api`, then check the mode before trying again.",
-      );
-    } finally {
-      setBusy(false);
-      setConfirming(null);
+      setPhase({
+        kind: "idle",
+        error:
+          "Cannot reach the Kavach control plane. Start it with `make dev-api`, then check the mode before trying again.",
+      });
     }
   };
 
   const choose = (mode: Mode): void => {
     if (mode === current) return;
     // Only the step toward less caution asks.
-    if (mode === "AUTONOMOUS") setConfirming(mode);
+    if (mode === "AUTONOMOUS") setPhase({ kind: "confirming", target: mode, error: "" });
     else void apply(mode);
   };
 
@@ -199,7 +201,7 @@ export function ModeSwitch({
           onKeyDown={(e) => {
             if (e.key === "Escape" && !busy) {
               e.preventDefault();
-              setConfirming(null);
+              setPhase({ kind: "idle", error: "" });
             }
           }}
           style={{
@@ -253,7 +255,7 @@ export function ModeSwitch({
             <button
               type="button"
               disabled={busy}
-              onClick={() => setConfirming(null)}
+              onClick={() => setPhase({ kind: "idle", error: "" })}
               style={{
                 minHeight: 40, padding: "0 var(--k-space-4)",
                 borderRadius: "var(--k-radius-md)",

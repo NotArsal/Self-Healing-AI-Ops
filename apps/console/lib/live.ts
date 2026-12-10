@@ -114,9 +114,15 @@ const eventKey = (e: LoopEvent): string => `${e.seq}|${e.at}`;
 const byTime = (a: LoopEvent, b: LoopEvent): number =>
   a.at < b.at ? -1 : a.at > b.at ? 1 : a.seq - b.seq;
 
-export function useEvents(): { events: LoopEvent[]; connected: boolean } {
+type SocketPhase = "connecting" | "open" | "reconnecting" | "closed";
+
+export function useEvents(): {
+  events: LoopEvent[];
+  connected: boolean;
+  socketPhase: SocketPhase;
+} {
   const [events, setEvents] = useState<LoopEvent[]>([]);
-  const [connected, setConnected] = useState(false);
+  const [socketPhase, setSocketPhase] = useState<SocketPhase>("connecting");
   const seen = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -126,13 +132,15 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
 
     const connect = (): void => {
       if (closed) return;
+      setSocketPhase((prev) => (prev === "reconnecting" ? "reconnecting" : "connecting"));
       try {
         socket = new WebSocket(wsUrl());
       } catch {
+        setSocketPhase("reconnecting");
         timer = setTimeout(connect, RECONNECT_MS);
         return;
       }
-      socket.onopen = () => setConnected(true);
+      socket.onopen = () => setSocketPhase("open");
       socket.onmessage = (message: MessageEvent<string>) => {
         let event: LoopEvent;
         try {
@@ -146,8 +154,12 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
         setEvents((previous) => [...previous, event].sort(byTime));
       };
       socket.onclose = () => {
-        setConnected(false);
-        if (!closed) timer = setTimeout(connect, RECONNECT_MS);
+        if (closed) {
+          setSocketPhase("closed");
+          return;
+        }
+        setSocketPhase("reconnecting");
+        timer = setTimeout(connect, RECONNECT_MS);
       };
       socket.onerror = () => socket?.close();
     };
@@ -155,12 +167,13 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
     connect();
     return () => {
       closed = true;
+      setSocketPhase("closed");
       if (timer) clearTimeout(timer);
       socket?.close();
     };
   }, []);
 
-  return { events, connected };
+  return { events, connected: socketPhase === "open", socketPhase };
 }
 
 export type PolledState<T> = {
@@ -182,16 +195,24 @@ export type PolledState<T> = {
  */
 const DEFAULT_POLL_TIMEOUT_MS = 12_000;
 
+type PollState<T> =
+  | { phase: "loading"; data: null; lastReceivedAt: "" }
+  | { phase: "loaded"; data: T; lastReceivedAt: string }
+  | { phase: "error"; data: null; lastReceivedAt: "" }
+  | { phase: "stale"; data: T; lastReceivedAt: string };
+
 export function usePolled<T>(
   fetcher: (signal?: AbortSignal) => Promise<{ data?: T; error?: unknown }>,
   everyMs: number,
   timeoutMs = DEFAULT_POLL_TIMEOUT_MS,
 ): PolledState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [lastReceivedAt, setLastReceivedAt] = useState("");
+  const [pollState, setPollState] = useState<PollState<T>>({
+    phase: "loading",
+    data: null,
+    lastReceivedAt: "",
+  });
   const runRef = useRef<() => void>(() => {});
+  const prevFetcherRef = useRef(fetcher);
 
   useEffect(() => {
     let cancelled = false;
@@ -199,6 +220,16 @@ export function usePolled<T>(
     let currentPending = false;
     let activeTimeout: ReturnType<typeof setTimeout> | null = null;
     let activeController: AbortController | null = null;
+
+    const toFailureState = (prev: PollState<T>): PollState<T> =>
+      prev.data !== null
+        ? { phase: "stale", data: prev.data, lastReceivedAt: prev.lastReceivedAt }
+        : { phase: "error", data: null, lastReceivedAt: "" };
+
+    if (prevFetcherRef.current !== fetcher) {
+      prevFetcherRef.current = fetcher;
+      setPollState({ phase: "loading", data: null, lastReceivedAt: "" });
+    }
 
     const clearActive = (): void => {
       if (activeTimeout !== null) {
@@ -211,7 +242,11 @@ export function usePolled<T>(
       }
     };
 
-    setLoading(true);
+    setPollState((prev) =>
+      prev.data === null
+        ? { phase: "loading", data: null, lastReceivedAt: "" }
+        : prev,
+    );
     const run = (): void => {
       clearActive();
       const seq = ++requestSeq;
@@ -229,15 +264,10 @@ export function usePolled<T>(
           controller?.abort();
           activeController = null;
         }
-        setLoading(false);
-        setFailed(true);
+        setPollState(toFailureState);
       }, timeoutMs);
       activeTimeout = attemptTimeout;
 
-      // Two handlers: `api.GET` REJECTS when the server is down (see
-      // useLoadUntilReady below for the bug that taught this). Only the latest
-      // issued, non-timed-out request may commit so slow or overlapping polls
-      // cannot block recovery or overwrite newer results.
       fetcher(controller?.signal).then(
         (r) => {
           if (timedOut) return;
@@ -252,13 +282,14 @@ export function usePolled<T>(
             }
           }
           if (cancelled || seq !== requestSeq) return;
-          setLoading(false);
           if (r.data !== undefined) {
-            setData(r.data);
-            setFailed(false);
-            setLastReceivedAt(new Date().toISOString());
+            setPollState({
+              phase: "loaded",
+              data: r.data,
+              lastReceivedAt: new Date().toISOString(),
+            });
           } else {
-            setFailed(true);
+            setPollState(toFailureState);
           }
         },
         () => {
@@ -274,8 +305,7 @@ export function usePolled<T>(
             }
           }
           if (cancelled || seq !== requestSeq) return;
-          setLoading(false);
-          setFailed(true);
+          setPollState(toFailureState);
         },
       );
     };
@@ -297,11 +327,11 @@ export function usePolled<T>(
   }, []);
 
   return {
-    data,
-    loading,
-    failed,
-    stale: Boolean(failed && data !== null),
-    lastReceivedAt,
+    data: pollState.data,
+    loading: pollState.phase === "loading",
+    failed: pollState.phase === "error" || pollState.phase === "stale",
+    stale: pollState.phase === "stale",
+    lastReceivedAt: pollState.lastReceivedAt,
     refresh,
   };
 }
@@ -485,17 +515,38 @@ export function useIncidents(selectedId: string, appId?: string): {
   const [detailError, setDetailError] = useState("");
   const currentId = useRef(selectedId);
   currentId.current = selectedId;
+  const currentAppRef = useRef(appId);
+  currentAppRef.current = appId;
+  const prevAppRef = useRef(appId);
+  const listSeqRef = useRef(0);
   const loadSeq = useRef(0);
 
+  useEffect(() => {
+    if (prevAppRef.current !== appId) {
+      prevAppRef.current = appId;
+      setIncidents([]);
+      setLoaded(false);
+      setError("");
+      setLastReceivedAt("");
+    }
+  }, [appId]);
+
   const load = useCallback(async () => {
+    const seq = ++listSeqRef.current;
+    const requestedApp = appId;
     // try/catch, not just a falsy check: `refresh()` also calls this, and an
     // unhandled rejection there is how a transient blip became a permanently
     // empty incident list.
     const unreachable = "Cannot reach the Kavach control plane to load incidents.";
     try {
-      const { data, error: err } = appId
-        ? await api.GET("/v1/incidents", { params: { query: { app_id: appId } } })
+      const { data, error: err } = requestedApp
+        ? await api.GET("/v1/incidents", {
+            params: { query: { app_id: requestedApp } },
+          })
         : await api.GET("/v1/incidents");
+      if (seq !== listSeqRef.current || currentAppRef.current !== requestedApp) {
+        return false;
+      }
       if (err || !data) {
         setError(unreachable);
         return false;
@@ -506,7 +557,9 @@ export function useIncidents(selectedId: string, appId?: string): {
       setLastReceivedAt(new Date().toISOString());
       return true;
     } catch {
-      setError(unreachable);
+      if (seq === listSeqRef.current && currentAppRef.current === requestedApp) {
+        setError(unreachable);
+      }
       return false;
     }
   }, [appId]);

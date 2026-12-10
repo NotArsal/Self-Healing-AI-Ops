@@ -151,7 +151,7 @@ export function isAppBusy(
 ): boolean {
   if (!system) return false;
   if (appId) {
-    if (system.running_apps && appId in system.running_apps) {
+    if (system.running_apps !== null && system.running_apps !== undefined) {
       return Boolean(system.running_apps[appId]);
     }
     if (system.project === appId) {

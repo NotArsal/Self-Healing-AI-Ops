@@ -178,13 +178,22 @@ export function SystemHealth({
   );
   if (isSecondaryTarget && activeTarget) {
     const h = activeTarget.health;
-    const sevKey: HealthSeverity = !h
-      ? "Unavailable"
-      : h.healthy
-        ? "Healthy"
-        : "Critical";
+    const isSecondaryStale = Boolean(stale || error);
+    const sevKey: HealthSeverity = isSecondaryStale
+      ? "Stale"
+      : !h
+        ? "Unavailable"
+        : h.healthy
+          ? "Healthy"
+          : "Critical";
     const sevStyle = SEVERITY_STYLE[sevKey];
-    const sevText = !h ? "Pending poll" : h.healthy ? "Healthy" : "Critical";
+    const sevText = isSecondaryStale
+      ? "Stale"
+      : !h
+        ? "Pending poll"
+        : h.healthy
+          ? "Healthy"
+          : "Critical";
     const metricEntries = Object.entries(h?.metrics ?? {});
 
     return (
@@ -239,6 +248,22 @@ export function SystemHealth({
               : "Not yet polled via /v1/monitor/poll."}
             {h?.checked_at ? ` · Checked ${h.checked_at.slice(11, 19)} UTC` : ""}
           </p>
+          {isSecondaryStale && (
+            <p
+              role="alert"
+              className="k-xs"
+              style={{
+                margin: 0,
+                padding: "6px 8px",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-risk-med)",
+                background: "var(--k-risk-med-bg)",
+                color: "var(--k-risk-med)",
+              }}
+            >
+              Telemetry stale: {error || "could not refresh control plane."}
+            </p>
+          )}
           {onPollTarget && (
             <div>
               <button

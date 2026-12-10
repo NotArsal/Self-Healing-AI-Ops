@@ -453,6 +453,7 @@ class AppCreate(BaseModel):
     chat_endpoint: str = ""
     config_endpoint: str = ""
     admin_token: str = ""
+    admin_token_env: str = ""
     compose_project: str = ""
     services: list[str] = Field(default_factory=lambda: ["backend"])
     target_path: str = ""

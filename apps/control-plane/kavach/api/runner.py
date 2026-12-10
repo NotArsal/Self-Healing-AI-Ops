@@ -33,14 +33,16 @@ import asyncio
 import json
 import threading
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import structlog
 
 from kavach import loop, telemetry
 from kavach.api.events import bus
-from kavach.apps.registry import AppRegistry, TargetApp
+from kavach.apps.registry import AppNotFoundError, AppRegistry, TargetApp
 from kavach.audit.log import AuditLog
 from kavach.config import Mode, Settings
 from kavach.db.store import IncidentStore
@@ -150,6 +152,22 @@ def _when(value: Any) -> datetime:
     except ValueError:
         return datetime.min.replace(tzinfo=UTC)
     return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
+class AutoCheckPhase(StrEnum):
+    """Explicit schedule phase of automatic background checks."""
+
+    OFF = "OFF"
+    WAITING = "WAITING"
+    READY = "READY"
+
+
+class AppSlotState(StrEnum):
+    """Explicit per-app execution/gate slot state in LoopRunner."""
+
+    IDLE = "IDLE"
+    RUNNING = "RUNNING"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
 
 
 class LoopBusyError(RuntimeError):
@@ -451,6 +469,7 @@ class LoopRunner:
                         "plan": plan,
                         "use_rca": plan.diagnosed_by == "llm_rca",
                         "at": str(record.get("detected_at") or ""),
+                        "app_id": str(record.get("app_id") or record.get("project") or ""),
                     }
                     self.audit.append("approval_restored", incident_id=incident_id,
                                       plan=plan.to_dict())
@@ -737,6 +756,24 @@ class LoopRunner:
     def awaiting(self) -> list[str]:
         return sorted(self._awaiting)
 
+    def auto_check_phase(self, now: datetime | None = None) -> AutoCheckPhase:
+        if not self._auto_on:
+            return AutoCheckPhase.OFF
+        current = now or datetime.now(UTC)
+        if self._auto_next is not None and current < self._auto_next:
+            return AutoCheckPhase.WAITING
+        return AutoCheckPhase.READY
+
+    def app_slot_state(self, app_id: str) -> AppSlotState:
+        default_id = self.app_registry.default_app_id() or self.project
+        with self._lock:
+            if app_id in self._running_by_app:
+                return AppSlotState.RUNNING
+            for entry in self._awaiting.values():
+                if str(entry.get("app_id") or default_id) == app_id:
+                    return AppSlotState.AWAITING_APPROVAL
+            return AppSlotState.IDLE
+
     def parked_used_rca(self, incident_id: str) -> bool:
         """How the parked plan was derived, so the API can report it honestly."""
         return bool(self._awaiting.get(incident_id, {}).get("use_rca", True))
@@ -816,7 +853,20 @@ class LoopRunner:
         ) -> Any:
             app_lines = self.telemetry_store.recent_lines(resolved_app, limit=10)
             if not app_lines and log_source and not is_default:
-                app_lines = fetch_log_lines(log_source, tail=60)[-10:]
+                app_obj = self.app_registry.find(resolved_app)
+                allowed_origins: set[str] | None = None
+                allowed_dirs: tuple[Path, ...] = ()
+                if app_obj is not None:
+                    h_parsed = urlparse(app_obj.health_endpoint)
+                    allowed_origins = {f"{h_parsed.scheme}://{h_parsed.netloc}"}
+                    if app_obj.target_path:
+                        allowed_dirs = (Path(app_obj.target_path),)
+                app_lines = fetch_log_lines(
+                    log_source,
+                    tail=60,
+                    allowed_origins=allowed_origins,
+                    allowed_dirs=allowed_dirs,
+                )[-10:]
             frame = ev.collect(
                 client, s.prometheus_url, _promql, fast_result,
                 baseline_rerank_threshold=baseline if baseline is not None else baseline_value,
@@ -835,7 +885,7 @@ class LoopRunner:
                 declared_services=sorted(services),
                 declared_corpus_chunks=fp.chunks if fp else None,
                 app_id=resolved_app,
-                log_lines=app_lines if app_lines else None,
+                log_lines=app_lines if (app_lines or not is_default) else None,
             )
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
@@ -858,7 +908,10 @@ class LoopRunner:
         default_id = self.app_registry.default_app_id() or self.project
         target_app = self.app_registry.get(app_id) if app_id else None
         target_app_id = target_app.app_id if target_app else default_id
-        is_default = (target_app is None) or (target_app_id == default_id)
+        is_default = (target_app is None) or (
+            target_app_id == default_id
+            and not self.app_registry.is_overridden(default_id)
+        )
 
         with self._lock:
             if target_app_id in self._running_by_app:
@@ -945,7 +998,7 @@ class LoopRunner:
                     ) from exc
             else:
                 assert target_app is not None
-                policy = target_app.to_policy(self._mode_override)
+                policy = target_app.to_policy(mode_override=None)
                 faults = None
                 app_service = (
                     target_app.resolved_services()[0]
@@ -968,9 +1021,12 @@ class LoopRunner:
                     latency_slo = next((x.threshold for x in m.slo
                                         if x.name == "llm_latency_p95"), None)
                     found_fast = fast.resolve_set(m.verification.fast.set, self.settings.root())
-                    fast_path = (
-                        found_fast if found_fast is not None else self._fallback_fast_set_path()
-                    )
+                    if found_fast is None:
+                        raise NoBaselineError(
+                            f"fast verification set {m.verification.fast.set!r} "
+                            f"not found for {target_app_id}"
+                        )
+                    fast_path = found_fast
                 else:
                     fast_path = self._fallback_fast_set_path()
                 rep_values = self._build_repair_values(
@@ -979,7 +1035,12 @@ class LoopRunner:
                     baseline_value,
                     baseline_doc_data,
                 )
-                client = target_app.to_client(fallback_token=self.settings.target_admin_token)
+                fallback_tok = (
+                    self.settings.target_admin_token
+                    if target_app_id == default_id
+                    else ""
+                )
+                client = target_app.to_client(fallback_token=fallback_tok)
                 run_project = target_app.app_id
 
             prom_project = (
@@ -1048,6 +1109,11 @@ class LoopRunner:
                         llm_latency_slo_s=latency_slo,
                         app_id=target_app_id,
                         prom_project=prom_project,
+                        lock_key=(
+                            target_app.target_lock_key()
+                            if target_app is not None
+                            else ""
+                        ),
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot
@@ -1166,22 +1232,44 @@ class LoopRunner:
         registered app and launches independent per-app checks simultaneously.
         Single-app mode preserves the exact single-target behaviour.
         """
-        if not self._auto_on:
+        phase = self.auto_check_phase(now)
+        if phase is AutoCheckPhase.OFF:
             return "off"
-        if self._auto_next is not None and now < self._auto_next:
+        if phase is AutoCheckPhase.WAITING:
             return "waiting"
         self._auto_next = now + timedelta(seconds=self.settings.auto_check_every_s)
 
         apps = self.app_registry.list_apps(enabled_only=True)
-        if len(apps) <= 1:
-            if self.busy:
-                result = f"skipped: {self.running_incident_id} is already running"
-            elif self._awaiting:
-                result = (f"skipped: {len(self._awaiting)} plan(s) waiting for approval "
-                          f"({', '.join(self.awaiting())})")
+        if not apps:
+            result = "skipped: no enabled target apps"
+            self._auto_last = {"at": now.isoformat(timespec="seconds"), "result": result}
+            return result
+
+        if len(apps) == 1:
+            sole = apps[0]
+            default_id = self.app_registry.default_app_id() or self.project
+            sole_awaiting = [
+                inc_id for inc_id, entry in self._awaiting.items()
+                if str(entry.get("app_id") or default_id) == sole.app_id
+            ]
+            with self._lock:
+                sole_running = self._running_by_app.get(sole.app_id, "")
+            if sole_running:
+                result = f"skipped: {sole_running} is already running"
+            elif sole_awaiting:
+                result = (f"skipped: {len(sole_awaiting)} plan(s) waiting for approval "
+                          f"({', '.join(sorted(sole_awaiting))})")
             else:
                 try:
-                    inc = await self.start(use_rca=True, started_by="automatic check")
+                    inc = (
+                        await self.start(use_rca=True, started_by="automatic check")
+                        if sole.app_id == default_id
+                        else await self.start(
+                            use_rca=True,
+                            started_by="automatic check",
+                            app_id=sole.app_id,
+                        )
+                    )
                     result = f"started {inc.incident_id}"
                 except Exception as exc:
                     result = f"not started: {type(exc).__name__}: {exc}"
@@ -1245,11 +1333,17 @@ class LoopRunner:
                     f"waiting: {sorted(self._awaiting) or 'none'}"
                 )
             parked_preview = self._awaiting[incident_id]
-            target_app_id = str(
-                parked_preview.get("app_id")
-                or self.app_registry.default_app_id()
-                or self.project
-            )
+            default_id = self.app_registry.default_app_id() or self.project
+            parked_app_id = str(parked_preview.get("app_id") or "")
+            if (
+                parked_app_id
+                and parked_app_id != default_id
+                and self.app_registry.find(parked_app_id) is None
+            ):
+                raise AppNotFoundError(
+                    f"cannot approve {incident_id}: target app {parked_app_id!r} is not registered"
+                )
+            target_app_id = parked_app_id or default_id
             if target_app_id in self._running_by_app:
                 raise LoopBusyError(
                     f"a loop run is already in flight ({self._running_by_app[target_app_id]})"

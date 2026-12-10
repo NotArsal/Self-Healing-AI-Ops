@@ -69,6 +69,7 @@ export function TargetFleetPanel({
         chat_endpoint: "",
         config_endpoint: "",
         admin_token: "",
+        admin_token_env: "",
         compose_project: "",
         target_path: "",
         prometheus_project: "",

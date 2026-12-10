@@ -42,12 +42,14 @@ def _make_app(
     mode: str = "SIMULATION",
     allowed_actions: list[str] | None = None,
     log_source: str = "",
+    target_path: str = "",
 ) -> TargetApp:
     return TargetApp(
         app_id=app_id,
         name=f"Service {app_id}",
         health_endpoint=f"http://127.0.0.1:{port}/healthz",
         log_source=log_source or f"{app_id}_backend",
+        target_path=target_path,
         remediation_policy=RemediationPolicyConfig(
             mode=mode,  # type: ignore[arg-type]
             allowed_actions=allowed_actions or [],
@@ -130,9 +132,9 @@ def test_registry_defaults_to_simulation_and_forbids_denied_actions() -> None:
 async def test_concurrent_monitoring_polls_all_apps_simultaneously(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app_a = _make_app("app-a", 9101, log_source=str(tmp_path / "a.log"))
-    app_b = _make_app("app-b", 9102, log_source=str(tmp_path / "b.log"))
-    app_c = _make_app("app-c", 9103, log_source=str(tmp_path / "c.log"))
+    app_a = _make_app("app-a", 9101, log_source=str(tmp_path / "a.log"), target_path=str(tmp_path))
+    app_b = _make_app("app-b", 9102, log_source=str(tmp_path / "b.log"), target_path=str(tmp_path))
+    app_c = _make_app("app-c", 9103, log_source=str(tmp_path / "c.log"), target_path=str(tmp_path))
     (tmp_path / "a.log").write_text("2026-12-10 [INFO] app-a started\n", encoding="utf-8")
     (tmp_path / "b.log").write_text(
         "2026-12-10 [ERROR] app-b Reranked 0 chunks\n", encoding="utf-8"
@@ -726,3 +728,91 @@ async def test_multi_app_auto_check_polls_and_dispatches_all_apps(
     # Next tick inside interval waits cleanly:
     next_t = datetime(2026, 12, 10, 12, 0, tzinfo=UTC) + timedelta(seconds=10)
     assert await runner.auto_check_tick(next_t) == "waiting"
+
+
+def test_security_and_isolation_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify CodeRabbit security, persistence, and validation guards."""
+    from kavach.apps.registry import AppExistsError
+
+    # 1. Credential-bearing non-loopback HTTP endpoint rejected; HTTPS allowed.
+    with pytest.raises(ValueError, match="https://"):
+        TargetApp(
+            app_id="ext-http",
+            name="External HTTP",
+            health_endpoint="http://example.com/healthz",
+            admin_token="secret",
+        )
+    https_app = TargetApp(
+        app_id="ext-https",
+        name="External HTTPS",
+        health_endpoint="https://example.com/healthz",
+        admin_token_env="EXT_ADMIN_TOKEN",
+    )
+    stored = https_app.to_storage_dict()
+    assert "admin_token" not in stored
+    assert stored["remediation_policy"]["admin_token_env"] == "EXT_ADMIN_TOKEN"
+    monkeypatch.setenv("EXT_ADMIN_TOKEN", "resolved-from-env")
+    restored = TargetApp.model_validate(stored)
+    assert restored.to_client().e.admin_token == "resolved-from-env"
+
+    # 2. Path traversal and cross-origin HTTP log_source rejected.
+    with pytest.raises(ValueError, match="target_path"):
+        TargetApp(
+            app_id="trav",
+            name="Traversal",
+            health_endpoint="http://127.0.0.1:8100/healthz",
+            log_source="/etc/passwd",
+        )
+    with pytest.raises(ValueError, match="share origin"):
+        TargetApp(
+            app_id="ssrf",
+            name="SSRF",
+            health_endpoint="http://127.0.0.1:8100/healthz",
+            log_source="http://169.254.169.254/latest/meta-data",
+        )
+
+    # 3. Secondary app never receives default app's fallback_admin_token.
+    default_app = _make_app("default-app", 9401)
+    secondary = _make_app("secondary-app", 9402)
+    reg = AppRegistry([default_app, secondary], default_id="default-app")
+    seen_tokens: dict[str, str] = {}
+
+    def fake_health(self: TargetClient, timeout: float = 10.0) -> dict[str, Any]:
+        seen_tokens[self.e.health] = self.e.admin_token
+        return {"status": "ok"}
+
+    monkeypatch.setattr(TargetClient, "health", fake_health)
+    mon = MultiAppMonitor(
+        reg,
+        IsolatedTelemetryStore(),
+        fallback_admin_token="default-secret",
+        log_fetcher=lambda _src: [],
+    )
+    mon.probe_app(default_app)
+    mon.probe_app(secondary)
+    assert seen_tokens["http://127.0.0.1:9401/healthz"] == "default-secret"
+    assert seen_tokens["http://127.0.0.1:9402/healthz"] == ""
+
+    # 4. Alias registration sharing config_endpoint + compose_project is rejected.
+    with pytest.raises(AppExistsError, match="aliases"):
+        reg.register(
+            TargetApp(
+                app_id="alias-app",
+                name="Alias",
+                health_endpoint="http://127.0.0.1:9402/healthz",
+                compose_project="secondary-app-stack",
+            )
+        )
+
+    # 5. Explicit blank app_id on POST /loop/run returns 422.
+    runner = LoopRunner(Settings(
+        kavach_root=str(tmp_path),
+        target_path=str(tmp_path / "missing-target"),
+    ))
+    app = create_app()
+    app.dependency_overrides[routes.get_runner] = lambda: runner
+    client = TestClient(app)
+    resp = client.post("/loop/run?app_id=")
+    assert resp.status_code == 422

@@ -17,6 +17,33 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlparse
+
+
+class _SameOriginTokenRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip X-Admin-Token if a redirect changes origin (CWE-522)."""
+
+    def __init__(self, expected_origin: str) -> None:
+        self._expected_origin = expected_origin
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        parsed = urlparse(newurl)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin != self._expected_origin:
+            redirected.remove_header("X-admin-token")
+            redirected.remove_header("X-Admin-Token")
+        return redirected
 
 
 class TargetError(RuntimeError):
@@ -47,7 +74,16 @@ class TargetClient:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            if self.e.admin_token:
+                parsed = urlparse(url)
+                origin = f"{parsed.scheme}://{parsed.netloc}"
+                opener = urllib.request.build_opener(
+                    _SameOriginTokenRedirectHandler(origin)
+                )
+                ctx = opener.open(req, timeout=timeout)
+            else:
+                ctx = urllib.request.urlopen(req, timeout=timeout)
+            with ctx as r:
                 return json.load(r)
         except urllib.error.HTTPError as exc:
             raise TargetError(f"{method} {url} -> HTTP {exc.code}") from exc

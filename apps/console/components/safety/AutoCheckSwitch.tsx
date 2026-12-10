@@ -17,6 +17,11 @@ import { usePolled } from "@/lib/live";
 
 const load = () => api.GET("/v1/auto-check");
 
+type SwitchActionState =
+  | { kind: "idle" }
+  | { kind: "submitting" }
+  | { kind: "refused"; message: string };
+
 export function AutoCheckSwitch({
   mode,
   targetProject,
@@ -28,29 +33,28 @@ export function AutoCheckSwitch({
   // The reply to a switch is shown until the next poll replaces it: the
   // poll is the truth, the reply is just newer for the next few seconds.
   const [fresh, setFresh] = useState<{ value: AutoCheck; over: AutoCheck | null } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState("");
+  const [action, setAction] = useState<SwitchActionState>({ kind: "idle" });
 
+  const busy = action.kind === "submitting";
+  const refused = action.kind === "refused" ? action.message : "";
   const state = fresh && fresh.over === data ? fresh.value : data;
   const minutes = Math.round((state?.every_s ?? 300) / 60);
 
   const flip = async (): Promise<void> => {
     if (!state) return;
-    setBusy(true);
-    setRefused("");
+    setAction({ kind: "submitting" });
     try {
       const { data: next, error } = await api.PUT("/v1/auto-check", {
         body: { enabled: !state.enabled },
       });
       if (error || !next) {
-        setRefused("The control plane refused the change.");
+        setAction({ kind: "refused", message: "The control plane refused the change." });
         return;
       }
       setFresh({ value: next, over: data });
+      setAction({ kind: "idle" });
     } catch {
-      setRefused("Cannot reach the Kavach control plane.");
-    } finally {
-      setBusy(false);
+      setAction({ kind: "refused", message: "Cannot reach the Kavach control plane." });
     }
   };
 

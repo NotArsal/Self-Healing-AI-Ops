@@ -19,6 +19,7 @@ import contextlib
 import math
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 import structlog
@@ -87,6 +88,14 @@ def sync_url(url: str) -> str:
     return url
 
 
+class StoreStatus(StrEnum):
+    """Explicit lifecycle state of the SQL incident store."""
+
+    UNINITIALIZED = "UNINITIALIZED"
+    CONNECTED = "CONNECTED"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
 class IncidentStore:
     """Incidents, risk decisions and hypotheses. Best-effort by design."""
 
@@ -96,6 +105,7 @@ class IncidentStore:
         self._engine: Engine | None = None
         self._sessions: sessionmaker[Session] | None = None
         self._echo = echo
+        self._status = StoreStatus.UNINITIALIZED
         self._reason = "not initialised"
 
     # --- lifecycle ----------------------------------------------------------
@@ -130,9 +140,11 @@ class IncidentStore:
                 self._ensure_app_id_columns(engine)
             self._engine = engine
             self._sessions = sessionmaker(engine, expire_on_commit=False)
+            self._status = StoreStatus.CONNECTED
             self._reason = ""
             return True
         except Exception as exc:
+            self._status = StoreStatus.UNAVAILABLE
             self._reason = f"{type(exc).__name__}: {exc}"
             logger.warning("incident store unavailable", error=self._reason)
             return False
@@ -154,8 +166,12 @@ class IncidentStore:
                         )
                     )
 
+    @property
+    def status(self) -> StoreStatus:
+        return self._status
+
     def available(self) -> bool:
-        return self._sessions is not None
+        return self._status is StoreStatus.CONNECTED and self._sessions is not None
 
     @property
     def unavailable_reason(self) -> str:
@@ -166,6 +182,7 @@ class IncidentStore:
             self._engine.dispose()
         self._engine = None
         self._sessions = None
+        self._status = StoreStatus.UNINITIALIZED
 
     @contextlib.contextmanager
     def _session(self) -> Iterator[Session | None]:

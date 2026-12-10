@@ -26,6 +26,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,13 @@ class BlastRadius:
             self._per_incident[incident_id] = self._per_incident.get(incident_id, 0) + 1
 
 
+class BreakerState(StrEnum):
+    """Explicit state of a per-target circuit breaker."""
+
+    CLOSED = "CLOSED"
+    OPEN = "OPEN"
+
+
 class CircuitBreaker:
     """Caps repeated healing of the same (app_id, service, fault_class)."""
 
@@ -150,6 +158,26 @@ class CircuitBreaker:
         key = (app_id, service or "?", fault_class or "?")
         with self._lock:
             self._window(key, now).append(now)
+
+    def state_for(
+        self,
+        service: str,
+        fault_class: str,
+        app_id: str = "",
+        now: datetime | None = None,
+    ) -> BreakerState:
+        """Return explicit CLOSED or OPEN breaker state for this key."""
+        now = now or datetime.now(UTC)
+        svc = service or "?"
+        fc = fault_class or "?"
+        keys = [(app_id, svc, fc)]
+        if app_id:
+            keys.append(("", svc, fc))
+        with self._lock:
+            for key in keys:
+                if len(self._window(key, now)) >= self.limits.heals_per_pair:
+                    return BreakerState.OPEN
+            return BreakerState.CLOSED
 
     def state(self) -> dict[str, int]:
         with self._lock:

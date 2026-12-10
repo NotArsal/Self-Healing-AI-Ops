@@ -11,6 +11,7 @@ control endpoints so remediation routes strictly to the affected app.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 from datetime import UTC, datetime
@@ -19,7 +20,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from kavach.config import Mode, Settings
 from kavach.onboarding.manifest import DENY_ALWAYS, Manifest
@@ -53,6 +54,11 @@ def _validate_http_url(value: str, field_name: str) -> str:
 def _origin_url(health_endpoint: str, path: str) -> str:
     parsed = urlparse(health_endpoint)
     return f"{parsed.scheme}://{parsed.netloc}{path}"
+
+
+def _is_loopback_host(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"}
 
 
 class RemediationPolicyConfig(BaseModel):
@@ -104,6 +110,7 @@ class TargetApp(BaseModel):
     chat_endpoint: str = ""
     config_endpoint: str = ""
     admin_token: str = ""
+    admin_token_env: str = ""
     compose_project: str = ""
     services: list[str] = Field(default_factory=lambda: ["backend"])
     target_path: str = ""
@@ -143,6 +150,68 @@ class TargetApp(BaseModel):
             return ""
         return _validate_http_url(v, "endpoint")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _restore_secret_ref(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("admin_token_env"):
+            pol = data.get("remediation_policy")
+            if isinstance(pol, dict) and pol.get("admin_token_env"):
+                copied = dict(data)
+                copied["admin_token_env"] = str(pol["admin_token_env"])
+                return copied
+        return data
+
+    @model_validator(mode="after")
+    def _validate_security_boundaries(self) -> TargetApp:
+        has_cred = bool(self.admin_token.strip() or self.admin_token_env.strip())
+        if has_cred:
+            for url in (
+                self.health_endpoint,
+                self.resolved_chat_endpoint(),
+                self.resolved_config_endpoint(),
+            ):
+                parsed = urlparse(url)
+                if parsed.scheme != "https" and not _is_loopback_host(url):
+                    raise ValueError(
+                        f"credential-bearing endpoint {url!r} must use https:// "
+                        f"unless targeting loopback"
+                    )
+
+        raw_log = self.log_source.strip()
+        if raw_log:
+            parsed_log = urlparse(raw_log)
+            if parsed_log.scheme in ("http", "https"):
+                h_parsed = urlparse(self.health_endpoint)
+                if (parsed_log.scheme, parsed_log.netloc) != (
+                    h_parsed.scheme,
+                    h_parsed.netloc,
+                ):
+                    raise ValueError(
+                        f"HTTP log_source {raw_log!r} must share origin with health_endpoint"
+                    )
+            elif parsed_log.scheme == "file" or "/" in raw_log or "\\" in raw_log:
+                if not self.target_path.strip():
+                    raise ValueError(
+                        "file-based log_source requires target_path to authorize directory scope"
+                    )
+                base_dir = Path(self.target_path).resolve()
+                cand = Path(parsed_log.path if parsed_log.scheme == "file" else raw_log)
+                resolved_cand = (
+                    (base_dir / cand).resolve()
+                    if not cand.is_absolute()
+                    else cand.resolve()
+                )
+                if not resolved_cand.is_relative_to(base_dir):
+                    raise ValueError(
+                        f"file-based log_source {raw_log!r} must stay under target_path"
+                    )
+        return self
+
+    def target_lock_key(self) -> str:
+        """Canonical identity for mutual exclusion across shared targets."""
+        cfg_host = urlparse(self.resolved_config_endpoint()).netloc
+        return f"{self.resolved_compose_project()}|{cfg_host}"
+
     def resolved_log_source(self) -> str:
         return self.log_source.strip() or self.app_id
 
@@ -166,13 +235,22 @@ class TargetApp(BaseModel):
             return list(self.remediation_policy.services)
         return list(self.services) if self.services else ["backend"]
 
+    def resolved_admin_token(self, fallback_token: str = "") -> str:
+        if self.admin_token:
+            return self.admin_token
+        if self.admin_token_env:
+            env_val = os.environ.get(self.admin_token_env, "")
+            if env_val:
+                return env_val
+        return fallback_token
+
     def to_client(self, fallback_token: str = "") -> TargetClient:
         return TargetClient(
             TargetEndpoints(
                 health=self.health_endpoint,
                 chat=self.resolved_chat_endpoint(),
                 config=self.resolved_config_endpoint(),
-                admin_token=self.admin_token or fallback_token,
+                admin_token=self.resolved_admin_token(fallback_token),
             )
         )
 
@@ -190,12 +268,15 @@ class TargetApp(BaseModel):
 
     def to_storage_dict(self) -> dict[str, Any]:
         """Serialisation for DB persistence. Never stores raw admin_token."""
+        pol_dict = self.remediation_policy.model_dump()
+        if self.admin_token_env:
+            pol_dict["admin_token_env"] = self.admin_token_env
         return {
             "app_id": self.app_id,
             "name": self.name,
             "health_endpoint": self.health_endpoint,
             "log_source": self.resolved_log_source(),
-            "remediation_policy": self.remediation_policy.model_dump(),
+            "remediation_policy": pol_dict,
             "chat_endpoint": self.chat_endpoint,
             "config_endpoint": self.config_endpoint,
             "compose_project": self.compose_project,
@@ -274,6 +355,7 @@ class AppRegistry:
         self._lock = threading.RLock()
         self._apps: dict[str, TargetApp] = {}
         self._default_id = default_id
+        self._overridden_ids: set[str] = set()
         for app in apps or []:
             self._apps[app.app_id] = app
             if not self._default_id:
@@ -312,10 +394,29 @@ class AppRegistry:
         with self._lock:
             if not replace and app.app_id in self._apps:
                 raise AppExistsError(f"target app {app.app_id!r} is already registered")
+            new_cfg = app.resolved_config_endpoint()
+            new_compose = app.resolved_compose_project()
+            for existing in self._apps.values():
+                if existing.app_id == app.app_id:
+                    continue
+                if (
+                    existing.resolved_config_endpoint() == new_cfg
+                    and existing.resolved_compose_project() == new_compose
+                ):
+                    raise AppExistsError(
+                        f"target app {app.app_id!r} aliases existing target {existing.app_id!r} "
+                        f"({new_compose} @ {new_cfg})"
+                    )
+            if replace and app.app_id in self._apps:
+                self._overridden_ids.add(app.app_id)
             self._apps[app.app_id] = app
             if not self._default_id:
                 self._default_id = app.app_id
             return app
+
+    def is_overridden(self, app_id: str) -> bool:
+        with self._lock:
+            return app_id in self._overridden_ids
 
     def find(self, app_id: str) -> TargetApp | None:
         with self._lock:

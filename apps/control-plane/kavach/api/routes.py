@@ -22,6 +22,8 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlparse
 
@@ -246,6 +248,16 @@ def _prometheus_ok(url: str) -> tuple[bool, str]:
         return False, str(exc)[:160]
 
 
+class ProbeCacheState(StrEnum):
+    """Explicit cache state of the non-blocking provider probe."""
+
+    COLD = "COLD"
+    PROBING = "PROBING"
+    FRESH = "FRESH"
+    STALE = "STALE"
+    STALE_REVALIDATING = "STALE_REVALIDATING"
+
+
 class ProviderCheck:
     """The model provider's `available()`, without letting it hang /v1/system.
 
@@ -269,6 +281,23 @@ class ProviderCheck:
         self._ok: bool | None = None
         self._at = float("-inf")
         self._running: threading.Event | None = None
+
+    def cache_state(self, now: float | None = None) -> ProbeCacheState:
+        with self._lock:
+            t = time.monotonic() if now is None else now
+            if self._ok is None:
+                return (
+                    ProbeCacheState.PROBING
+                    if self._running is not None
+                    else ProbeCacheState.COLD
+                )
+            if t - self._at < self.ttl_s:
+                return ProbeCacheState.FRESH
+            return (
+                ProbeCacheState.STALE_REVALIDATING
+                if self._running is not None
+                else ProbeCacheState.STALE
+            )
 
     def get(self, check: Callable[[], bool]) -> bool | None:
         """True or False once known; None while the first check is unanswered."""
@@ -506,6 +535,7 @@ async def register_app(
             chat_endpoint=body.chat_endpoint,
             config_endpoint=body.config_endpoint,
             admin_token=body.admin_token,
+            admin_token_env=body.admin_token_env,
             compose_project=body.compose_project,
             services=body.services,
             target_path=body.target_path,
@@ -614,6 +644,8 @@ async def run_loop(
     Returns 202 immediately; progress arrives on the WebSocket and the finished
     incident is readable at `/v1/incidents/{id}`.
     """
+    if app_id is not None and not app_id.strip():
+        raise HTTPException(status_code=422, detail="app_id cannot be blank")
     try:
         inc = (
             await runner.start(use_rca=rca)
@@ -719,6 +751,8 @@ async def approve(
     used_rca = runner.parked_used_rca(incident_id)
     try:
         inc = await runner.approve(incident_id)
+    except AppNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except NotAwaitingError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LoopBusyError as exc:
@@ -726,7 +760,9 @@ async def approve(
     except NoBaselineError as exc:
         raise HTTPException(status_code=412, detail=str(exc)) from exc
     return s.RunStarted(
-        incident_id=inc.incident_id, started_at=inc.detected_at,
+        incident_id=inc.incident_id,
+        app_id=inc.app_id or inc.project,
+        started_at=inc.detected_at,
         # Whether the approved re-run ACTUALLY used RCA, not a hardcoded True.
         # The re-run re-derives the plan the way it was first derived, so
         # claiming RCA ran when it did not would misreport the pipeline an
@@ -793,7 +829,16 @@ async def target_logs(
         cached = runner.telemetry_store.recent_lines(app_id, limit=limit)
         if cached:
             return cached
-        lines = await asyncio.to_thread(fetch_log_lines, app.resolved_log_source(), limit)
+        parsed_health = urlparse(app.health_endpoint)
+        allowed_origins = {f"{parsed_health.scheme}://{parsed_health.netloc}"}
+        allowed_dirs = (Path(app.target_path),) if app.target_path else ()
+        lines = await asyncio.to_thread(
+            fetch_log_lines,
+            app.resolved_log_source(),
+            limit,
+            allowed_origins=allowed_origins,
+            allowed_dirs=allowed_dirs,
+        )
         lines.reverse()
         return lines
     return await asyncio.to_thread(evidence.target_log_lines, tail=limit)
