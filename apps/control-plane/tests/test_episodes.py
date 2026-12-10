@@ -239,7 +239,7 @@ def test_the_rca_stage_shows_the_model_its_precedents(
 
     runner, _ = _runner(tmp_path, monkeypatch, None)
     monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
-        evidence=None, services=[], baseline=None))
+        evidence=None, services=[], baseline=None, source_files=[]))
     monkeypatch.setattr(runner, "baseline", lambda: (0.35, "test"))
     monkeypatch.setattr(runner, "baseline_doc", lambda: {})
     monkeypatch.setattr(runner.store, "episodes", lambda: [

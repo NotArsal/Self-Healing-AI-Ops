@@ -285,6 +285,9 @@ class Manifest(BaseModel):
     prompt_files: str = "*.txt"
     # ADR 0038: the RCA evidence frame for this target. Absent = simple-rag's.
     evidence: EvidenceContract | None = None
+    # ADR 0041 phase 3: target source files Kavach may READ as evidence,
+    # relative to the target repository. Absent = no code is ever read.
+    source_files: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def evidence_names_a_declared_service(self) -> Manifest:
@@ -307,6 +310,17 @@ class Manifest(BaseModel):
         if not suffix or any(c in suffix for c in "*?[]"):
             raise ValueError(f"prompt_files must end in a fixed file "
                              f"extension such as .txt or .md: {v!r}")
+        return v
+
+    @field_validator("source_files")
+    @classmethod
+    def source_files_stay_inside(cls, v: list[str]) -> list[str]:
+        bad = [f for f in v
+               if not f or f.startswith("/") or "\\" in f or ":" in f or "*" in f
+               or any(p in ("", ".", "..") for p in f.split("/"))]
+        if bad:
+            raise ValueError(f"source_files must be plain relative paths inside "
+                             f"the target repository, without '..' or globs: {bad}")
         return v
 
     @field_validator("faults")

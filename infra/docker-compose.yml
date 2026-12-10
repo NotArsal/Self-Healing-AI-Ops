@@ -182,6 +182,7 @@ services:
       # KAVACH_KAVACH_ROOT makes, and the same bug class as the P4 IndexError:
       # a path that only ever resolved on a host checkout.
       KAVACH_TARGET_PATH: /app/target
+      KAVACH_TARGET_SOURCE_PATH: /app/target-src
       # The target runs in its OWN compose project on the host network, so
       # `localhost` here would be this container. These are the host-visible
       # ports, reached through the gateway.
@@ -240,6 +241,12 @@ services:
       # target's safety policy and must never be able to widen it. TARGET_REPO
       # is relative to THIS directory (infra/), not the repository root.
       - ${TARGET_REPO:-../../Target_RAG-App}/kavach.yaml:/app/target/kavach.yaml:ro
+      # READ-ONLY, ADR 0041 phase 3. The whole repository rather than one
+      # folder, because binding a folder another target lacks would make
+      # Docker create it there. Only the manifest's `source_files:` list is
+      # ever opened (knowledge/code_evidence.py checks each path stays inside),
+      # and read-only means this can never change the target or its policy.
+      - ${TARGET_REPO:-../../Target_RAG-App}:/app/target-src:ro
       # READ-WRITE, and the only writable path Kavach has into the target.
       # `rollback_prompt` restores prompt files to their captured text, and
       # the target reads this same directory through its OWN read-only mount

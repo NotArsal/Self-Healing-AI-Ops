@@ -47,6 +47,7 @@ from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
+from kavach.knowledge.code_evidence import add_code_evidence
 from kavach.knowledge.episodes import add_precedents, fingerprint
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
@@ -722,12 +723,17 @@ class LoopRunner:
             # recorded leaves the frame byte-identical to before phase 2.
             # ponytail: reads every episode per diagnosis; index when they number thousands.
             found = add_precedents(frame, self.store.episodes())
+            # Phase 3: the declared source lines the evidence names. Read-only.
+            code = add_code_evidence(
+                frame, Path(s.target_source_path or s.target_path), manifest.source_files)
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
                     + (f"; {len(frame.problems)} collection problem(s)"
                        if frame.problems else "")
                     + (f"; {len(found)} precedent(s) from past incidents: "
-                       + ", ".join(i.name for i in found) if found else ""))
+                       + ", ".join(i.name for i in found) if found else "")
+                    + (f"; {len(code)} code excerpt(s): "
+                       + ", ".join(i.name for i in code) if code else ""))
             return diagnose(
                 frame, detection, s.confidence_threshold, llm=llm,
                 declared_services=services, prompt_path=prompt_path,
