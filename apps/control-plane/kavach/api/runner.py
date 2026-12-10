@@ -49,6 +49,7 @@ from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
 from kavach.knowledge.code_evidence import add_code_evidence
 from kavach.knowledge.episodes import add_precedents, fingerprint
+from kavach.knowledge.runbooks import best_runbook
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
@@ -856,6 +857,7 @@ class LoopRunner:
                         faults=faults,
                         application_service=app_service,
                         llm_latency_slo_s=latency_slo,
+                        runbook=self.runbook_plan,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot
@@ -1084,6 +1086,64 @@ class LoopRunner:
         self.audit.append("episode_recorded", incident_id=incident_id, actor="operator",
                           action_taken=episode["action_taken"], worked=worked)
         return episode
+
+    def promote(self, incident_id: str, action: str, params: dict[str, Any],
+                service: str) -> dict[str, Any]:
+        """A human promotes a resolved episode to a runbook (ADR 0041 phase 4).
+
+        Only an episode whose fix WORKED, and only to a registered action the
+        manifest allows. `restart_container` also needs a container from the
+        manifest's `restartable_containers`. Nothing executes here.
+        """
+        ep = self.store.episode(incident_id)
+        if ep is None:
+            raise LookupError(f"no episode recorded for {incident_id}")
+        if not ep.get("worked"):
+            raise ValueError(f"{incident_id}'s recorded fix did not work; "
+                             f"only a fix that worked can become a runbook")
+        if not registry.knows(action):
+            raise ValueError(f"{action!r} is not a catalogue action: {registry.names()}")
+        manifest = self.manifest()
+        if action not in manifest.allowed_actions:
+            raise ValueError(f"{action!r} is not in this target's allowed_actions")
+        if (action == "restart_container"
+                and params.get("container") not in manifest.restartable_containers):
+            raise ValueError(f"{params.get('container')!r} is not in the manifest's "
+                             f"restartable_containers: {manifest.restartable_containers}")
+        rb = {"incident_id": incident_id, "fingerprint": list(ep["fingerprint"]),
+              "action": action, "params": dict(params), "service": service}
+        rid = self.store.save_runbook(rb)
+        if rid is None:
+            raise RuntimeError("the incident store is unavailable; nothing was promoted")
+        self.audit.append("runbook_promoted", incident_id=incident_id, actor="operator",
+                          runbook_id=rid, action=action, params=dict(params))
+        return {**rb, "id": rid, "active": True}
+
+    def demote(self, runbook_id: int) -> None:
+        if not self.store.demote_runbook(runbook_id):
+            raise LookupError(f"no active runbook {runbook_id}")
+        self.audit.append("runbook_demoted", runbook_id=runbook_id, actor="operator")
+
+    def runbook_plan(self, items: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The loop's matcher: the closest active runbook, as a plan, or None.
+
+        The action's target is resolved NOW from the manifest, never from the
+        stored row, so a container since removed from `restartable_containers`
+        is refused when the action is built.
+        """
+        found = best_runbook(fingerprint(items), self.store.runbooks())
+        if found is None:
+            return None
+        rb, score = found
+        if rb["action"] == "restart_container":
+            manifest = self.manifest()
+            target: Any = {"container": rb["params"].get("container"),
+                           "compose_project": manifest.project.compose_project,
+                           "allowed": list(manifest.restartable_containers)}
+        else:
+            target = self.repair_values().get(rb["action"])
+        return {"id": rb["id"], "action": rb["action"], "service": rb["service"],
+                "target": target, "score": score, "from_incident": rb["incident_id"]}
 
     def reject(self, incident_id: str, reason: str) -> None:
         """A human refused the plan. The reason is required, and recorded.

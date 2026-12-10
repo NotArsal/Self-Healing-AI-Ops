@@ -144,6 +144,28 @@ class Episode(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class Runbook(Base):
+    """An episode a human promoted to ONE catalogue action (ADR 0041 phase 4).
+
+    Matched only above a strict similarity floor, and every plan it produces
+    waits for a human (`permit()`). Demoted, not deleted: `active=False` keeps
+    the record of what was once trusted.
+    """
+
+    __tablename__ = "runbooks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("episodes.incident_id", ondelete="CASCADE"), index=True)
+    fingerprint: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    action: Mapped[str] = mapped_column(String(64))
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    service: Mapped[str] = mapped_column(String(64), default="")
+    active: Mapped[bool] = mapped_column(default=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    demoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class LoopEvent(Base):
     """One timeline line, exactly as the console received it.
 

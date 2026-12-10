@@ -272,3 +272,61 @@ def container_logs(container: str, tail: int = 60) -> str:
     except Exception:          # evidence degrades, never fails
         return ""
     return raw.decode("utf-8", "replace")
+
+
+# --- restarting ONE target container (ADR 0042) -------------------------------
+#
+# The first time Kavach acts on a TARGET container rather than the sandbox, by
+# the owner's decision of 2026-12-10. Kept apart from `compose`/`exec_in` above,
+# whose sandbox-only guard is unchanged. This path does exactly one thing,
+# restart (unpausing first if paused), and refuses unless the container's own
+# compose label names the target's project, which `permit()` has already
+# checked against the manifest. The caller also limits it to the manifest's
+# `restartable_containers`.
+
+
+def check_target_labels(name: str, labels: dict[str, str], compose_project: str) -> None:
+    """Refuse a container that is not plainly the target's. Pure, so testable."""
+    project = labels.get("com.docker.compose.project", "")
+    # Kavach's own project and the sandbox are never a restart target.
+    if not compose_project or compose_project in ("kavach", SANDBOX_PROJECT):
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: {compose_project!r} is not a target project")
+    if project != compose_project:
+        raise DockerAdapterError(
+            f"refusing to restart {name!r}: it belongs to compose project "
+            f"{project or '(none)'!r}, not the target's {compose_project!r}")
+
+
+def target_container_state(name: str) -> dict[str, str]:
+    """Status, start time, image and compose project of one container. Read-only."""
+    import docker
+
+    client = docker.from_env()
+    try:
+        c = client.containers.get(name)
+        return {
+            "status": str(c.status),
+            "started_at": str(c.attrs.get("State", {}).get("StartedAt", "")),
+            "image": str(c.attrs.get("Image", "")),
+            "project": str((c.labels or {}).get("com.docker.compose.project", "")),
+        }
+    finally:
+        client.close()
+
+
+def restart_target_container(name: str, compose_project: str, timeout_s: int = 20) -> None:
+    """Restart one target container; unpause it first if it is paused."""
+    import docker
+
+    client = docker.from_env()
+    try:
+        c = client.containers.get(name)
+        check_target_labels(name, dict(c.labels or {}), compose_project)
+        if c.status == "paused":
+            c.unpause()
+        c.restart(timeout=timeout_s)
+    except docker.errors.DockerException as exc:
+        raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
+    finally:
+        client.close()

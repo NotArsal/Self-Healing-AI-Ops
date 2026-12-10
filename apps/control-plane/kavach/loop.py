@@ -25,7 +25,7 @@ import contextlib
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -355,6 +355,7 @@ def run_once(
     faults: list[str] | None = None,
     application_service: str = "backend",
     llm_latency_slo_s: float | None = None,
+    runbook: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -501,11 +502,12 @@ def run_once(
         # happening, for the human who receives the escalation. Its answer is
         # recorded and never acted on: this branch returns ESCALATED below
         # whatever it says, before any plan, permit or write exists.
+        unknown_rca = None
         if rca is not None:
             _notify(on_event, "diagnose", "started",
                     "unknown fault: asking the LLM for hypotheses for the human; "
                     "nothing will be executed")
-            rca_result = rca(pre_fast, detection, baseline_value)
+            rca_result = unknown_rca = rca(pre_fast, detection, baseline_value)
             inc.rca = rca_result.to_dict()
             inc.diagnosed_by = "llm_hypotheses"
             d = rca_result.diagnosis
@@ -531,10 +533,30 @@ def run_once(
                     approved=False,
                     detail="unknown-fault hypothesis for the human; never executed",
                 )
-        transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = reason
-        inc.outcome = "escalated without acting"
-        return inc
+        # A RUNBOOK (ADR 0041 phase 4): a human promoted an earlier episode to
+        # one catalogue action. A close enough fingerprint turns this unknown
+        # fault into a PROPOSAL classed RUNBOOK:<id>, which permit() always
+        # sends to a human. Matched on the same evidence the model just saw.
+        plan = None
+        if runbook is not None and unknown_rca is not None and unknown_rca.evidence:
+            plan = runbook([{"kind": i.kind, "name": i.name, "value": i.value,
+                             "expected": i.expected} for i in unknown_rca.evidence.items])
+        if plan is None:
+            transition(inc, IncidentStatus.ESCALATED)
+            inc.escalation_reason = reason
+            inc.outcome = "escalated without acting"
+            return inc
+        _notify(on_event, "diagnose", "ok",
+                f"matches runbook {plan['id']} (similarity {plan['score']:.2f}, "
+                f"promoted from {plan['from_incident']}): proposing {plan['action']}; "
+                f"a runbook plan always waits for a human")
+        detection = replace(
+            detection, fault_class=f"RUNBOOK:{plan['id']}",
+            fault_name=f"runbook {plan['id']} (from {plan['from_incident']})",
+            service=plan["service"], repair_target=plan["target"])
+        runbook_action: str | None = str(plan["action"])
+    else:
+        runbook_action = None
 
     inc.fault_class = detection.fault_class
     inc.fault_name = detection.fault_name
@@ -549,7 +571,10 @@ def run_once(
     # 3 times in 45 runs. The validator only accepts a class the detector
     # names, so a detector that still names it IS the re-check; asking the
     # model again only adds a chance to lose the approval.
-    if (approved is not None
+    if runbook_action is not None:
+        inc.diagnosed_by = "runbook"
+        inc.planned_action = runbook_action
+    elif (approved is not None
             and approved.fault_class == detection.fault_class
             and approved.service == detection.service):
         inc.rca = dict(approved.rca)
@@ -704,8 +729,13 @@ def run_once(
             params=dict(getattr(action, "target_settings", {}) or {}),
             compose_project=policy.compose_project,
             has_inverse=bool(getattr(action, "inverse_settings", None)),
-            confidence=diagnosis.get("confidence"),
-            diagnosis_class=str(diagnosis.get("fault_class") or ""),
+            # A runbook plan is the human's promoted decision, not the model's:
+            # no model confidence, and its class is RUNBOOK:<id>, which
+            # permit() always routes to a human. The hypothesis stays in rca.
+            confidence=(None if inc.diagnosed_by == "runbook"
+                        else diagnosis.get("confidence")),
+            diagnosis_class=(inc.fault_class or "" if inc.diagnosed_by == "runbook"
+                             else str(diagnosis.get("fault_class") or "")),
             operator_approved="" if mismatch else approved_from,
         )
         decision: Decision = safety.permit(request, policy)

@@ -206,3 +206,9 @@ def test_source_files_default_to_none_read() -> None:
 def test_source_files_cannot_leave_the_target(bad: str) -> None:
     with pytest.raises(ValueError, match="source_files"):
         Manifest.model_validate({**_good(), "source_files": ["backend/db.py", bad]})
+
+
+def test_no_container_is_restartable_unless_listed() -> None:
+    assert Manifest.model_validate(_good()).restartable_containers == []
+    with pytest.raises(ValueError, match="restartable_containers"):
+        Manifest.model_validate({**_good(), "restartable_containers": ["rag_db; rm -rf /"]})

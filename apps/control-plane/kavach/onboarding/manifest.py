@@ -288,6 +288,8 @@ class Manifest(BaseModel):
     # ADR 0041 phase 3: target source files Kavach may READ as evidence,
     # relative to the target repository. Absent = no code is ever read.
     source_files: list[str] = Field(default_factory=list)
+    # ADR 0042: the containers `restart_container` may restart. Absent = none.
+    restartable_containers: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def evidence_names_a_declared_service(self) -> Manifest:
@@ -321,6 +323,14 @@ class Manifest(BaseModel):
         if bad:
             raise ValueError(f"source_files must be plain relative paths inside "
                              f"the target repository, without '..' or globs: {bad}")
+        return v
+
+    @field_validator("restartable_containers")
+    @classmethod
+    def restartable_are_plain_names(cls, v: list[str]) -> list[str]:
+        bad = [c for c in v if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", c)]
+        if bad:
+            raise ValueError(f"restartable_containers must be container names: {bad}")
         return v
 
     @field_validator("faults")

@@ -241,6 +241,81 @@ def test_deny_action_with_no_recorded_inverse() -> None:
     assert failed(d, "inverse_recorded")
 
 
+# --- 5b. an action registered IRREVERSIBLE (ADR 0042): approval only -------
+
+
+def _irreversible_engine() -> SafetyEngine:
+    r = a_registry()
+    r.register("restart_target", FakeAction, MEDIUM, FakeAction, irreversible=True)
+    return SafetyEngine(r)
+
+
+def _restart(**kw: Any) -> ActionRequest:
+    return a_request(action="restart_target", has_inverse=False, **kw)
+
+
+_RESTART_POLICY = {"allowed_actions": frozenset({"rollback_config", "restart_target"})}
+
+
+@pytest.mark.parametrize("mode", ["AUTONOMOUS", "APPROVAL", "SIMULATION"])
+def test_an_irreversible_action_never_runs_without_a_human(mode: str) -> None:
+    d = _irreversible_engine().permit(_restart(), a_policy(mode=mode, **_RESTART_POLICY))
+    assert d.verdict is Verdict.REQUIRE_APPROVAL
+
+
+def test_an_approved_irreversible_action_runs() -> None:
+    d = _irreversible_engine().permit(_restart(operator_approved="INC-0"),
+                                      a_policy(mode="APPROVAL", **_RESTART_POLICY))
+    assert d.verdict is Verdict.ALLOW_AUTO
+    assert any(c.name == "inverse_recorded" and "cannot be undone" in c.detail
+               for c in d.checks)
+
+
+def test_an_approval_does_not_run_an_irreversible_action_in_simulation() -> None:
+    d = _irreversible_engine().permit(_restart(operator_approved="INC-0"),
+                                      a_policy(mode="SIMULATION", **_RESTART_POLICY))
+    assert d.verdict is Verdict.REQUIRE_APPROVAL
+
+
+def test_the_exception_is_only_for_actions_registered_irreversible() -> None:
+    """The undo rule is unchanged for everything else, approved or not."""
+    for approved in ("", "INC-0"):
+        d = _irreversible_engine().permit(
+            a_request(has_inverse=False, operator_approved=approved),
+            a_policy(mode="APPROVAL", **_RESTART_POLICY))
+        assert d.verdict is Verdict.DENY and failed(d, "inverse_recorded")
+
+
+def test_irreversible_does_not_skip_the_other_checks() -> None:
+    d = _irreversible_engine().permit(_restart(operator_approved="INC-0"),
+                                      a_policy(mode="APPROVAL"))   # not allow-listed
+    assert d.verdict is Verdict.DENY and failed(d, "allow_list")
+    d = _irreversible_engine().permit(
+        _restart(operator_approved="INC-0", diagnosis_class="UNKNOWN"),
+        a_policy(mode="APPROVAL", **_RESTART_POLICY))
+    assert d.verdict is Verdict.DENY and failed(d, "unknown_gate")
+
+
+# --- a runbook plan (ADR 0041 phase 4): always a human, whatever the tier ---
+
+
+@pytest.mark.parametrize("mode", ["AUTONOMOUS", "APPROVAL"])
+def test_a_runbook_plan_never_runs_unapproved_even_at_low(mode: str) -> None:
+    d = engine().permit(
+        a_request(action="restart_container", diagnosis_class="RUNBOOK:3",
+                  fault_class="RUNBOOK:3", confidence=None),
+        a_policy(mode=mode))
+    assert d.verdict is Verdict.REQUIRE_APPROVAL
+
+
+def test_an_approved_runbook_plan_runs() -> None:
+    d = engine().permit(
+        a_request(action="restart_container", diagnosis_class="RUNBOOK:3",
+                  confidence=None, operator_approved="INC-0"),
+        a_policy(mode="APPROVAL"))
+    assert d.verdict is Verdict.ALLOW_AUTO
+
+
 def test_an_action_without_an_inverse_cannot_be_registered() -> None:
     """Enforced at registration, so it fails in the test suite, not at 3 a.m."""
     r = ActionRegistry()

@@ -19,6 +19,7 @@ from __future__ import annotations
 from kavach.executor import (
     apply_patch,
     config_rollback,
+    container_restart,
     endpoint_switch,
     prompt_rollback,
 )
@@ -81,6 +82,17 @@ registry.register(
     risk_tier=HIGH,
     action_type=apply_patch.ApplyPatch,
     tier_is_fixed=True,
+)
+
+# `restart_container`, added 2026-12-10 (ADR 0042). The ONE action registered
+# irreversible: a restart has no inverse, so `permit()` runs it only on a human
+# approval, never automatically. MEDIUM so an approved restart can run at all.
+registry.register(
+    name=container_restart.ACTION_NAME,
+    builder=container_restart.build_restart,
+    risk_tier=MEDIUM,
+    action_type=container_restart.RestartContainer,
+    irreversible=True,
 )
 
 __all__ = ["registry"]
