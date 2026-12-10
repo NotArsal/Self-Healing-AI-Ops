@@ -17,6 +17,8 @@ export type StageTiming = {
   tookS: number;
   /** The stage's last status: ok, failed, info or started. */
   status: string;
+  /** How many lines the stage logged. With one, its length is not known. */
+  lines: number;
 };
 
 const at = (e: LoopEvent): number => Date.parse(e.at);
@@ -34,9 +36,11 @@ export function stageTimings(events: LoopEvent[]): StageTiming[] {
   const t0 = at(sorted[0]!);
   const first = new Map<string, LoopEvent>();
   const last = new Map<string, LoopEvent>();
+  const lines = new Map<string, number>();
   for (const e of sorted) {
     if (!first.has(e.stage)) first.set(e.stage, e);
     last.set(e.stage, e);
+    lines.set(e.stage, (lines.get(e.stage) ?? 0) + 1);
   }
   return [...first.entries()].map(([stage, start]) => {
     const end = last.get(stage)!;
@@ -45,6 +49,7 @@ export function stageTimings(events: LoopEvent[]): StageTiming[] {
       offsetS: (at(start) - t0) / 1000,
       tookS: (at(end) - at(start)) / 1000,
       status: end.status,
+      lines: lines.get(stage)!,
     };
   });
 }
@@ -53,6 +58,64 @@ export function stageTimings(events: LoopEvent[]): StageTiming[] {
 export function runSeconds(events: LoopEvent[]): number | null {
   const times = events.map(at).filter(Number.isFinite);
   return times.length ? (Math.max(...times) - Math.min(...times)) / 1000 : null;
+}
+
+/**
+ * A length as people read it: seconds from 1 s up, milliseconds below.
+ * Rounding to 0.1 s showed the gate's 16 ms as "0.0s", which reads as
+ * "did nothing". The number is the stored one, only the unit changes.
+ */
+export function duration(s: number): string {
+  if (s >= 1) return `${s.toFixed(1)}s`;
+  const ms = Math.round(s * 1000);
+  return ms < 1 ? "<1 ms" : `${ms} ms`;
+}
+
+/**
+ * The "Took" cell. A stage that logged one line has no length of its own, so
+ * none is invented: if the next stage began within a millisecond, the stage
+ * took under one; otherwise its length is unknown and shows as "—".
+ */
+export function tookLabel(s: StageTiming, next?: StageTiming): string {
+  if (s.lines > 1) return duration(s.tookS);
+  if (next && next.offsetS - s.offsetS < 0.001) return "<1 ms";
+  return "—";
+}
+
+export type RunSummary = {
+  /** From the diagnosis's last line to the safety gate's permit. */
+  decisionS: number | null;
+  /** The LLM call: diagnose's first line to its last, when it made one. */
+  llmS: number | null;
+  /** Detection plus verification: the time spent asking the app itself. */
+  appS: number | null;
+};
+
+/** Where the run's time went, from its stored lines only. */
+export function runSummary(events: LoopEvent[]): RunSummary {
+  const stages = new Map(stageTimings(events).map((t) => [t.stage, t]));
+  const lastAt = (stage: string): number | null => {
+    const ts = events.filter((e) => e.stage === stage).map(at).filter(Number.isFinite);
+    return ts.length ? Math.max(...ts) : null;
+  };
+  const diag = lastAt("diagnose");
+  const gate = lastAt("gate");
+  const d = stages.get("diagnose");
+  const app = ["detect", "verify"].map((k) => stages.get(k)).filter((t) => t && t.lines > 1);
+  return {
+    decisionS: diag !== null && gate !== null && gate >= diag ? (gate - diag) / 1000 : null,
+    llmS: d && d.lines > 1 && d.tookS > 0 ? d.tookS : null,
+    appS: app.length ? app.reduce((n, t) => n + t!.tookS, 0) : null,
+  };
+}
+
+/** The run this one carries out, when it is the second half of an approval. */
+export function approvedFrom(events: LoopEvent[]): string | null {
+  for (const e of events) {
+    const m = e.stage === "run" ? /APPROVED (INC-[0-9-]+)/.exec(e.message) : null;
+    if (m) return m[1]!;
+  }
+  return null;
 }
 
 export type ClassRow = {
