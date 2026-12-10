@@ -59,6 +59,7 @@ from collections import Counter, deque
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PLANE = ROOT / "apps" / "control-plane"
@@ -219,6 +220,38 @@ class Pacer:
                 self.heals.setdefault(fault_class, deque()).append(now)
 
 
+class AnswerRecorder:
+    """Passes every call to the real client and keeps each answer it returns.
+
+    Lives here so `verification/fast.py` is untouched: the check is judged
+    exactly as before, and the harness only keeps what it was shown.
+    """
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+        self.answers: list[str] = []
+
+    def ask(self, question: str) -> str:
+        answer = str(self._client.ask(question))
+        self.answers.append(answer)
+        return answer
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+
+def with_answers(result: dict[str, Any], answers: list[str],
+                 limit: int = 1500) -> dict[str, Any]:
+    """The check's own record, each case given the answer it was judged on.
+
+    Serial run, so answers arrive in case order. A case whose call raised has
+    no answer; `error` already says why, so its answer stays empty."""
+    it = iter(answers)
+    for case in result.get("cases", []):
+        case["answer"] = "" if case.get("error") else next(it, "")[:limit]
+    return result
+
+
 @dataclass
 class Run:
     fault_class: str
@@ -280,6 +313,11 @@ class Run:
     # It is now written from the log, scoped to this run's own incident.
     audit_recorded: bool = False
     error: str = ""
+    # The independent re-check, per case, with the answers it was judged on.
+    # ADDED 2026-12-10: LightRAG r2 rep 2 F07 (INC-20261210-091943) failed
+    # this check seconds after Kavach's own verification passed 3/3, and only
+    # `false_healing: true` was kept, so which case failed, and why, was lost.
+    independent_check: dict[str, Any] | None = None
 
     @property
     def diagnosis_correct(self) -> bool:
@@ -458,8 +496,10 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
         # verification, because a verification bug would otherwise hide
         # inside the number meant to detect it.
         if r.resolved:
-            independent = fast.run(client, FAST_SET, check_health=True)
+            recorder = AnswerRecorder(client)
+            independent = fast.run(cast(Any, recorder), FAST_SET, check_health=True)
             r.false_healing = not independent.passed
+            r.independent_check = with_answers(independent.to_dict(), recorder.answers)
     except Exception as exc:
         r.error = f"{type(exc).__name__}: {exc}"
         if may_have_executed and not spent:

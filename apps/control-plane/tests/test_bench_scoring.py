@@ -359,3 +359,23 @@ def test_localization_is_scored_against_the_targets_declared_service() -> None:
     for r in runs:
         r.expected_service = "fabric"
     assert all(r.localization_correct for r in runs)
+
+
+def test_the_independent_recheck_keeps_each_answer() -> None:
+    """LightRAG r2 rep 2 F07 lost which case failed; the record now keeps it."""
+    from harness.report import AnswerRecorder, with_answers
+
+    class Client:
+        def ask(self, q: str) -> str:
+            return f"answer to {q}"
+
+        def health(self) -> dict[str, Any]:
+            return {"status": "ok"}
+
+    rec = AnswerRecorder(Client())
+    assert rec.ask("q1") == "answer to q1" and rec.health() == {"status": "ok"}
+    rec.ask("q3")
+    out = with_answers({"cases": [{"case_id": "a", "error": ""},
+                                  {"case_id": "b", "error": "timeout"},
+                                  {"case_id": "c", "error": ""}]}, rec.answers)
+    assert [c["answer"] for c in out["cases"]] == ["answer to q1", "", "answer to q3"]
