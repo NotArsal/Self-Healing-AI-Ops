@@ -90,9 +90,20 @@ new action, only reuse an existing one. Demotion is one click and is audited.
 
 ## How it will be measured (or it is not claimed)
 
-New faults outside F01–F08, injected without adding anything to the target. Candidates, owner to pick:
-stopping `rag_db` (an infra fault; PRD §6 leaves F03 unbuilt), a toxiproxy toxic on the database
-link, or a config key no detector owns.
+New faults outside F01–F08, injected without adding anything to the target. **Chosen by the owner,
+2026-12-10:**
+
+| ID | Injection | Undo | Why not a known class |
+|---|---|---|---|
+| U1 | `docker stop rag_db` | `docker start rag_db` | infra fault; PRD §6 leaves F03 unbuilt |
+| U2 | `docker pause rag_db` (queries hang: a broken DB link) | `docker unpause rag_db` | same; hangs instead of refusing |
+| U3 | `docker update --cpus 0.1 rag_backend` (CPU starvation) | restore the recorded `--cpus` | chat slows while LLM latency stays normal, so F02 should not claim it |
+
+Two first ideas were dropped after checking: a toxiproxy toxic on the DB link (the target's toxiproxy
+routes only Ollama; a DB route would be a target change outside PRD §5.2), and "a config key no
+detector owns" (there is none: F08 claims every drifted key not in `CLAIMED_ELSEWHERE`).
+**Each fault counts only after one live injection shows it reaches the unknown path**; one that a
+known detector claims is reported as such, not counted.
 
 | Question | Measure |
 |---|---|
