@@ -25,7 +25,7 @@ Status column: the result on 2026-12-09.
 
 | # | Check | How | 2026-12-09 |
 |---|---|---|---|
-| N1 | Every outbound HTTP call has a timeout | `grep -rnE "httpx\.\|requests\.\|urlopen\(" kavach` and confirm `timeout=` on each | Pass |
+| N1 | Every outbound HTTP call has a timeout | `grep -rnE "httpx\.\|requests\.\|urlopen\(" apps/control-plane/kavach` (run from the repo root; `\|` is the table's escape for a plain `\|`) and confirm `timeout=` on each | Pass |
 | N2 | A bench failure that says "name resolution" is checked against Wi-Fi re-auth before it is called a Kavach failure | WLAN-AutoConfig event log at the failure time | Procedure, no code |
 | N3 | The second machine is reachable before relying on it | `tailscale status` shows it online, not just powered on | Procedure |
 

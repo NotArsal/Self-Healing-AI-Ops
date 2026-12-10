@@ -495,3 +495,15 @@ def test_a_declared_prompt_dir_with_no_captured_text_refuses_cleanly(
     with pytest.raises(ActionError):
         build_rollback_for_prompt_regression(
             "INC-1", None, values["rollback_prompt"])  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("by, use_rca", [("llm_rca", True), ("runbook", True),
+                                         ("deterministic", False)])
+def test_a_restored_plan_keeps_the_stage_that_produced_it(
+    tmp_path: Path, by: str, use_rca: bool,
+) -> None:
+    """Review of PR 9: a runbook plan is matched inside the RCA stage, so a
+    restored one approved without it would re-escalate instead of running."""
+    runner, _ = a_runner(tmp_path, parked_row(diagnosed_by=by))
+    runner.recover()
+    assert runner.parked_used_rca("INC-204636") is use_rca

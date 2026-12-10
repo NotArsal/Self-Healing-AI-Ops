@@ -70,6 +70,12 @@ def main(u: str) -> int:
     if u not in ("U1", "U2", "U3"):
         print(__doc__)
         return 2
+    # The faults stop/pause/cap simple-rag's own containers, so refuse when the
+    # configured target is another one (review of PR 9).
+    root = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(root), str(root / "apps" / "control-plane")]
+    from harness.inject import refuse_unless_simple_rag
+    refuse_unless_simple_rag("unknown_faults.py")
     if not healthy():
         print("target not healthy before injection; not starting")
         return 1

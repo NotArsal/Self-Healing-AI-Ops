@@ -58,11 +58,16 @@ def main() -> int:
     if not manifest.is_file():
         print(f"refused: {manifest} not found, so there is nothing to point at")
         return 1
+    # Parse first: a malformed manifest must leave the previous .env intact.
+    try:
+        project = yaml.safe_load(manifest.read_text(encoding="utf-8"))["project"]["compose_project"]
+    except (yaml.YAMLError, KeyError, TypeError) as exc:
+        print(f"refused: {manifest} has no readable project.compose_project ({exc})")
+        return 1
     env_file = ROOT / ".env"
     env_file.write_text(rewrite(env_file.read_text(encoding="utf-8"), name, edi),
                         encoding="utf-8", newline="\n")
     print(f".env now points at {name} ({edi / folder}).")
-    project = yaml.safe_load(manifest.read_text(encoding="utf-8"))["project"]["compose_project"]
     print(f"Start it, and stop any other target holding port 8000:\n"
           f"  cd \"{edi / folder}\" && docker compose -p {project} up -d")
     return 0

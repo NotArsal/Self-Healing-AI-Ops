@@ -72,20 +72,19 @@ export function duration(s: number): string {
 }
 
 /**
- * The "Took" cell. A stage that logged one line has no length of its own, so
- * none is invented: if the next stage began within a millisecond, the stage
- * took under one; otherwise its length is unknown and shows as "—".
+ * The "Took" cell. A stage that logged one line has no recorded start, so its
+ * length is unknown and shows as "—". The gap to the next stage does not
+ * measure it: validation, for one, runs before its only line is logged.
  */
-export function tookLabel(s: StageTiming, next?: StageTiming): string {
-  if (s.lines > 1) return duration(s.tookS);
-  if (next && next.offsetS - s.offsetS < 0.001) return "<1 ms";
-  return "—";
+export function tookLabel(s: StageTiming): string {
+  return s.lines > 1 ? duration(s.tookS) : "—";
 }
 
 export type RunSummary = {
   /** From the diagnosis's last line to the safety gate's permit. */
   decisionS: number | null;
-  /** The LLM call: diagnose's first line to its last, when it made one. */
+  /** RCA: diagnose's first line to its last, evidence collection included.
+   *  The stage events cannot isolate the model call itself. */
   llmS: number | null;
   /** Detection plus verification: the time spent asking the app itself. */
   appS: number | null;
@@ -101,11 +100,19 @@ export function runSummary(events: LoopEvent[]): RunSummary {
   const diag = lastAt("diagnose");
   const gate = lastAt("gate");
   const d = stages.get("diagnose");
-  const app = ["detect", "verify"].map((k) => stages.get(k)).filter((t) => t && t.lines > 1);
+  // Detection ends at its FIRST completion: on a runbook match it logs
+  // "failed", the diagnosis runs, then "ok", and that diagnosis is not the app.
+  const det = events.filter((e) => e.stage === "detect" && Number.isFinite(at(e)))
+    .sort((a, b) => at(a) - at(b));
+  const detEnd = det.find((e) => e.status !== "started");
+  const detectS = det.length > 1 && detEnd && detEnd !== det[0]
+    ? (at(detEnd) - at(det[0]!)) / 1000 : null;
+  const v = stages.get("verify");
+  const app = [detectS, v && v.lines > 1 ? v.tookS : null].filter((x): x is number => x !== null);
   return {
     decisionS: diag !== null && gate !== null && gate >= diag ? (gate - diag) / 1000 : null,
     llmS: d && d.lines > 1 && d.tookS > 0 ? d.tookS : null,
-    appS: app.length ? app.reduce((n, t) => n + t!.tookS, 0) : null,
+    appS: app.length ? app.reduce((n, t) => n + t, 0) : null,
   };
 }
 

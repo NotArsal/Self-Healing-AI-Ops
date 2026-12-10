@@ -17,7 +17,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 10.7
+    "median_latency_s": 10.515
   },
   "cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct": {
     "frames": 30,
@@ -37,7 +37,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 10.54
+    "median_latency_s": 10.325
   },
   "cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct": {
     "frames": 30,
@@ -57,7 +57,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 7.83
+    "median_latency_s": 7.81
   },
   "gemini:gemini-3.6-flash": {
     "frames": 30,
@@ -77,7 +77,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 10.8
+    "median_latency_s": 10.755
   },
   "gemini:gemma-4-26b-a4b-it": {
     "frames": 20,
@@ -97,7 +97,7 @@
       "F08": "0/3"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 175.36
+    "median_latency_s": 175.18
   },
   "gemini:gemma-4-31b-it": {
     "frames": 28,
@@ -117,7 +117,7 @@
       "F08": "5/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 41.48
+    "median_latency_s": 40.99
   },
   "groq:openai/gpt-oss-120b": {
     "frames": 30,
@@ -137,7 +137,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "29/29",
-    "median_latency_s": 3.6
+    "median_latency_s": 3.58
   },
   "groq:openai/gpt-oss-20b": {
     "frames": 30,
@@ -157,7 +157,7 @@
       "F08": "4/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 2.75
+    "median_latency_s": 2.745
   },
   "groq:qwen/qwen3.8-27b": {
     "frames": 30,
@@ -177,7 +177,7 @@
       "F08": "4/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 1.79
+    "median_latency_s": 1.735
   },
   "ollama:gemma4:e4b": {
     "frames": 30,
@@ -197,7 +197,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 14.52
+    "median_latency_s": 14.5
   },
   "ollama:llama3.2": {
     "frames": 30,
@@ -217,7 +217,7 @@
       "F08": "2/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 4.04
+    "median_latency_s": 4.035
   },
   "ollama:qwen2.5:7b-instruct": {
     "frames": 30,
@@ -237,7 +237,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 9.92
+    "median_latency_s": 9.8
   },
   "ollama:qwen3.5:0.8b": {
     "frames": 30,
@@ -257,7 +257,7 @@
       "F08": "0/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 2.46
+    "median_latency_s": 2.45
   },
   "ollama:qwen3.5:2b": {
     "frames": 30,
@@ -277,7 +277,7 @@
       "F08": "1/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 4.72
+    "median_latency_s": 4.705
   },
   "ollama:qwen3.5:4b": {
     "frames": 30,
@@ -297,7 +297,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 7.99
+    "median_latency_s": 7.975
   },
   "ollama:qwen3.5:9b": {
     "frames": 30,
@@ -317,7 +317,7 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 14.57
+    "median_latency_s": 14.565
   },
   "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
     "frames": 30,
@@ -337,6 +337,6 @@
       "F08": "6/6"
     },
     "replay_agrees_with_live": "n/a",
-    "median_latency_s": 60.83
+    "median_latency_s": 60.53
   }
 }

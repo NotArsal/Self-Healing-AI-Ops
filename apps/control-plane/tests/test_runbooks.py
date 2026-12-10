@@ -111,3 +111,17 @@ def test_the_matcher_plans_with_fresh_manifest_values(runner: Any) -> None:
     assert plan["target"] == {"container": "rag_db", "compose_project": "target_rag-app",
                               "allowed": ["rag_db"]}
     assert r.runbook_plan(items[:1]) is None, "a loose match is not a plan"
+
+
+def test_params_a_non_restart_action_would_ignore_are_refused(
+    runner: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 9: they were stored and audited, then never used."""
+    r, saved = runner
+    monkeypatch.setattr(r, "manifest", lambda: SimpleNamespace(
+        restartable_containers=[], allowed_actions=["rollback_config"],
+        project=SimpleNamespace(compose_project="target_rag-app")))
+    with pytest.raises(ValueError, match="takes no runbook parameters"):
+        r.promote("INC-U1", "rollback_config", {"rerank_threshold": 0.9}, "backend")
+    assert saved == []
+    assert r.promote("INC-U1", "rollback_config", {}, "backend")["id"] == 7

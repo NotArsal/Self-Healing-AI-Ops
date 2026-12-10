@@ -209,6 +209,10 @@ class IncidentStore:
         with self._session() as session:
             if session is None or not _write_incident(session, record):
                 return
+            # The parent row first: with no ORM relationship, SQLAlchemy may
+            # otherwise insert a Hypothesis before the incident it points to,
+            # and the whole outcome rolls back on the foreign key.
+            session.flush()
             if decision:
                 session.add(RiskDecision(
                     incident_id=incident_id,
@@ -301,8 +305,9 @@ class IncidentStore:
     def save_episode(self, episode: dict[str, Any]) -> bool:
         """Record or replace a human's resolution of one incident.
 
-        True only once the row is flushed: a missing incident (foreign key)
-        fails there, and `_session` swallows it, so `ok` stays False.
+        True only once the row is COMMITTED: a missing incident (foreign key)
+        or a failed commit raises inside the block, `_session` rolls back and
+        swallows it, so `ok` stays False and the caller never reports success.
         """
         ok = False
         with self._session() as session:
@@ -316,7 +321,7 @@ class IncidentStore:
                 note=str(episode.get("note") or ""),
                 hypothesis=json_safe(dict(episode.get("hypothesis") or {})),
             ))
-            session.flush()
+            session.commit()
             ok = True
         return ok
 
@@ -351,7 +356,7 @@ class IncidentStore:
                           action=str(rb["action"]), params=json_safe(dict(rb.get("params") or {})),
                           service=str(rb.get("service") or ""), active=True)
             session.add(row)
-            session.flush()
+            session.commit()        # the id is only reported once it is durable
             rid = row.id
         return rid
 
@@ -364,6 +369,7 @@ class IncidentStore:
             if row is not None and row.active:
                 row.active = False
                 row.demoted_at = datetime.now(UTC)
+                session.commit()    # a demotion that did not commit is not one
                 ok = True
         return ok
 

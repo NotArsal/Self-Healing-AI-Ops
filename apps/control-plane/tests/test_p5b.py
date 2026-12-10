@@ -378,7 +378,15 @@ class _FakeSession:
             raise RuntimeError("write failed")
         self.added.append(name)
 
+    def flush(self) -> None:
+        self.added.append("flush")
+
+    def merge(self, obj: Any) -> None:
+        self.add(obj)
+
     def commit(self) -> None:
+        if self.fail_on == "commit":
+            raise RuntimeError("commit failed")
         self.commits += 1
 
     def rollback(self) -> None:
@@ -404,5 +412,28 @@ def test_an_outcome_commits_in_one_transaction_or_not_at_all(fail_on: str) -> No
     if fail_on:
         assert (log[0].commits, log[0].rollbacks) == (0, 1)
     else:
-        assert log[0].added == ["Incident", "RiskDecision", "Hypothesis", "Hypothesis"]
+        # The incident is flushed before the rows that reference it.
+        assert log[0].added == ["Incident", "flush", "RiskDecision", "Hypothesis",
+                                "Hypothesis"]
         assert (log[0].commits, log[0].rollbacks) == (1, 0)
+
+
+def test_a_failed_commit_is_never_reported_as_saved() -> None:
+    """Review of PR 9: episode, runbook and demotion used to report success
+    before `_session` committed, so a failed commit still returned success and
+    the runner audited a change that was rolled back."""
+    from types import SimpleNamespace
+
+    store = IncidentStore("postgresql+psycopg://unused@127.0.0.1:1/none")
+    log: list[_FakeSession] = []
+
+    def failing() -> _FakeSession:
+        sess = _FakeSession(log, "commit")
+        sess.get = lambda *_: SimpleNamespace(active=True, demoted_at=None, id=1)  # type: ignore[method-assign,assignment]
+        return sess
+
+    store._sessions = failing  # type: ignore[assignment]
+    assert store.save_episode({"incident_id": "INC-1", "worked": True}) is False
+    assert store.save_runbook({"incident_id": "INC-1", "action": "restart_container"}) is None
+    assert store.demote_runbook(1) is False
+    assert all(s.rollbacks == 1 for s in log) and len(log) == 3

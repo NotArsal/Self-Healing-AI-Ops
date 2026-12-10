@@ -364,7 +364,10 @@ def corpus_reference(before: dict[str, Any], baseline: dict[str, Any] | None,
     an absence, not a corpus. Any other difference still fails.
     """
     fp = (baseline or {}).get("corpus_fingerprint") or {}
-    if not before.get("chunks") and fp.get("chunks") is not None:
+    # BOTH readings unreadable, not just one (review of PR 9): the two PromQL
+    # reads fail independently, and a real file count must not be replaced.
+    if (not before.get("chunks") and not before.get("files")
+            and fp.get("chunks") is not None):
         return ({"chunks": fp.get("chunks"), "files": fp.get("files")},
                 "the onboarding baseline (the before-reading was taken while "
                 "the corpus was unreadable)")

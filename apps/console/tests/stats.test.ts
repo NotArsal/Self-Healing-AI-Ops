@@ -68,8 +68,6 @@ describe("how a stage's length is shown", () => {
 
   it("never invents a length for a stage that logged one line", () => {
     const one = { stage: "plan", offsetS: 16.8, tookS: 0, status: "ok", lines: 1 };
-    expect(tookLabel(one, { ...one, stage: "repair", offsetS: 16.8 })).toBe("<1 ms");
-    expect(tookLabel(one, { ...one, stage: "repair", offsetS: 17.2 })).toBe("—");
     expect(tookLabel(one)).toBe("—");
     expect(tookLabel({ ...one, tookS: 0.044, lines: 2 })).toBe("44 ms");
   });
@@ -100,6 +98,17 @@ describe("where a run's time went", () => {
     expect(s.decisionS).toBeCloseTo(0.034, 3);
     expect(s.llmS).toBeCloseTo(3.117, 3);
     expect(s.appS).toBeCloseTo(13.635, 3);
+  });
+
+  it("leaves a runbook match's diagnosis out of the app's time", () => {
+    const rb = [
+      e("detect", "started", "30.000"),
+      e("detect", "failed", "32.000"),
+      e("diagnose", "started", "32.000"),
+      e("diagnose", "ok", "40.000"),
+      e("detect", "ok", "40.000"),
+    ];
+    expect(runSummary(rb).appS).toBeCloseTo(2, 3);
   });
 
   it("reports nothing it cannot measure", () => {

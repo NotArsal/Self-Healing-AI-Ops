@@ -392,7 +392,9 @@ class LoopRunner:
                     # than lapse it; approving re-checks the target first.
                     self._awaiting[incident_id] = {  # parked-ok: row stays AWAITING
                         "plan": plan,
-                        "use_rca": plan.diagnosed_by == "llm_rca",
+                        # A runbook plan is matched inside the RCA stage, so
+                        # approving it after a restart needs that stage too.
+                        "use_rca": plan.diagnosed_by in ("llm_rca", "runbook"),
                         "at": str(record.get("detected_at") or ""),
                     }
                     self.audit.append("approval_restored", incident_id=incident_id,
@@ -1110,6 +1112,13 @@ class LoopRunner:
                 and params.get("container") not in manifest.restartable_containers):
             raise ValueError(f"{params.get('container')!r} is not in the manifest's "
                              f"restartable_containers: {manifest.restartable_containers}")
+        # Every other action takes its target from the manifest/baseline when
+        # the plan is built (`runbook_plan`), so parameters given here would be
+        # stored and audited but never used: refuse them rather than promote a
+        # repair different from the one that will be proposed.
+        if action != "restart_container" and params:
+            raise ValueError(f"{action!r} takes no runbook parameters; its target "
+                             f"comes from the manifest and baseline, got {sorted(params)}")
         rb = {"incident_id": incident_id, "fingerprint": list(ep["fingerprint"]),
               "action": action, "params": dict(params), "service": service}
         rid = self.store.save_runbook(rb)

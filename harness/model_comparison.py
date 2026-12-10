@@ -36,6 +36,7 @@ import argparse
 import json
 import random
 import re
+import statistics
 import sys
 import time
 from collections import defaultdict
@@ -161,6 +162,10 @@ def sample(frames: dict[str, str], per_class: int) -> list[str]:
 # --- one call ----------------------------------------------------------------
 
 
+# What rca/evidence.py writes into EV-S02 for a target without a spec.
+LEGACY_S02 = "backend, db, frontend, toxiproxy, prometheus"
+
+
 def transient(error: str) -> bool:
     """A busy provider or a dropped network, not an answer from the model.
     HTTP 400 (e.g. Groq's `json_validate_failed`) is the model's own output
@@ -233,7 +238,8 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "per_class": per_class,
         "replay_agrees_with_live": (f"{sum(r['class'] == r['live_class'] for r in same_model)}"
                                     f"/{len(same_model)}" if same_model else "n/a"),
-        "median_latency_s": (sorted(r["latency_s"] for r in rows)[n // 2] if n else None),
+        "median_latency_s": (round(statistics.median(r["latency_s"] for r in rows), 3)
+                             if n else None),
     }
 
 
@@ -318,6 +324,12 @@ def main() -> int:
     if out.exists():
         for line in out.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
+            # Resuming with a different thinking setting would mix two
+            # configurations under one model in the summary.
+            if r["provider"] == "ollama" and bool(r.get("think_off")) != args.think_off:
+                print(f"refused: {out.name} holds rows with think_off="
+                      f"{bool(r.get('think_off'))}; use a separate --out for this setting")
+                return 2
             if not transient(r["error"]):
                 done.add((f"{r['provider']}:{r['model']}", r["incident_id"]))
 
@@ -338,6 +350,11 @@ def main() -> int:
             # carry the setting's list there, so this is the same for them.
             s02 = next((i.value for i in frame.items if i.eid == "EV-S02"), "")
             frame_services = {s.strip() for s in s02.split(",") if s.strip()} or services
+            # A spec-less frame shows the model evidence.py's fixed five-name
+            # list, but the live run validated against the configured services
+            # (review of PR 9), so replay keeps that narrower live constraint.
+            if s02 == LEGACY_S02:
+                frame_services = services
             # A rate limit, an overloaded model or the laptop's Wi-Fi dropping
             # (seen 3 times in the night bench, ~1 s each) is not the model's
             # answer: retry after 30 s and 60 s. Still failing, the frame is left

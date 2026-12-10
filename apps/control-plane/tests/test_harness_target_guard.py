@@ -21,15 +21,37 @@ if str(ROOT) not in sys.path:
 
 from harness.inject import refuse_unless_simple_rag  # noqa: E402
 
-FABRIC = ROOT.parent / "targets" / "fabric" / "kavach.yaml"
+# A repository-owned manifest, so CI runs both assertions without the Fabric
+# checkout (review of PR 9: the test used to skip there).
+MANIFEST = {   # the shape test_manifest.py validates
+    "apiVersion": "kavach/v1",
+    "project": {"name": "t", "compose_file": "./docker-compose.yml", "compose_project": "t_proj",
+                "git": {"base_branch": "dev", "ops_branch": "kavach/ops", "push": False,
+                        "protected_branches": ["main"]}},
+    "services": {"api": {"role": "application", "health": "http://x/healthz"}},
+    "slo": [{"name": "s", "expression": "up", "comparator": "<", "threshold": 1.0,
+             "window_s": 60}],
+    "verification": {"fast": {"set": "kavach/verification/fast_set.yaml"}},
+    "denied_mutations": ["embed_model_change", "data_delete", "database_drop",
+                         "scale_to_zero", "migration"],
+}
+EVIDENCE = {
+    "application_service": "api",
+    "application_note": "the service that serves /v1/chat",
+    "retrieval": False,
+    "metrics": {"chat_error_ratio": "< 0.05"},
+    "config_keys": ["max_tokens"],
+    "fast_case_expected": "PASS",
+    "fast_case_note": "no retrieval",
+    "health_expected": "ok",
+    "log_container": "t_api",
+}
 
 
 def test_refuses_a_target_that_declares_evidence_and_allows_one_that_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    if not FABRIC.is_file():
-        pytest.skip("Fabric checkout not beside this repository")
-    doc = yaml.safe_load(FABRIC.read_text(encoding="utf-8"))
+    doc: dict[str, object] = {**MANIFEST, "evidence": EVIDENCE}
     monkeypatch.setenv("KAVACH_TARGET_PATH", str(tmp_path))
     get_settings.cache_clear()
     try:

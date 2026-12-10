@@ -605,9 +605,11 @@ export function ApprovalPanel({
             className="k-mono-sm"
             style={{ margin: "2px 0 0", overflowWrap: "anywhere" }}
           >
-            {action
-              ? `${action.action}: ${JSON.stringify(action.inverse_settings)} → ${JSON.stringify(action.requested_settings)}`
-              : "none"}
+            {!action
+              ? "none"
+              : action.action === "restart_container"
+                ? `${action.action}: ${JSON.stringify(action.requested_settings)}. Cannot be undone: a restart has no inverse (ADR 0042).`
+                : `${action.action}: ${JSON.stringify(action.inverse_settings)} → ${JSON.stringify(action.requested_settings)}`}
           </p>
         </div>
 
@@ -618,7 +620,9 @@ export function ApprovalPanel({
           <p className="k-sm k-muted" style={{ margin: "2px 0 0" }}>
             {action?.action === "apply_patch"
               ? "Passed. The patch was applied to an isolated copy of the app and its test questions passed before this plan reached you."
-              : "Not tried in a sandbox. Only AI-written patches are; this repair restores a recorded value, and is checked against the test questions and undone if they fail."}
+              : action?.action === "restart_container"
+                ? "Not tried in a sandbox. A restart is checked against the test questions afterwards, but cannot be undone if they fail; the incident is escalated instead."
+                : "Not tried in a sandbox. Only AI-written patches are; this repair restores a recorded value, and is checked against the test questions and undone if they fail."}
           </p>
         </div>
 

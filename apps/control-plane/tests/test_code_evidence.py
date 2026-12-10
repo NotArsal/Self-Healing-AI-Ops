@@ -138,3 +138,41 @@ def test_the_rca_stage_shows_the_model_the_declared_code(
 
     assert seen[0].by_id("EV-K01") is not None
     assert any("1 code excerpt" in e for e in events)
+
+
+# --- review of PR 9 ----------------------------------------------------------
+
+
+def test_a_secret_continued_on_the_next_line_is_redacted(tmp_path: Path) -> None:
+    (tmp_path / "cfg.py").write_text(
+        'import x\nDB_PASSWORD = (\n    "hunter2"\n)\nAPI_KEY = "k-1" + \\n    "k-2"\n'
+        'name = "kept"\nraise OperationalError\n', encoding="utf-8")
+    (e,) = code_excerpts([_item("log", "l", "x: OperationalError")], tmp_path,
+                         ["cfg.py"], context=8)
+    assert "hunter2" not in e["text"] and "k-1" not in e["text"] and "k-2" not in e["text"]
+    assert '"kept"' in e["text"], "a line outside any credential expression is untouched"
+
+
+def test_an_unreadable_declared_file_is_skipped_not_fatal(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = Path.read_text
+
+    def read(self: Path, *a: Any, **k: Any) -> str:
+        if self.name == "rag.py":
+            raise PermissionError("denied")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    found = code_excerpts(U1_LOGS + F06_DRIFT, repo, FILES, context=2)
+    assert [e["file"] for e in found] == ["backend/db.py"]
+
+
+def test_excerpts_are_bounded_in_size_not_only_in_lines(tmp_path: Path) -> None:
+    from kavach.knowledge.code_evidence import MAX_LINE_CHARS, MAX_TOTAL_CHARS
+
+    long = "x" * 100_000
+    (tmp_path / "big.py").write_text(f'raise OperationalError("{long}")\n', encoding="utf-8")
+    (e,) = code_excerpts([_item("log", "l", "x: OperationalError")], tmp_path, ["big.py"])
+    assert len(e["text"]) <= MAX_LINE_CHARS + 40
+    assert len(e["text"]) + len(e["term"]) <= MAX_TOTAL_CHARS

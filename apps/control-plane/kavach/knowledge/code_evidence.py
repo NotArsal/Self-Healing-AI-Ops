@@ -24,6 +24,10 @@ from kavach.rca.evidence import EvidenceFrame, EvidenceItem
 # inside Groq's free-tier 8K tokens per minute.
 MAX_EXCERPTS = 3
 CONTEXT = 8
+# Size caps, not only line counts (review of PR 9): one minified or generated
+# line would otherwise carry any amount of text to the model.
+MAX_LINE_CHARS = 240
+MAX_TOTAL_CHARS = 6000
 # "2026-12-10 09:09:28 [ERROR] db: Failed to get connection from pool: {e}"
 _ERROR_MESSAGE = re.compile(r"\[(?:ERROR|CRITICAL)\]\s+[\w.]+:\s+([^:{]{8,}?)\s*(?::|$)")
 # A line that names a credential has every string literal on it blanked, so a
@@ -60,8 +64,48 @@ def _declared(root: Path, rel: str) -> Path | None:
     return path if path.is_relative_to(base) and path.is_file() else None
 
 
-def _redact(line: str) -> str:
-    return _LITERAL.sub('"<redacted>"', line) if _SECRET_LINE.search(line) else line
+_CONTINUES = ("=", "(", "[", "{", ",", "\\")
+
+
+def _redact_all(lines: list[str]) -> list[str]:
+    """Blank every string literal in a credential expression, continuations included.
+
+    A line naming a credential starts the expression. It continues while a
+    bracket opened in it is still open, or while a line ends in `=`, `(`, `[`,
+    `{`, `,` or a backslash, so `password = (` with the value on the next line
+    is redacted too (review of PR 9).
+    """
+    out: list[str] = []
+    depth, cont = 0, False
+    for line in lines:
+        if _SECRET_LINE.search(line) or depth > 0 or cont:
+            out.append(_LITERAL.sub('"<redacted>"', line))
+            bare = _LITERAL.sub("", line)
+            depth = max(0, depth + sum(bare.count(c) for c in "([{")
+                        - sum(bare.count(c) for c in ")]}"))
+            cont = bare.rstrip().endswith(_CONTINUES)
+        else:
+            out.append(line)
+    return out
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + " ...[clipped]"
+
+
+def _sources(root: Path, files: list[str]) -> dict[str, list[str]]:
+    """Each declared, readable file, already redacted. An unreadable one is
+    skipped, never fatal: code evidence is optional to a diagnosis."""
+    out: dict[str, list[str]] = {}
+    for rel in files:
+        p = _declared(root, rel)
+        if p is None:
+            continue
+        try:
+            out[rel] = _redact_all(p.read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            continue
+    return out
 
 
 def code_excerpts(
@@ -69,9 +113,9 @@ def code_excerpts(
     max_excerpts: int = MAX_EXCERPTS, context: int = CONTEXT,
 ) -> list[dict[str, Any]]:
     """The first declared line naming each term, +-`context` lines, no overlaps."""
-    sources = {rel: p.read_text(encoding="utf-8", errors="replace").splitlines()
-               for rel in files if (p := _declared(root, rel)) is not None}
+    sources = _sources(root, files)
     out: list[dict[str, Any]] = []
+    total = 0
     for term in search_terms(evidence):
         if len(out) >= max_excerpts:
             break
@@ -84,7 +128,12 @@ def code_excerpts(
             continue   # its window would overlap an excerpt already taken
         lines = sources[rel]
         lo, hi = max(1, n - context), min(len(lines), n + context)
-        text = "\n".join(f"{i}: {_redact(lines[i - 1])}" for i in range(lo, hi + 1))
+        text = "\n".join(f"{i}: {_clip(lines[i - 1], MAX_LINE_CHARS)}"
+                         for i in range(lo, hi + 1))
+        term = _clip(term, MAX_LINE_CHARS)
+        if total + len(text) + len(term) > MAX_TOTAL_CHARS:
+            break
+        total += len(text) + len(term)
         out.append({"file": rel, "line": n, "term": term, "text": text})
     return out
 

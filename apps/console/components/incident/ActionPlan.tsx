@@ -226,7 +226,9 @@ export function ActionPlan({
       return {
         icon: "check",
         color: "var(--k-risk-low)",
-        label: "Executed, with the inverse recorded before the write",
+        label: action.action === "restart_container"
+          ? "Executed; a restart has no inverse"
+          : "Executed, with the inverse recorded before the write",
       };
     }
     return {

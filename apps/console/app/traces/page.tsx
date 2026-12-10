@@ -200,7 +200,7 @@ export default function TracesPage() {
                     type="button"
                     onClick={() => setPicked(parent)}
                     className="k-mono-sm"
-                    style={{ background: "none", border: 0, padding: 0, color: "var(--k-text)", textDecoration: "underline", cursor: "pointer" }}
+                    style={{ background: "none", border: 0, padding: 0, minHeight: 40, color: "var(--k-text)", textDecoration: "underline", cursor: "pointer" }}
                   >
                     {parent}
                   </button>
@@ -230,7 +230,7 @@ export default function TracesPage() {
                             <span aria-hidden="true" className="k-muted">
                               {bar(s.tookS, total ?? 0)}
                             </span>{" "}
-                            {tookLabel(s, stages[i + 1])}
+                            {tookLabel(s)}
                           </td>
                           <td style={{ ...TD, whiteSpace: "nowrap" }}>
                             <span style={{ color: look.colour, display: "inline-flex", gap: 6, alignItems: "center" }}>
@@ -253,7 +253,7 @@ export default function TracesPage() {
                 <p className="k-sm k-num" style={{ margin: "var(--k-space-2) 0 0" }}>
                   {[
                     summary.decisionS !== null && `Diagnosis to safety-gate decision: ${duration(summary.decisionS)}`,
-                    summary.llmS !== null && `LLM diagnosis: ${duration(summary.llmS)}`,
+                    summary.llmS !== null && `RCA (evidence + LLM): ${duration(summary.llmS)}`,
                     summary.appS !== null && `Asking the app (detect + verify): ${duration(summary.appS)}`,
                   ]
                     .filter(Boolean)

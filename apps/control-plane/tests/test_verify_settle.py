@@ -62,3 +62,10 @@ def test_no_baseline_keeps_the_strict_comparison() -> None:
 def test_a_real_change_still_fails_against_the_baseline() -> None:
     ref, _ = corpus_reference({"chunks": 0.0, "files": 0.0}, BASE)
     assert ref != {"chunks": 12.0, "files": 1.0}
+
+
+def test_a_real_reading_is_never_replaced_by_the_baseline() -> None:
+    """Review of PR 9: chunks missing but files read as 3 used to swap BOTH for
+    the baseline, so a file count changing 3 -> 2 passed."""
+    before = {"chunks": None, "files": 3.0}
+    assert corpus_reference(before, BASE) == (before, "before the repair")
