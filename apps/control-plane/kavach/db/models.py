@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -46,6 +46,7 @@ class Incident(Base):
     __tablename__ = "incidents"
 
     incident_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(128), index=True, default="")
     project: Mapped[str] = mapped_column(String(128), index=True)
     status: Mapped[str] = mapped_column(String(32), index=True)
 
@@ -72,6 +73,7 @@ class Incident(Base):
 
     __table_args__ = (
         Index("ix_incidents_project_detected", "project", "detected_at"),
+        Index("ix_incidents_app_id_detected", "app_id", "detected_at"),
     )
 
 
@@ -139,8 +141,62 @@ class LoopEvent(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     incident_id: Mapped[str] = mapped_column(String(64), index=True)
+    app_id: Mapped[str] = mapped_column(String(128), index=True, default="")
     seq: Mapped[int] = mapped_column(Integer)
     at: Mapped[str] = mapped_column(String(40))
     stage: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(16))
     message: Mapped[str] = mapped_column(Text, default="")
+
+
+class TargetAppRecord(Base):
+    """Registered target applications so API registrations survive restarts."""
+
+    __tablename__ = "target_apps"
+
+    app_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    health_endpoint: Mapped[str] = mapped_column(Text)
+    log_source: Mapped[str] = mapped_column(String(256), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    remediation_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+
+class LogChunkRecord(Base):
+    """Ingested target log chunks, isolated by `app_id`."""
+
+    __tablename__ = "log_chunks"
+
+    chunk_id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(128), index=True)
+    source: Mapped[str] = mapped_column(String(256), default="")
+    digest: Mapped[str] = mapped_column(String(64), index=True)
+    ingested_at: Mapped[str] = mapped_column(String(40), index=True)
+    lines: Mapped[list[str]] = mapped_column(JSONB, default=list)
+
+    __table_args__ = (
+        Index("ix_log_chunks_app_ingested", "app_id", "ingested_at"),
+    )
+
+
+class RagRetrievalRecord(Base):
+    """RAG and log-chunk retrieval records, isolated by `app_id`."""
+
+    __tablename__ = "rag_retrievals"
+
+    retrieval_id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(64), default="log_rag")
+    query: Mapped[str] = mapped_column(Text, default="")
+    chunks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    sources: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    retrieved_at: Mapped[str] = mapped_column(String(40), index=True)
+
+    __table_args__ = (
+        Index("ix_rag_retrievals_app_retrieved", "app_id", "retrieved_at"),
+    )

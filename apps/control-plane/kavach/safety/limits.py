@@ -92,14 +92,16 @@ class BlastRadius:
 
 
 class CircuitBreaker:
-    """Caps repeated healing of the same (service, fault_class)."""
+    """Caps repeated healing of the same (app_id, service, fault_class)."""
 
     def __init__(self, limits: Limits | None = None) -> None:
         self.limits = limits or Limits()
-        self._heals: dict[tuple[str, str], deque[datetime]] = {}
+        self._heals: dict[tuple[str, str, str], deque[datetime]] = {}
         self._lock = threading.Lock()
 
-    def _window(self, key: tuple[str, str], now: datetime) -> deque[datetime]:
+    def _window(
+        self, key: tuple[str, str, str], now: datetime
+    ) -> deque[datetime]:
         times = self._heals.setdefault(key, deque())
         cutoff = now - self.limits.breaker_window
         while times and times[0] < cutoff:
@@ -107,33 +109,51 @@ class CircuitBreaker:
         return times
 
     def check(
-        self, service: str, fault_class: str, now: datetime | None = None
+        self,
+        service: str,
+        fault_class: str,
+        now: datetime | None = None,
+        app_id: str = "",
     ) -> tuple[bool, str]:
         now = now or datetime.now(UTC)
-        key = (service or "?", fault_class or "?")
+        svc = service or "?"
+        fc = fault_class or "?"
+        keys = [(app_id, svc, fc)]
+        if app_id:
+            keys.append(("", svc, fc))
         with self._lock:
-            times = self._window(key, now)
-            if len(times) >= self.limits.heals_per_pair:
-                minutes = int(self.limits.breaker_window.total_seconds() // 60)
-                return False, (
-                    f"circuit breaker OPEN for {key[1]} on {key[0]}: "
-                    f"{len(times)} heals in {minutes} min, limit "
-                    f"{self.limits.heals_per_pair}. A repair that keeps being "
-                    f"needed is not repairing the cause"
-                )
+            for key in keys:
+                times = self._window(key, now)
+                if len(times) >= self.limits.heals_per_pair:
+                    minutes = int(self.limits.breaker_window.total_seconds() // 60)
+                    scope_label = f" ({key[0]})" if key[0] else ""
+                    return False, (
+                        f"circuit breaker OPEN for {fc} on {svc}{scope_label}: "
+                        f"{len(times)} heals in {minutes} min, limit "
+                        f"{self.limits.heals_per_pair}. A repair that keeps being "
+                        f"needed is not repairing the cause"
+                    )
+            primary_times = self._window(keys[0], now)
             return True, (
-                f"{len(times)}/{self.limits.heals_per_pair} heals for "
-                f"{key[1]} on {key[0]} in window"
+                f"{len(primary_times)}/{self.limits.heals_per_pair} heals for "
+                f"{fc} on {svc} in window"
             )
 
     def record(
-        self, service: str, fault_class: str, now: datetime | None = None
+        self,
+        service: str,
+        fault_class: str,
+        now: datetime | None = None,
+        app_id: str = "",
     ) -> None:
         now = now or datetime.now(UTC)
-        key = (service or "?", fault_class or "?")
+        key = (app_id, service or "?", fault_class or "?")
         with self._lock:
             self._window(key, now).append(now)
 
     def state(self) -> dict[str, int]:
         with self._lock:
-            return {f"{s}/{f}": len(t) for (s, f), t in self._heals.items()}
+            return {
+                f"{a + ':' if a else ''}{s}/{f}": len(t)
+                for (a, s, f), t in self._heals.items()
+            }

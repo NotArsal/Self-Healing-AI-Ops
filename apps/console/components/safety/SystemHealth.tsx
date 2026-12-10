@@ -15,7 +15,7 @@
 import { Icon, type IconName } from "../ui/Icon";
 import { formatSnapshotAge } from "../ui/Page";
 import { OkText, StatePill } from "../ui/pills";
-import type { FleetMetrics, Incident, System } from "@/lib/api";
+import type { FleetMetrics, Incident, System, TargetApp } from "@/lib/api";
 import { classifyProbe, deriveTargetHealth, type HealthSeverity } from "@/lib/dashboard";
 
 const SEVERITY_STYLE: Record<
@@ -158,6 +158,8 @@ export function SystemHealth({
   stale = false,
   lastReceivedAt = "",
   viewedAppLabel,
+  activeTarget = null,
+  onPollTarget,
   onRetry,
 }: {
   system: System | null;
@@ -167,8 +169,147 @@ export function SystemHealth({
   stale?: boolean;
   lastReceivedAt?: string;
   viewedAppLabel?: string;
+  activeTarget?: TargetApp | null;
+  onPollTarget?: (appId: string) => void;
   onRetry?: () => void;
 }) {
+  const isSecondaryTarget = Boolean(
+    activeTarget && (!system || activeTarget.app_id !== system.project),
+  );
+  if (isSecondaryTarget && activeTarget) {
+    const h = activeTarget.health;
+    const sevKey: HealthSeverity = !h
+      ? "Unavailable"
+      : h.healthy
+        ? "Healthy"
+        : "Critical";
+    const sevStyle = SEVERITY_STYLE[sevKey];
+    const sevText = !h ? "Pending poll" : h.healthy ? "Healthy" : "Critical";
+    const metricEntries = Object.entries(h?.metrics ?? {});
+
+    return (
+      <section
+        aria-labelledby="health-heading"
+        style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-4)" }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: "var(--k-space-2)",
+            }}
+          >
+            <h2 id="health-heading">Live health</h2>
+            <span className="k-xs k-faint">selected target</span>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--k-space-2)",
+            }}
+          >
+            <h3>{activeTarget.name}</h3>
+            <span
+              className="k-xs"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "2px 10px",
+                borderRadius: "var(--k-radius-sm)",
+                color: sevStyle.fg,
+                background: sevStyle.bg,
+                border: `1px solid color-mix(in srgb, ${sevStyle.fg} 30%, transparent)`,
+              }}
+            >
+              <Icon name={sevStyle.icon} />
+              {sevText}
+            </span>
+          </div>
+          <p className="k-xs k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+            {h
+              ? h.error ||
+                `${h.status_detail || "ok"}${h.latency_ms != null ? ` · ${h.latency_ms}ms` : ""}`
+              : "Not yet polled via /v1/monitor/poll."}
+            {h?.checked_at ? ` · Checked ${h.checked_at.slice(11, 19)} UTC` : ""}
+          </p>
+          {onPollTarget && (
+            <div>
+              <button
+                type="button"
+                className="k-xs"
+                onClick={() => onPollTarget(activeTarget.app_id)}
+                style={{
+                  minHeight: 32,
+                  padding: "0 10px",
+                  borderRadius: "var(--k-radius-sm)",
+                  border: "1px solid var(--k-border-strong)",
+                  background: "var(--k-surface-raised)",
+                  color: "var(--k-text)",
+                }}
+              >
+                Poll {activeTarget.app_id}
+              </button>
+            </div>
+          )}
+          <dl
+            className="k-mono-sm"
+            style={{
+              margin: "2px 0 0",
+              display: "grid",
+              gridTemplateColumns: "auto minmax(0, 1fr)",
+              gap: "2px var(--k-space-2)",
+            }}
+          >
+            <dt className="k-faint">app_id</dt>
+            <dd style={{ margin: 0 }}>{activeTarget.app_id}</dd>
+            <dt className="k-faint">health</dt>
+            <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
+              {activeTarget.health_endpoint}
+            </dd>
+            <dt className="k-faint">log_source</dt>
+            <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
+              {activeTarget.log_source}
+            </dd>
+            <dt className="k-faint">policy</dt>
+            <dd style={{ margin: 0 }}>
+              {activeTarget.remediation_policy.mode}
+            </dd>
+            <dt className="k-faint">allowed</dt>
+            <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
+              {activeTarget.remediation_policy.allowed_actions.length > 0
+                ? activeTarget.remediation_policy.allowed_actions.join(", ")
+                : "none"}
+            </dd>
+          </dl>
+        </div>
+
+        {metricEntries.length > 0 && (
+          <div>
+            <h3 style={{ marginBottom: 6 }}>Scoped metrics · {activeTarget.app_id}</h3>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "var(--k-space-2)",
+              }}
+            >
+              {metricEntries.map(([k, v]) => (
+                <Readout key={k} label={k} value={v === null ? null : String(v)} />
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   if (!system && error) {
     return (
       <section aria-labelledby="health-heading" className="k-card" style={{ minWidth: 0 }}>

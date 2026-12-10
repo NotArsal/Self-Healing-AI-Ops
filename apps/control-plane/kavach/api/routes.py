@@ -38,8 +38,16 @@ from kavach.api.runner import (
     NoBaselineError,
     NotAwaitingError,
 )
+from kavach.apps.registry import (
+    AppExistsError,
+    AppNotFoundError,
+    RemediationPolicyConfig,
+    TargetApp,
+)
 from kavach.config import Settings, get_settings
+from kavach.ingestion.logs import fetch_log_lines
 from kavach.llm import providers
+from kavach.monitoring import AppHealthSnapshot
 from kavach.onboarding import preflight
 from kavach.onboarding.baseline import _promql
 from kavach.rca import evidence
@@ -48,6 +56,7 @@ from kavach.target import TargetError
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["console"])
+compat_router = APIRouter(tags=["multi-target"], include_in_schema=False)
 
 # One runner per process, created on first use. The settings it needs are
 # cached, so this is the same object for the life of the process.
@@ -146,6 +155,7 @@ def incident_out(inc: loop.Incident, parked: bool = False) -> s.IncidentOut:
     after = inc.corpus_after or None
     return s.IncidentOut(
         incident_id=inc.incident_id,
+        app_id=inc.app_id or inc.project,
         project=inc.project,
         status=str(inc.status),
         detected_at=inc.detected_at,
@@ -172,10 +182,54 @@ def incident_out(inc: loop.Incident, parked: bool = False) -> s.IncidentOut:
 
 def incident_summary(inc: loop.Incident) -> s.IncidentSummary:
     return s.IncidentSummary(
-        incident_id=inc.incident_id, project=inc.project, status=str(inc.status),
+        incident_id=inc.incident_id,
+        app_id=inc.app_id or inc.project,
+        project=inc.project,
+        status=str(inc.status),
         detected_at=inc.detected_at, resolved_at=inc.resolved_at,
         fault_class=inc.fault_class, fault_name=inc.fault_name,
         service=inc.service, diagnosed_by=inc.diagnosed_by, outcome=inc.outcome,
+    )
+
+
+def _health_out(snap: AppHealthSnapshot) -> s.AppHealthOut:
+    return s.AppHealthOut(
+        app_id=snap.app_id,
+        name=snap.name,
+        healthy=snap.healthy,
+        status_detail=snap.status_detail,
+        latency_ms=snap.latency_ms,
+        metrics=dict(snap.metrics),
+        log_chunks_ingested=snap.log_chunks_ingested,
+        checked_at=snap.checked_at,
+        error=snap.error,
+    )
+
+
+def _app_out(app: TargetApp, runner: LoopRunner) -> s.AppOut:
+    snap = runner.monitor.snapshot(app.app_id)
+    pol = app.remediation_policy
+    return s.AppOut(
+        app_id=app.app_id,
+        name=app.name,
+        health_endpoint=app.health_endpoint,
+        log_source=app.resolved_log_source(),
+        chat_endpoint=app.resolved_chat_endpoint(),
+        config_endpoint=app.resolved_config_endpoint(),
+        compose_project=app.resolved_compose_project(),
+        services=app.resolved_services(),
+        remediation_policy=s.RemediationPolicyOut(
+            mode=pol.mode,
+            allowed_actions=list(pol.allowed_actions),
+            denied_mutations=list(pol.denied_mutations),
+            confidence_threshold=pol.confidence_threshold,
+            compose_project=app.resolved_compose_project(),
+            services=app.resolved_services(),
+        ),
+        enabled=app.enabled,
+        has_admin_token=bool(app.admin_token),
+        created_at=app.created_at,
+        health=_health_out(snap) if snap is not None else None,
     )
 
 
@@ -371,6 +425,7 @@ async def system(
         dependencies=deps,
         loop_running=runner.busy,
         running_incident_id=runner.running_incident_id,
+        running_apps=dict(runner._running_by_app),
     )
 
 
@@ -419,17 +474,107 @@ async def get_preflight(
     )
 
 
+# --- target app registry & concurrent monitoring ----------------------------
+
+
+@router.get("/apps", response_model=list[s.AppOut])
+@compat_router.get("/apps", response_model=list[s.AppOut])
+async def list_apps(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> list[s.AppOut]:
+    """List every registered target application and its latest health snapshot."""
+    return [_app_out(app, runner) for app in runner.app_registry.list_apps()]
+
+
+@router.post("/apps", response_model=s.AppOut, status_code=201)
+@compat_router.post("/apps", response_model=s.AppOut, status_code=201)
+async def register_app(
+    body: s.AppCreate,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.AppOut:
+    """Register a target application for multi-target monitoring & remediation."""
+    try:
+        policy_cfg = RemediationPolicyConfig.model_validate(
+            body.remediation_policy.model_dump()
+        )
+        app = TargetApp(
+            app_id=body.app_id,
+            name=body.name,
+            health_endpoint=body.health_endpoint,
+            log_source=body.log_source,
+            remediation_policy=policy_cfg,
+            chat_endpoint=body.chat_endpoint,
+            config_endpoint=body.config_endpoint,
+            admin_token=body.admin_token,
+            compose_project=body.compose_project,
+            services=body.services,
+            target_path=body.target_path,
+            prometheus_project=body.prometheus_project,
+            enabled=body.enabled,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        saved = runner.register_app(app)
+    except AppExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _app_out(saved, runner)
+
+
+@router.get("/apps/{app_id}", response_model=s.AppOut)
+@compat_router.get("/apps/{app_id}", response_model=s.AppOut)
+async def get_app(
+    app_id: str,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.AppOut:
+    try:
+        app = runner.app_registry.get(app_id)
+    except AppNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _app_out(app, runner)
+
+
+@router.post("/apps/{app_id}/poll", response_model=s.AppHealthOut)
+async def poll_one_app(
+    app_id: str,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.AppHealthOut:
+    """Poll health, scoped metrics, and log ingestion for one registered app."""
+    try:
+        snap = await runner.monitor.poll_app(app_id)
+    except AppNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _health_out(snap)
+
+
+@router.post("/monitor/poll", response_model=list[s.AppHealthOut])
+@compat_router.post("/monitor/poll", response_model=list[s.AppHealthOut])
+async def poll_all_apps(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> list[s.AppHealthOut]:
+    """Poll health metrics and ingest logs for all registered apps concurrently."""
+    snaps = await runner.monitor.poll_all()
+    return [_health_out(snap) for snap in snaps]
+
+
 # --- incidents --------------------------------------------------------------
 
 
 @router.get("/incidents", response_model=list[s.IncidentSummary])
+@compat_router.get("/incidents", response_model=list[s.IncidentSummary])
 async def list_incidents(
     runner: Annotated[LoopRunner, Depends(get_runner)],
     limit: Annotated[int, Query(ge=1, le=1000)] = 50,
+    app_id: Annotated[str | None, Query(description="Filter incidents by app_id")] = None,
 ) -> list[s.IncidentSummary]:
-    """Newest first. 50 by default, the operations screen's history; the
-    history page asks for more (up to 1000)."""
-    return [incident_summary(i) for i in runner.history(limit)]
+    """Newest first. Filterable by `app_id` before applying `limit`."""
+    items = (
+        runner.history(limit)
+        if app_id is None
+        else runner.history(limit, app_id=app_id)
+    )
+    return [incident_summary(i) for i in items]
 
 
 @router.get("/incidents/{incident_id}", response_model=s.IncidentOut)
@@ -458,27 +603,41 @@ async def incident_events(
 
 
 @router.post("/loop/run", response_model=s.RunStarted, status_code=202)
+@compat_router.post("/loop/run", response_model=s.RunStarted, status_code=202)
 async def run_loop(
     runner: Annotated[LoopRunner, Depends(get_runner)],
     rca: Annotated[bool, Query(description="Run the LLM RCA stage")] = True,
+    app_id: Annotated[str | None, Query(description="Target app_id to check/remediate")] = None,
 ) -> s.RunStarted:
-    """One pass of the existing loop. Takes no action, service or value.
+    """One pass of the loop for the default or specified `app_id`.
 
     Returns 202 immediately; progress arrives on the WebSocket and the finished
     incident is readable at `/v1/incidents/{id}`.
     """
     try:
-        inc = await runner.start(use_rca=rca)
+        inc = (
+            await runner.start(use_rca=rca)
+            if app_id is None
+            else await runner.start(use_rca=rca, app_id=app_id)
+        )
+    except AppNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except LoopBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except NoBaselineError as exc:
         raise HTTPException(status_code=412, detail=str(exc)) from exc
+    resolved_mode = (
+        runner.app_registry.get(app_id).to_policy(runner._mode_override).mode
+        if app_id is not None
+        else runner.mode
+    )
     return s.RunStarted(
         incident_id=inc.incident_id,
+        app_id=inc.app_id or inc.project,
         started_at=inc.detected_at,
         # The mode this run is actually gated by. `start()` has already read
         # the policy, so this cannot raise here.
-        mode=runner.mode,
+        mode=resolved_mode,
         rca_enabled=rca,
     )
 
@@ -620,11 +779,76 @@ async def logs(level: str = "", limit: int = 200) -> list[s.LogOut]:
 
 
 @router.get("/target-logs", response_model=list[str])
-async def target_logs(limit: Annotated[int, Query(ge=1, le=1000)] = 300) -> list[str]:
-    """The target app's recent log lines, newest first, with users' questions
-    and answers removed (ADR 0031). Read-only; empty when Docker cannot be
-    reached, which is a thinner view, not an error."""
+async def target_logs(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+    limit: Annotated[int, Query(ge=1, le=1000)] = 300,
+    app_id: Annotated[str | None, Query(description="Target app_id for log isolation")] = None,
+) -> list[str]:
+    """Recent log lines, newest first, with users' questions and answers removed."""
+    if app_id is not None:
+        try:
+            app = runner.app_registry.get(app_id)
+        except AppNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        cached = runner.telemetry_store.recent_lines(app_id, limit=limit)
+        if cached:
+            return cached
+        lines = await asyncio.to_thread(fetch_log_lines, app.resolved_log_source(), limit)
+        lines.reverse()
+        return lines
     return await asyncio.to_thread(evidence.target_log_lines, tail=limit)
+
+
+@router.get("/logs/chunks", response_model=list[s.LogChunkOut])
+@compat_router.get("/logs/chunks", response_model=list[s.LogChunkOut])
+async def log_chunks(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+    app_id: Annotated[str | None, Query(description="Filter log chunks by app_id")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> list[s.LogChunkOut]:
+    """Ingested log chunks tagged with `app_id`, newest first."""
+    mem = [c.to_dict() for c in runner.telemetry_store.get_chunks(app_id=app_id, limit=limit)]
+    seen = {c["chunk_id"] for c in mem}
+    for row in runner.store.log_chunks(app_id=app_id, limit=limit):
+        if row["chunk_id"] not in seen:
+            mem.append(row)
+            seen.add(row["chunk_id"])
+    mem.sort(key=lambda c: str(c.get("ingested_at") or ""), reverse=True)
+    return [s.LogChunkOut.model_validate(c) for c in mem[:limit]]
+
+
+@router.get("/retrievals", response_model=list[s.RetrievalOut])
+@compat_router.get("/retrievals", response_model=list[s.RetrievalOut])
+async def list_retrievals(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+    app_id: Annotated[str | None, Query(description="Filter or run retrieval for app_id")] = None,
+    query: Annotated[
+        str | None, Query(description="Optional query against app_id log chunks")
+    ] = None,
+    top_k: Annotated[int, Query(ge=1, le=50)] = 5,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> list[s.RetrievalOut]:
+    """App-isolated RAG / log-chunk retrievals tagged with `app_id`."""
+    if query is not None:
+        target_id = app_id or runner.app_registry.default_app_id()
+        try:
+            runner.app_registry.get(target_id)
+        except AppNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rec = runner.telemetry_store.retrieve_chunks(target_id, query, top_k=top_k)
+        return [s.RetrievalOut.model_validate(rec.to_dict())]
+
+    mem = [
+        r.to_dict()
+        for r in runner.telemetry_store.get_retrievals(app_id=app_id, limit=limit)
+    ]
+    seen = {r["retrieval_id"] for r in mem}
+    for row in runner.store.retrievals(app_id=app_id, limit=limit):
+        if row["retrieval_id"] not in seen:
+            mem.append(row)
+            seen.add(row["retrieval_id"])
+    mem.sort(key=lambda r: str(r.get("retrieved_at") or ""), reverse=True)
+    return [s.RetrievalOut.model_validate(r) for r in mem[:limit]]
 
 
 @router.get("/llm-calls", response_model=list[s.LlmCallOut])
@@ -652,6 +876,7 @@ async def llm_calls(
         validation = rca.get("validation") or {}
         out.append(s.LlmCallOut(
             incident_id=inc.incident_id,
+            app_id=inc.app_id or inc.project,
             at=str(rca.get("at", "") or inc.detected_at),
             model=str(rca.get("model", "")),
             provider=str(rca.get("provider", "")),
@@ -672,38 +897,25 @@ async def llm_calls(
 
 
 @router.get("/alerts", response_model=list[s.AlertOut])
+@compat_router.get("/alerts", response_model=list[s.AlertOut])
 async def alerts(
     runner: Annotated[LoopRunner, Depends(get_runner)],
     settings: Annotated[Settings, Depends(get_settings)],
+    app_id: Annotated[str | None, Query(description="Filter alerts by app_id")] = None,
 ) -> list[s.AlertOut]:
-    """Rules over Kavach's own state, most severe first.
-
-    Every one reads a limit `permit()` itself enforces or an invariant the
-    system claims, so each answers the operator's real question: why will the
-    next repair be refused?
-    """
+    """Rules over Kavach's own state, most severe first, isolated by `app_id`."""
     system_out = await system(settings, runner)
     deps = [(d.name, d.ok, d.detail) for d in system_out.dependencies]
-    # OFF THE EVENT LOOP. `verify()` opens the audit file, reads every line,
-    # parses each payload and recomputes a SHA-256 chain - all synchronous.
-    # Called bare here it blocked the whole FastAPI process, including the
-    # incident WebSocket, for as long as the chain took to walk, and it grows
-    # with every heal. `audit_trail()` below already did this correctly; this
-    # route did not, which is the kind of divergence that only shows up under
-    # a long audit log and never in a test.
     chain = await asyncio.to_thread(runner.audit.verify)
-    # MEMORY, deliberately, where the two routes above read the store.
-    # Every rule here asks "why will the NEXT repair be refused" - an
-    # escalation streak, an open breaker, blast radius spent. Those are
-    # claims about now. Evaluated over a restored history they would fire on
-    # three escalations from last week and train an operator to ignore the
-    # panel, which is worse than an empty one.
     rows = alert_rules.evaluate(
         safety=runner.safety,
         incidents=runner.incidents(),
         dependencies=deps,
         audit_intact=chain.intact,
         audit_broken_at=chain.broken_at,
+        app_id=app_id,
+        default_app_id=runner.app_registry.default_app_id(),
+        app_snapshots=list(runner.monitor.snapshots().values()),
     )
     return [s.AlertOut(**vars(a)) for a in rows]
 

@@ -40,6 +40,7 @@ import structlog
 
 from kavach import loop, telemetry
 from kavach.api.events import bus
+from kavach.apps.registry import AppRegistry, TargetApp
 from kavach.audit.log import AuditLog
 from kavach.config import Mode, Settings
 from kavach.db.store import IncidentStore
@@ -47,7 +48,9 @@ from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
+from kavach.ingestion.logs import IsolatedTelemetryStore, fetch_log_lines
 from kavach.llm import providers
+from kavach.monitoring import AppHealthSnapshot, MultiAppMonitor
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
 from kavach.rca import evidence as ev
@@ -239,15 +242,16 @@ def newest_baseline(baselines: Path, project: str) -> tuple[float | None, str]:
 
 
 class LoopRunner:
-    """Owns the incident history and the one-at-a-time run slot."""
+    """Owns the incident history and per-app single-flight run slots."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._incidents: dict[str, loop.Incident] = {}
         self._order: list[str] = []
         self._lock = threading.Lock()
-        self._running: str = ""
+        self._running_by_app: dict[str, str] = {}
 
+        self.app_registry = AppRegistry.from_settings(settings)
         self.safety = SafetyEngine(registry)
         self.audit = AuditLog(settings.root() / "harness" / "audit" / "kavach.jsonl")
         # NOT connected here. A constructor that opens a socket makes every
@@ -255,6 +259,16 @@ class LoopRunner:
         # hung the suite the first time. `init_store()` is called from the
         # app's startup, where connecting is the point.
         self.store = IncidentStore(settings.database_url)
+        self.telemetry_store = IsolatedTelemetryStore(
+            chunk_sink=self.store.save_log_chunk,
+            retrieval_sink=self.store.save_retrieval,
+        )
+        self.monitor = MultiAppMonitor(
+            self.app_registry,
+            self.telemetry_store,
+            settings.prometheus_url,
+            fallback_admin_token=settings.target_admin_token,
+        )
 
         # An operator's mode change for the life of this process. None means
         # "whatever the manifest says", which is the durable answer.
@@ -266,6 +280,7 @@ class LoopRunner:
         self._auto_on = bool(settings.auto_check)
         self._auto_next: datetime | None = None
         self._auto_last: dict[str, str] = {}
+        self._monitor_next: datetime | None = None
 
         # Incidents parked at the gate, with the plan a human approves. Held
         # in memory, and rebuilt from the stored incident after a restart
@@ -273,6 +288,43 @@ class LoopRunner:
         # target as it is then, so the plan is all it needs, and the plan is
         # made entirely of fields the incident row already stores.
         self._awaiting: dict[str, dict[str, Any]] = {}
+
+    @property
+    def _running(self) -> str:
+        default_id = self.app_registry.default_app_id()
+        if default_id and default_id in self._running_by_app:
+            return self._running_by_app[default_id]
+        return next(iter(self._running_by_app.values()), "")
+
+    @_running.setter
+    def _running(self, value: str) -> None:
+        default_id = self.app_registry.default_app_id() or self.settings.target_project
+        if value:
+            self._running_by_app[default_id] = value
+        else:
+            self._running_by_app.pop(default_id, None)
+
+    def _next_incident_id(self, now: datetime) -> str:
+        candidate = new_incident_id(now)
+        while candidate in self._incidents or candidate in self._running_by_app.values():
+            now = now + timedelta(seconds=1)
+            candidate = new_incident_id(now)
+        return candidate
+
+    def register_app(self, app: TargetApp) -> TargetApp:
+        """Register a target app at runtime and persist it (best-effort)."""
+        registered = self.app_registry.register(app)
+        self.store.save_app(registered.to_storage_dict())
+        self.audit.append(
+            "app_registered",
+            actor="operator",
+            app_id=registered.app_id,
+            name=registered.name,
+            health_endpoint=registered.health_endpoint,
+            log_source=registered.resolved_log_source(),
+            mode=registered.remediation_policy.mode,
+        )
+        return registered
 
     def init_store(self, quiet: bool = False) -> bool:
         """Connect and create tables. Safe to call twice; never raises.
@@ -292,6 +344,15 @@ class LoopRunner:
                 detail=self.store.unavailable_reason or "connected",
             )
         if connected:
+            # Restore persisted target apps registered via API.
+            for raw_app in self.store.list_apps():
+                try:
+                    app = TargetApp.model_validate(raw_app)
+                    if self.app_registry.find(app.app_id) is None:
+                        self.app_registry.register(app)
+                except Exception:
+                    logger.warning("skipping invalid persisted target app",
+                                   app_id=raw_app.get("app_id"))
             # Incidents that ran while the store was down exist only in
             # memory. Written now, or a late connection would lose them.
             for inc in self.incidents():
@@ -467,6 +528,52 @@ class LoopRunner:
     def policy(self) -> ProjectPolicy:
         return policy_from_manifest(self.manifest(), self._mode_override)
 
+    def _fallback_fast_set_path(self) -> Path:
+        """Resolve fast verification set from default manifest or bundled YAML."""
+        try:
+            return self.fast_set_path()
+        except Exception:
+            bundled = Path(__file__).resolve().parents[1] / "verification" / "fast_set.yaml"
+            if bundled.is_file():
+                return bundled
+            raise
+
+    def _build_repair_values(
+        self,
+        manifest_obj: Manifest | None,
+        target_dir: Path | None,
+        baseline_value: float | None,
+        baseline_doc: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Build action repair values for the primary or a registered target app."""
+        values: dict[str, Any] = {"rollback_config": baseline_value}
+        if manifest_obj is None:
+            return values
+        llm = manifest_obj.llm
+        backup = llm.paths.backup if llm and llm.paths else None
+        # Absent rather than None: the builder's own refusal message is clearer
+        # than a None arriving as if it were a declared value.
+        if backup:
+            values["switch_llm_endpoint"] = backup
+
+        # `rollback_prompt` aims at the prompt text the baseline captured, in
+        # the directory the manifest declares. Both halves are required and
+        # neither is defaulted: without the text there is nothing to restore,
+        # and without the declared directory there is nowhere to write.
+        declared = manifest_obj.versioned_paths.get("prompts")
+        contents = baseline_doc.get("prompt_contents") or {}
+        if declared and not contents:
+            values["rollback_prompt"] = None
+        if declared and contents and target_dir is not None:
+            values["rollback_prompt"] = {
+                "dir": str((target_dir / declared).resolve()),
+                "files": dict(contents),
+            }
+            pattern = manifest_obj.prompt_files
+            if pattern != DEFAULT_PATTERN:
+                values["rollback_prompt"]["pattern"] = pattern
+        return values
+
     def repair_values(self) -> dict[str, Any]:
         """The one declared value each repair aims at, read from the manifest.
 
@@ -478,39 +585,12 @@ class LoopRunner:
         """
         baseline_value, _ = self.baseline()
         baseline_doc = self.baseline_doc()
-        values: dict[str, Any] = {"rollback_config": baseline_value}
-        llm = self.manifest().llm
-        backup = llm.paths.backup if llm and llm.paths else None
-        # Absent rather than None: the builder's own refusal message is clearer
-        # than a None arriving as if it were a declared value.
-        if backup:
-            values["switch_llm_endpoint"] = backup
-
-        # `rollback_prompt` aims at the prompt text the baseline captured, in
-        # the directory the manifest declares. Both halves are required and
-        # neither is defaulted: without the text there is nothing to restore,
-        # and without the declared directory there is nowhere to write.
-        #
-        # This is the channel rather than the detector's `repair_target`
-        # because `loop.py` reserves that for a value only detection can know.
-        # Prompt text is not that - it is on disk, here, before detection runs.
-        declared = self.manifest().versioned_paths.get("prompts")
-        contents = baseline_doc.get("prompt_contents") or {}
-        if declared and not contents:
-            # Declared but nothing captured: None reaches the builder, whose
-            # refusal escalates cleanly. Absent, the loop fell back to the
-            # rerank threshold, and the builder crashed calling .get on a float.
-            values["rollback_prompt"] = None
-        if declared and contents:
-            values["rollback_prompt"] = {
-                "dir": str((Path(self.settings.target_path) / declared).resolve()),
-                "files": dict(contents),
-            }
-            # Only when declared, so simple-rag's repair values are unchanged.
-            pattern = self.manifest().prompt_files
-            if pattern != DEFAULT_PATTERN:
-                values["rollback_prompt"]["pattern"] = pattern
-        return values
+        return self._build_repair_values(
+            self.manifest(),
+            Path(self.settings.target_path),
+            baseline_value,
+            baseline_doc,
+        )
 
     @property
     def mode(self) -> Mode:
@@ -600,35 +680,40 @@ class LoopRunner:
         """Newest first, from the database. Survives a restart."""
         return self.store.recent(limit)
 
-    def history(self, limit: int = HISTORY_MAX) -> list[loop.Incident]:
+    def history(
+        self, limit: int = HISTORY_MAX, app_id: str | None = None
+    ) -> list[loop.Incident]:
         """Newest first, from the database, topped up from memory.
 
-        What `GET /v1/incidents` reads. Incidents were always persisted - the
-        rows, the RCA payloads, all of it - but both incident routes read the
-        in-process ring, so an API restart emptied the console's history and
-        `make postmortem` printed "no incidents recorded yet" with the data
-        sitting in Postgres (`RESEARCH_NOTES.md` §7.2).
-
-        MEMORY WINS ON A COLLISION, and the order matters. `_remember` writes
-        to the store best-effort, so if the database is briefly unreachable
-        mid-incident the memory copy is the newer one. Preferring the stored
-        row would show a stale status for an incident still running.
-
-        A store that is down degrades to exactly the old behaviour rather
-        than failing: an unreachable database must never cost a read, as it
-        must never stop a heal.
+        When `app_id` is supplied, filters strictly by `app_id` before
+        applying `limit` so incidents across services never mix.
         """
+        def _matches(inc: loop.Incident) -> bool:
+            if app_id is None:
+                return True
+            return (inc.app_id or inc.project) == app_id
+
         out: list[loop.Incident] = []
         seen: set[str] = set()
         for inc in self.incidents():          # memory, newest first
+            if not _matches(inc):
+                continue
             out.append(inc)
             seen.add(inc.incident_id)
-        for record in self.store.recent(limit):
+        store_rows = (
+            self.store.recent(limit)
+            if app_id is None
+            else self.store.recent_for_app(app_id, limit)
+        )
+        for record in store_rows:
             incident_id = str(record.get("incident_id") or "")
             if not incident_id or incident_id in seen:
                 continue
+            inc = loop.Incident.from_dict(record)
+            if not _matches(inc):
+                continue
             seen.add(incident_id)
-            out.append(loop.Incident.from_dict(record))
+            out.append(inc)
         out.sort(key=lambda i: i.detected_at, reverse=True)
         return out[:limit]
 
@@ -670,7 +755,16 @@ class LoopRunner:
 
     # --- running ------------------------------------------------------------
 
-    def _rca_stage(self, client: TargetClient, publish: Any) -> loop.RcaStage:
+    def _rca_stage(
+        self,
+        client: TargetClient,
+        publish: Any,
+        *,
+        app_id: str = "",
+        prom_project: str = "",
+        log_source: str = "",
+        target_path: str = "",
+    ) -> loop.RcaStage:
         """The same stage `harness/rca_f06_live.py` builds, plus two events.
 
         `evidence collected` and `diagnosis returned` are only observable from
@@ -681,23 +775,48 @@ class LoopRunner:
             s.llm_provider, s.llm_model, ollama_base_url=s.llm_base_url,
             backup_provider=s.llm_backup_provider,
             backup_model=s.llm_backup_model)
-        manifest = self.manifest()
-        spec = manifest.evidence
-        # ADR 0038: a target that declares its evidence also gets its own
-        # service list, the manifest's, the one permit() checks. Without a
-        # declaration, the setting simple-rag has always used.
-        services = set(manifest.services) if spec else set(s.target_services())
-        fp = manifest.baseline.corpus_fingerprint if manifest.baseline else None
+        resolved_app = app_id or self.project
+        is_default = resolved_app == (self.app_registry.default_app_id() or self.project)
+        manifest = None
+        if is_default:
+            manifest = self.manifest()
+        elif target_path and (Path(target_path) / "kavach.yaml").is_file():
+            manifest = load(Path(target_path) / "kavach.yaml")
+
+        spec = manifest.evidence if manifest is not None else None
+        if spec is not None and manifest is not None:
+            services = set(manifest.services)
+        elif not is_default:
+            services = set(self.app_registry.get(resolved_app).resolved_services())
+        else:
+            services = set(s.target_services())
+
+        fp = (
+            manifest.baseline.corpus_fingerprint
+            if manifest is not None and manifest.baseline
+            else None
+        )
         prompt_path = (PROMPT_PATH.with_name("diagnose_no_retrieval.txt")
                        if spec and not spec.retrieval else None)
-        baseline_value, _ = self.baseline()
-        baseline_doc = self.baseline_doc()
+        baseline_value, _ = (
+            self.baseline()
+            if is_default
+            else newest_baseline(self.settings.baselines_dir(), resolved_app)
+        )
+        baseline_doc = (
+            self.baseline_doc()
+            if is_default
+            else newest_baseline_doc(self.settings.baselines_dir(), resolved_app)[0]
+        )
 
         def stage(
             fast_result: fast.FastVerificationResult,
             detection: det.Detection,
             baseline: float | None,
         ) -> Any:
+            app_lines = self.telemetry_store.recent_lines(resolved_app, limit=10)
+            if not app_lines and log_source and not is_default:
+                app_lines = fetch_log_lines(log_source, tail=60)[-10:]
             frame = ev.collect(
                 client, s.prometheus_url, _promql, fast_result,
                 baseline_rerank_threshold=baseline if baseline is not None else baseline_value,
@@ -711,9 +830,12 @@ class LoopRunner:
                 ),
                 # Digests say what changed; only captured text can be restored.
                 prompts_restorable=bool(baseline_doc.get("prompt_contents")),
+                project=prom_project,
                 spec=spec,
                 declared_services=sorted(services),
                 declared_corpus_chunks=fp.chunks if fp else None,
+                app_id=resolved_app,
+                log_lines=app_lines if app_lines else None,
             )
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
@@ -729,35 +851,55 @@ class LoopRunner:
     async def start(
         self, use_rca: bool = True, approved: loop.ApprovedPlan | None = None,
         started_by: str = "operator",
+        app_id: str | None = None,
     ) -> loop.Incident:
-        """Begin a run. Returns as soon as the incident exists, not when it ends."""
+        """Begin a run for one target app. Returns as soon as the incident exists."""
         approved_from = approved.incident_id if approved else ""
+        default_id = self.app_registry.default_app_id() or self.project
+        target_app = self.app_registry.get(app_id) if app_id else None
+        target_app_id = target_app.app_id if target_app else default_id
+        is_default = (target_app is None) or (target_app_id == default_id)
+
         with self._lock:
-            if self._running:
+            if target_app_id in self._running_by_app:
+                in_flight = self._running_by_app[target_app_id]
                 raise LoopBusyError(
-                    f"a loop run is already in flight ({self._running}); "
-                    f"one writer at a time"
+                    f"a loop run is already in flight for {target_app_id} "
+                    f"({in_flight}); one writer at a time"
                 )
-            baseline_value, source = self.baseline()
-            # ADR 0038: the rerank threshold stood in for "a capture exists",
-            # and still does for any target with retrieval. A target that
-            # declares none has no threshold to capture, so there the capture
-            # itself is what must exist; the validator then requires the
-            # known-good each repair writes.
-            if not self._needs_rerank():
-                doc, source = newest_baseline_doc(
-                    self.settings.baselines_dir(), self.project, need_rerank=False)
-                missing = not doc
+            if is_default:
+                baseline_value, source = self.baseline()
+                # ADR 0038: the rerank threshold stood in for "a capture exists",
+                # and still does for any target with retrieval. A target that
+                # declares none has no threshold to capture, so there the capture
+                # itself is what must exist; the validator then requires the
+                # known-good each repair writes.
+                if not self._needs_rerank():
+                    doc, source = newest_baseline_doc(
+                        self.settings.baselines_dir(), self.project, need_rerank=False)
+                    missing = not doc
+                else:
+                    missing = baseline_value is None
+                if missing:
+                    raise NoBaselineError(
+                        "no baseline capture under harness/baselines/. Run "
+                        "`make onboard` against a healthy target first: a rollback "
+                        "with no recorded known-good value would be a guess."
+                    )
+                baseline_doc_data = self.baseline_doc()
             else:
-                missing = baseline_value is None
-            if missing:
-                raise NoBaselineError(
-                    "no baseline capture under harness/baselines/. Run "
-                    "`make onboard` against a healthy target first: a rollback "
-                    "with no recorded known-good value would be a guess."
+                baseline_doc_data, source = newest_baseline_doc(
+                    self.settings.baselines_dir(), target_app_id, need_rerank=False
                 )
-            incident_id = new_incident_id(datetime.now(UTC))
-            self._running = incident_id
+                raw_thresh = baseline_doc_data.get("rerank_threshold")
+                baseline_value = (
+                    float(raw_thresh) if isinstance(raw_thresh, int | float) else None
+                )
+                if not source:
+                    source = "inline_policy"
+
+            incident_id = self._next_incident_id(datetime.now(UTC))
+            self._running_by_app[target_app_id] = incident_id
 
         # Everything from here to the thread start can raise - an unreadable
         # manifest, an LLM provider that will not build - and only the worker
@@ -768,7 +910,8 @@ class LoopRunner:
 
             def publish(stage: str, status: str, message: str) -> None:
                 bus.publish_threadsafe(
-                    event_loop, stage, status, message, incident_id=incident_id
+                    event_loop, stage, status, message,
+                    incident_id=incident_id, app_id=target_app_id,
                 )
                 # The same sink the console watches, now also marking the
                 # run span. Riding the existing callback rather than adding
@@ -779,39 +922,101 @@ class LoopRunner:
 
             # Resolved before the first event, so a manifest that will not parse is
             # reported to the caller rather than surfacing inside a worker thread.
-            try:
-                policy = self.policy()
-                faults = self.manifest().faults
-                spec = self.manifest().evidence
-                app_service = spec.application_service if spec else "backend"
-                # F02's floor is 2 x this (ADR 0038). simple-rag declares 4.0.
-                latency_slo = next((x.threshold for x in self.manifest().slo
-                                    if x.name == "llm_latency_p95"), None)
-            except Exception as exc:
-                # A missing safety policy is the same class of refusal as a missing
-                # baseline: there is nothing safe to run under.
-                raise NoBaselineError(
-                    f"the manifest could not be read, so there is no safety policy "
-                    f"to run under: {exc}"
-                ) from exc
+            if is_default:
+                try:
+                    policy = self.policy()
+                    m = self.manifest()
+                    faults = m.faults
+                    spec = m.evidence
+                    app_service = spec.application_service if spec else "backend"
+                    # F02's floor is 2 x this (ADR 0038). simple-rag declares 4.0.
+                    latency_slo = next((x.threshold for x in m.slo
+                                        if x.name == "llm_latency_p95"), None)
+                    fast_path = self.fast_set_path()
+                    rep_values = self.repair_values()
+                    client = self.client()
+                    run_project = self.project
+                except Exception as exc:
+                    # A missing safety policy is the same class of refusal as a missing
+                    # baseline: there is nothing safe to run under.
+                    raise NoBaselineError(
+                        f"the manifest could not be read, so there is no safety policy "
+                        f"to run under: {exc}"
+                    ) from exc
+            else:
+                assert target_app is not None
+                policy = target_app.to_policy(self._mode_override)
+                faults = None
+                app_service = (
+                    target_app.resolved_services()[0]
+                    if target_app.resolved_services()
+                    else "backend"
+                )
+                latency_slo = None
+                manifest_obj: Manifest | None = None
+                manifest_file = (
+                    Path(target_app.target_path) / "kavach.yaml"
+                    if target_app.target_path
+                    else None
+                )
+                if manifest_file is not None and manifest_file.is_file():
+                    m = load(manifest_file)
+                    manifest_obj = m
+                    faults = m.faults
+                    if m.evidence:
+                        app_service = m.evidence.application_service
+                    latency_slo = next((x.threshold for x in m.slo
+                                        if x.name == "llm_latency_p95"), None)
+                    found_fast = fast.resolve_set(m.verification.fast.set, self.settings.root())
+                    fast_path = (
+                        found_fast if found_fast is not None else self._fallback_fast_set_path()
+                    )
+                else:
+                    fast_path = self._fallback_fast_set_path()
+                rep_values = self._build_repair_values(
+                    manifest_obj,
+                    Path(target_app.target_path) if target_app.target_path else None,
+                    baseline_value,
+                    baseline_doc_data,
+                )
+                client = target_app.to_client(fallback_token=self.settings.target_admin_token)
+                run_project = target_app.app_id
+
+            prom_project = (
+                self.app_registry.prom_scope_for(target_app_id)
+                if self.app_registry.find(target_app_id) is not None
+                else ""
+            )
 
             publish("run", "started",
                     (f"operator APPROVED {approved_from}; re-detecting and "
                      f"re-preparing against the target as it is now; the approval "
                      f"covers only the plan that was approved. "
                      if approved_from else f"{started_by} started a loop run ")
-                    + f"mode {policy.mode}; baseline {baseline_value} from {source}; "
+                    + f"app {target_app_id}; mode {policy.mode}; "
+                    + f"baseline {baseline_value} from {source}; "
                     + ("LLM RCA enabled" if use_rca else "deterministic only"))
-            logger.info("run started", incident_id=incident_id, mode=str(policy.mode),
-                        rca=use_rca, approved_from=approved_from or None,
-                        started_by=started_by)
+            logger.info("run started", incident_id=incident_id, app_id=target_app_id,
+                        mode=str(policy.mode), rca=use_rca,
+                        approved_from=approved_from or None, started_by=started_by)
 
-            client = self.client()
-            rca_stage = self._rca_stage(client, publish) if use_rca else None
+            rca_stage = (
+                self._rca_stage(
+                    client,
+                    publish,
+                    app_id=target_app_id,
+                    prom_project=prom_project,
+                    log_source=target_app.resolved_log_source() if target_app else "rag_backend",
+                    target_path=target_app.target_path if target_app else "",
+                )
+                if use_rca
+                else None
+            )
 
             inc = loop.Incident(
                 incident_id=incident_id,
-                project=self.project,
+                project=run_project,
+                app_id=target_app_id,
                 detected_at=datetime.now(UTC).isoformat(timespec="seconds"),
             )
             self._remember(inc)
@@ -825,10 +1030,10 @@ class LoopRunner:
                     result = loop.run_once(
                         client,
                         self.settings.prometheus_url,
-                        self.fast_set_path(),
+                        fast_path,
                         _promql,
                         baseline_value,
-                        project=self.project,
+                        project=run_project,
                         incident_id=incident_id,
                         rca=rca_stage,
                         on_event=publish,
@@ -836,11 +1041,13 @@ class LoopRunner:
                         policy=policy,
                         audit=self.audit,
                         approved=approved,
-                        repair_values=self.repair_values(),
-                        baseline=self.baseline_doc(),
+                        repair_values=rep_values,
+                        baseline=baseline_doc_data,
                         faults=faults,
                         application_service=app_service,
                         llm_latency_slo_s=latency_slo,
+                        app_id=target_app_id,
+                        prom_project=prom_project,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot
@@ -856,6 +1063,7 @@ class LoopRunner:
                             # pre-state and the inverse, which is everything the
                             # approval dialog needs (DESIGN_SYSTEM §7.7).
                             self._awaiting[incident_id] = {  # parked-ok: status is AWAITING
+                                "app_id": target_app_id,
                                 "baseline_value": baseline_value,
                                 "policy": policy,
                                 # How this plan was DERIVED, so approving it
@@ -871,7 +1079,8 @@ class LoopRunner:
                         # placeholder, and an approve in that gap raised an
                         # illegal RUNNING -> APPROVED. The store write follows.
                         self._incidents[incident_id] = result
-                        self._running = ""
+                        if self._running_by_app.get(target_app_id) == incident_id:
+                            self._running_by_app.pop(target_app_id, None)
                     self._remember(result)
                     telemetry.record_incident(result)
                     if result.decision:
@@ -894,7 +1103,8 @@ class LoopRunner:
                 except Exception as exc:
                     # Total on purpose: this runs in a worker thread, where an
                     # escaping exception would vanish and leave the slot held.
-                    logger.exception("loop run failed", incident_id=incident_id)
+                    logger.exception("loop run failed", incident_id=incident_id,
+                                     app_id=target_app_id)
                     loop.transition(inc, loop.IncidentStatus.ESCALATED)
                     inc.escalation_reason = f"{type(exc).__name__}: {exc}"
                     inc.outcome = "escalated; the run did not complete"
@@ -905,15 +1115,16 @@ class LoopRunner:
                     with self._lock:
                         # Only our own slot: it may already be free, and taken
                         # by a newer run, since the result above was ready.
-                        if self._running == incident_id:
-                            self._running = ""
+                        if self._running_by_app.get(target_app_id) == incident_id:
+                            self._running_by_app.pop(target_app_id, None)
 
             threading.Thread(
                 target=work, name=f"kavach-loop-{incident_id}", daemon=True
             ).start()
         except BaseException:
             with self._lock:
-                self._running = ""
+                if self._running_by_app.get(target_app_id) == incident_id:
+                    self._running_by_app.pop(target_app_id, None)
             raise
         return inc
 
@@ -941,31 +1152,69 @@ class LoopRunner:
         logger.info("automatic checks switched", enabled=enabled,
                     every_s=self.settings.auto_check_every_s)
 
+    async def monitor_tick(self, now: datetime) -> list[AppHealthSnapshot]:
+        """Poll all registered target apps concurrently on `monitor_interval_s`."""
+        if self._monitor_next is not None and now < self._monitor_next:
+            return []
+        self._monitor_next = now + timedelta(seconds=self.settings.monitor_interval_s)
+        return await self.monitor.poll_all()
+
     async def auto_check_tick(self, now: datetime) -> str:
         """One tick of the automatic checker; returns what it did.
 
-        It never runs while a plan waits for approval. Each such run would
-        re-find the same fault, park a duplicate incident and spend a slot of
-        the hourly limit, and five of them would leave the limit refusing the
-        operator's own Approve.
+        In multi-app mode, concurrently polls health & logs for every
+        registered app and launches independent per-app checks simultaneously.
+        Single-app mode preserves the exact single-target behaviour.
         """
         if not self._auto_on:
             return "off"
         if self._auto_next is not None and now < self._auto_next:
             return "waiting"
         self._auto_next = now + timedelta(seconds=self.settings.auto_check_every_s)
-        if self.busy:
-            result = f"skipped: {self.running_incident_id} is already running"
-        elif self._awaiting:
-            result = (f"skipped: {len(self._awaiting)} plan(s) waiting for approval "
-                      f"({', '.join(self.awaiting())})")
-        else:
+
+        apps = self.app_registry.list_apps(enabled_only=True)
+        if len(apps) <= 1:
+            if self.busy:
+                result = f"skipped: {self.running_incident_id} is already running"
+            elif self._awaiting:
+                result = (f"skipped: {len(self._awaiting)} plan(s) waiting for approval "
+                          f"({', '.join(self.awaiting())})")
+            else:
+                try:
+                    inc = await self.start(use_rca=True, started_by="automatic check")
+                    result = f"started {inc.incident_id}"
+                except Exception as exc:
+                    result = f"not started: {type(exc).__name__}: {exc}"
+                    logger.warning("automatic check not started", error=str(exc))
+            self._auto_last = {"at": now.isoformat(timespec="seconds"), "result": result}
+            return result
+
+        # Multi-target concurrent monitoring & per-app loop dispatch.
+        await self.monitor.poll_all()
+        awaiting_apps = {
+            str(entry.get("app_id") or "")
+            for entry in self._awaiting.values()
+        }
+
+        async def _check_app(app: TargetApp) -> str:
+            with self._lock:
+                running_id = self._running_by_app.get(app.app_id)
+            if running_id:
+                return f"{app.app_id}:skipped({running_id} running)"
+            if app.app_id in awaiting_apps:
+                return f"{app.app_id}:skipped(awaiting approval)"
             try:
-                inc = await self.start(use_rca=True, started_by="automatic check")
-                result = f"started {inc.incident_id}"
+                inc = await self.start(
+                    use_rca=True, started_by="automatic check", app_id=app.app_id
+                )
+                return f"{app.app_id}:started {inc.incident_id}"
             except Exception as exc:
-                result = f"not started: {type(exc).__name__}: {exc}"
-                logger.warning("automatic check not started", error=str(exc))
+                logger.warning("automatic check not started",
+                               app_id=app.app_id, error=str(exc))
+                return f"{app.app_id}:not started({type(exc).__name__}: {exc})"
+
+        outcomes = await asyncio.gather(*(_check_app(app) for app in apps))
+        result = "; ".join(outcomes)
         self._auto_last = {"at": now.isoformat(timespec="seconds"), "result": result}
         return result
 
@@ -995,9 +1244,15 @@ class LoopRunner:
                     f"{incident_id} is not awaiting approval; "
                     f"waiting: {sorted(self._awaiting) or 'none'}"
                 )
-            if self._running:
+            parked_preview = self._awaiting[incident_id]
+            target_app_id = str(
+                parked_preview.get("app_id")
+                or self.app_registry.default_app_id()
+                or self.project
+            )
+            if target_app_id in self._running_by_app:
                 raise LoopBusyError(
-                    f"a loop run is already in flight ({self._running})"
+                    f"a loop run is already in flight ({self._running_by_app[target_app_id]})"
                 )
             parked = self._awaiting.pop(incident_id)  # parked-ok: closed or re-parked below
         plan: loop.ApprovedPlan = parked["plan"]
@@ -1023,10 +1278,19 @@ class LoopRunner:
         # has to be reached the same way twice. Since ADR 0025 the LLM is only
         # asked again if the detector no longer agrees with the approved plan.
         try:
-            new = await self.start(
-                use_rca=bool(parked.get("use_rca", True)),
-                approved=plan,
-            )
+            default_id = self.app_registry.default_app_id() or self.project
+            parked_app_id = str(parked.get("app_id") or "")
+            if parked_app_id and parked_app_id != default_id:
+                new = await self.start(
+                    use_rca=bool(parked.get("use_rca", True)),
+                    approved=plan,
+                    app_id=parked_app_id,
+                )
+            else:
+                new = await self.start(
+                    use_rca=bool(parked.get("use_rca", True)),
+                    approved=plan,
+                )
         except Exception as exc:
             # Nothing ran: `start()` raises only before its worker exists.
             # Park the plan again so the approval is not lost with the error.

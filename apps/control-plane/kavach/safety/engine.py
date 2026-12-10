@@ -119,6 +119,7 @@ class ActionRequest:
 
     action: str
     incident_id: str
+    app_id: str = ""
     service: str = ""
     fault_class: str = ""
     params: dict[str, Any] = field(default_factory=dict)
@@ -276,7 +277,10 @@ class SafetyEngine:
         ok("blast_radius", blast_detail)
 
         # --- 10. circuit breaker
-        closed, breaker_detail = self.breaker.check(request.service, request.fault_class)
+        scope_app = request.app_id or policy.name
+        closed, breaker_detail = self.breaker.check(
+            request.service, request.fault_class, app_id=scope_app
+        )
         if not closed:
             return deny("circuit_breaker", breaker_detail)
         ok("circuit_breaker", breaker_detail)
@@ -382,4 +386,6 @@ class SafetyEngine:
     def record_execution(self, request: ActionRequest) -> None:
         """Count a real execution against both limits. After the act, not before."""
         self.blast.record(request.incident_id)
-        self.breaker.record(request.service, request.fault_class)
+        self.breaker.record(
+            request.service, request.fault_class, app_id=request.app_id
+        )

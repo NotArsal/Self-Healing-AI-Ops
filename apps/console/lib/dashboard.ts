@@ -8,7 +8,7 @@
  * per-project server-side aggregates require backend per-project endpoints.
  */
 
-import type { Incident, IncidentSummary, System } from "./api";
+import type { Incident, IncidentSummary, System, TargetApp } from "./api";
 
 export const ALL_APPS = "ALL";
 export const UNASSIGNED_APP = "__unassigned__";
@@ -65,12 +65,16 @@ export const projectLabelFor = (key: string): string =>
 export const isActiveStatus = (status: string): boolean =>
   Object.prototype.hasOwnProperty.call(ACTIVE_PRIORITY, status);
 
-export function filterIncidentsByApp<T extends Pick<IncidentSummary, "project">>(
+export function filterIncidentsByApp<
+  T extends Pick<IncidentSummary, "project"> & { app_id?: string | null },
+>(
   incidents: readonly T[],
   appFilter: string,
 ): T[] {
   if (appFilter === ALL_APPS) return [...incidents];
-  return incidents.filter((inc) => projectKeyFor(inc.project) === appFilter);
+  return incidents.filter(
+    (inc) => projectKeyFor(inc.app_id || inc.project) === appFilter,
+  );
 }
 
 export function partitionIncidents<
@@ -96,8 +100,9 @@ export function partitionIncidents<
 }
 
 export function buildAppOptions(
-  incidents: readonly Pick<IncidentSummary, "project">[],
+  incidents: readonly (Pick<IncidentSummary, "project"> & { app_id?: string | null })[],
   system: System | null,
+  apps: readonly Pick<TargetApp, "app_id">[] = [],
 ): AppFilterOption[] {
   const realProjects = new Set<string>();
   let hasUnassigned = false;
@@ -105,8 +110,13 @@ export function buildAppOptions(
   if (system?.project?.trim()) {
     realProjects.add(system.project.trim());
   }
+  for (const app of apps) {
+    if (app.app_id?.trim()) {
+      realProjects.add(app.app_id.trim());
+    }
+  }
   for (const inc of incidents) {
-    const key = projectKeyFor(inc.project);
+    const key = projectKeyFor(inc.app_id || inc.project);
     if (key === UNASSIGNED_APP) {
       hasUnassigned = true;
     } else {
@@ -123,6 +133,33 @@ export function buildAppOptions(
     options.push({ value: UNASSIGNED_APP, label: "Unassigned app" });
   }
   return options;
+}
+
+export function resolveTargetApp(
+  appFilter: string,
+  apps: readonly TargetApp[],
+): TargetApp | null {
+  if (!appFilter || appFilter === ALL_APPS || appFilter === UNASSIGNED_APP) {
+    return null;
+  }
+  return apps.find((app) => app.app_id === appFilter) ?? null;
+}
+
+export function isAppBusy(
+  system: System | null,
+  appId: string | null,
+): boolean {
+  if (!system) return false;
+  if (appId) {
+    if (system.running_apps && appId in system.running_apps) {
+      return Boolean(system.running_apps[appId]);
+    }
+    if (system.project === appId) {
+      return Boolean(system.loop_running);
+    }
+    return false;
+  }
+  return Boolean(system.loop_running);
 }
 
 export type ProbeState = "ok" | "unknown" | "failing";

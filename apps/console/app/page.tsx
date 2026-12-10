@@ -33,22 +33,26 @@ import { RecentLogsPreview } from "@/components/logs/RecentLogsPreview";
 import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
 import { ModeSwitch } from "@/components/safety/ModeSwitch";
 import { SystemHealth } from "@/components/safety/SystemHealth";
+import { TargetFleetPanel } from "@/components/apps/TargetFleetPanel";
 import { DecisionToast, type DecisionToastNotice } from "@/components/ui/DecisionToast";
 import { Icon } from "@/components/ui/Icon";
 import { Rail } from "@/components/ui/Rail";
 import { StatePill, sentence } from "@/components/ui/pills";
-import { api } from "@/lib/api";
+import { api, type Alert, type LogChunk } from "@/lib/api";
 import {
   ALL_APPS,
   buildAppOptions,
   filterIncidentsByApp,
+  isAppBusy,
   partitionIncidents,
   projectKeyFor,
   projectLabelFor,
+  resolveTargetApp,
 } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import {
   mergeEvents,
+  useApps,
   useEvents,
   useIncidents,
   usePolled,
@@ -83,11 +87,25 @@ export default function OperationsPage() {
     lastReceivedAt,
     refresh: refreshSystem,
   } = useSystem();
+  const {
+    apps,
+    loaded: appsLoaded,
+    polling: appsPolling,
+    pollError,
+    refresh: refreshApps,
+    pollAll,
+    pollApp,
+    registerApp,
+  } = useApps();
   const { mode, metrics, setMode, refresh: refreshSafety } = useSafetyState();
   const logsQuery = usePolled(loadRecentLogs, 5_000);
   const { events, connected } = useEvents();
   const [appFilter, setAppFilter] = useState(ALL_APPS);
   const [selectedId, setSelectedId] = useState("");
+  const selectedTarget = useMemo(
+    () => resolveTargetApp(appFilter, apps),
+    [appFilter, apps],
+  );
   const {
     incidents,
     loaded,
@@ -97,7 +115,10 @@ export default function OperationsPage() {
     selected,
     detailError,
     refresh,
-  } = useIncidents(selectedId);
+  } = useIncidents(selectedId, selectedTarget?.app_id);
+  const [scopedAlerts, setScopedAlerts] = useState<Alert[]>([]);
+  const [scopedTargetLogs, setScopedTargetLogs] = useState<string[]>([]);
+  const [scopedChunks, setScopedChunks] = useState<LogChunk[]>([]);
   const [openEvidence, setOpenEvidence] = useState("");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
@@ -117,8 +138,8 @@ export default function OperationsPage() {
   const explicitTargetRef = useRef("");
 
   const appOptions = useMemo(
-    () => buildAppOptions(incidents, system),
-    [incidents, system],
+    () => buildAppOptions(incidents, system, apps),
+    [incidents, system, apps],
   );
   const filteredIncidents = useMemo(
     () => filterIncidentsByApp(incidents, appFilter),
@@ -167,7 +188,14 @@ export default function OperationsPage() {
   // Always honor an explicit deep-link or Back/Forward selection first.
   const followed = useRef("");
   useEffect(() => {
-    const running = system?.running_incident_id;
+    const running =
+      (selectedTarget && system?.running_apps?.[selectedTarget.app_id]) ||
+      system?.running_incident_id ||
+      "";
+    const runningApp =
+      selectedTarget && system?.running_apps?.[selectedTarget.app_id]
+        ? selectedTarget.app_id
+        : system?.project;
     if (explicitTargetRef.current) {
       if (running) followed.current = running;
       return;
@@ -176,8 +204,8 @@ export default function OperationsPage() {
       followed.current = running;
       const matchesFilter =
         appFilter === ALL_APPS ||
-        !system?.project ||
-        projectKeyFor(system.project) === appFilter;
+        !runningApp ||
+        projectKeyFor(runningApp) === appFilter;
       if (matchesFilter) {
         setSelectedId(running);
         return;
@@ -188,7 +216,9 @@ export default function OperationsPage() {
     }
   }, [
     system?.running_incident_id,
+    system?.running_apps,
     system?.project,
+    selectedTarget,
     appFilter,
     orderedFiltered,
     selectedId,
@@ -221,6 +251,44 @@ export default function OperationsPage() {
     [refresh],
   );
 
+  // Refetch app-isolated alerts, target logs, and log chunks whenever a
+  // registered target app is selected (zero extra requests in legacy mode).
+  useEffect(() => {
+    const targetAppId = selectedTarget?.app_id;
+    if (!targetAppId) {
+      setScopedAlerts([]);
+      setScopedTargetLogs([]);
+      setScopedChunks([]);
+      return;
+    }
+    let cancelled = false;
+    const loadScoped = async (): Promise<void> => {
+      try {
+        const [a, tl, lc] = await Promise.all([
+          api.GET("/v1/alerts", { params: { query: { app_id: targetAppId } } }),
+          api.GET("/v1/target-logs", {
+            params: { query: { limit: 10, app_id: targetAppId } },
+          }),
+          api.GET("/v1/logs/chunks", {
+            params: { query: { limit: 5, app_id: targetAppId } },
+          }),
+        ]);
+        if (cancelled) return;
+        if (Array.isArray(a.data)) setScopedAlerts(a.data);
+        if (Array.isArray(tl.data)) setScopedTargetLogs(tl.data);
+        if (Array.isArray(lc.data)) setScopedChunks(lc.data);
+      } catch {
+        // Keep last good scoped telemetry.
+      }
+    };
+    void loadScoped();
+    const timer = setInterval(() => void loadScoped(), 5_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [selectedTarget?.app_id]);
+
   // Refetch the incident when a stage finishes: the socket carries progress
   // lines, the REST detail carries the structured record the cards render.
   const lastSeq = events.at(-1)?.seq ?? 0;
@@ -228,6 +296,7 @@ export default function OperationsPage() {
     if (lastSeq > 0) {
       refresh();
       refreshSystem();
+      refreshApps();
       refreshSafety();
       logsQuery.refresh();
     }
@@ -261,9 +330,13 @@ export default function OperationsPage() {
     // plain `setStarting(false)` after the await never ran - the button read
     // "Running" and stayed disabled until the page was reloaded.
     try {
-      const { data, error: err, response } = await api.POST("/v1/loop/run", {
-        params: { query: { rca: true } },
-      });
+      const { data, error: err, response } = selectedTarget
+        ? await api.POST("/v1/loop/run", {
+            params: { query: { rca: true, app_id: selectedTarget.app_id } },
+          })
+        : await api.POST("/v1/loop/run", {
+            params: { query: { rca: true } },
+          });
       if (err || !data) {
         setStartError(
           response?.status === 409
@@ -274,7 +347,8 @@ export default function OperationsPage() {
         );
         return;
       }
-      const targetProject = system?.project?.trim() ?? "";
+      const targetProject =
+        selectedTarget?.app_id || data.app_id || system?.project?.trim() || "";
       const inScope =
         appFilter === ALL_APPS ||
         !targetProject ||
@@ -287,6 +361,8 @@ export default function OperationsPage() {
         setRunNotice({ project: targetProject, runId: data.incident_id });
       }
       refresh();
+      refreshSystem();
+      refreshApps();
     } catch {
       setStartError("Could not start a run. Is the control plane up?");
     } finally {
@@ -306,7 +382,7 @@ export default function OperationsPage() {
     return null;
   }, [selected, selectedId, appFilter]);
 
-  const busy = Boolean(system?.loop_running) || starting;
+  const busy = isAppBusy(system, selectedTarget?.app_id ?? null) || starting;
   // "No active incident" only when nothing is in scope/selected. A selected
   // incident with no class says "No fault class".
   const title = inspected?.fault_class
@@ -524,6 +600,7 @@ export default function OperationsPage() {
     .map((entry) => entry.outcome);
   const viewingOtherApp =
     appFilter !== ALL_APPS &&
+    !selectedTarget &&
     Boolean(system?.project) &&
     projectKeyFor(system?.project) !== appFilter;
 
@@ -550,8 +627,25 @@ export default function OperationsPage() {
             incidents={incidents}
             metrics={metrics}
             viewedAppLabel={projectLabelFor(appFilter)}
+            activeTarget={selectedTarget}
+            onPollTarget={(id) => void pollApp(id)}
             onRetry={refreshSystem}
           />
+          {appsLoaded && (
+            <div style={{ marginTop: "var(--k-space-4)" }}>
+              <TargetFleetPanel
+                apps={apps}
+                selectedAppId={appFilter}
+                runningApps={system?.running_apps ?? {}}
+                polling={appsPolling}
+                pollError={pollError}
+                onSelectApp={(nextId) => changeAppFilter(nextId)}
+                onPollAll={() => void pollAll()}
+                onPollApp={(id) => void pollApp(id)}
+                onRegisterApp={registerApp}
+              />
+            </div>
+          )}
           {system && !system.mode_is_enforced && (
             <div
               role="alert"
@@ -709,9 +803,11 @@ export default function OperationsPage() {
                 title={
                   busy
                     ? "A loop run is already in flight. One writer at a time."
-                    : system?.project
-                      ? `Run one pass against configured target ${system.project}`
-                      : "Run one pass of detect, diagnose, validate, repair and verify"
+                    : selectedTarget
+                      ? `Run one pass against target ${selectedTarget.app_id}`
+                      : system?.project
+                        ? `Run one pass against configured target ${system.project}`
+                        : "Run one pass of detect, diagnose, validate, repair and verify"
                 }
                 style={{
                   minHeight: 40,
@@ -857,6 +953,72 @@ export default function OperationsPage() {
           </div>
 
           <div className="k-panel k-scroll k-logs-box" style={{ padding: "var(--k-space-3)" }}>
+            {selectedTarget && (
+              <section
+                aria-label={`Target telemetry for ${selectedTarget.app_id}`}
+                style={{
+                  marginBottom: "var(--k-space-3)",
+                  paddingBottom: "var(--k-space-3)",
+                  borderBottom: "1px solid var(--k-border)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    gap: 8,
+                  }}
+                >
+                  <strong className="k-sm">Target telemetry · {selectedTarget.app_id}</strong>
+                  <span className="k-xs k-faint">
+                    {scopedAlerts.length} alert{scopedAlerts.length === 1 ? "" : "s"} ·{" "}
+                    {scopedChunks.length} log chunk{scopedChunks.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                {scopedAlerts.length > 0 && (
+                  <ul
+                    style={{
+                      listStyle: "none",
+                      margin: 0,
+                      padding: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4,
+                    }}
+                  >
+                    {scopedAlerts.map((al) => (
+                      <li
+                        key={al.id}
+                        className="k-xs"
+                        style={{ color: "var(--k-risk-high)" }}
+                      >
+                        [{al.severity}] {al.title}: {al.detail}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {scopedTargetLogs.length > 0 && (
+                  <pre
+                    className="k-mono-sm"
+                    style={{
+                      margin: 0,
+                      padding: "6px 8px",
+                      borderRadius: "var(--k-radius-sm)",
+                      background: "var(--k-surface)",
+                      overflowX: "auto",
+                      maxHeight: 96,
+                    }}
+                  >
+                    {scopedTargetLogs.slice(-4).join("\n")}
+                  </pre>
+                )}
+              </section>
+            )}
             <RecentLogsPreview
               entries={logsQuery.data}
               loading={logsQuery.loading}

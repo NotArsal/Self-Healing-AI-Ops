@@ -23,6 +23,7 @@ from pydantic import BaseModel
 
 from kavach import __version__, telemetry
 from kavach.api.events import bus
+from kavach.api.routes import compat_router
 from kavach.api.routes import router as console_router
 from kavach.api.runner import LoopRunner
 from kavach.config import Mode, Settings, get_settings
@@ -75,8 +76,11 @@ async def auto_check_forever(runner: LoopRunner, tick_s: float = 5.0) -> None:
     """
     while True:
         await asyncio.sleep(tick_s)
+        now = datetime.now(UTC)
         try:
-            await runner.auto_check_tick(datetime.now(UTC))
+            if hasattr(runner, "monitor_tick"):
+                await runner.monitor_tick(now)
+            await runner.auto_check_tick(now)
         except Exception:
             logger.exception("automatic check tick failed")
 
@@ -172,6 +176,7 @@ def create_app() -> FastAPI:
         return Response(content=body, media_type=content_type)
 
     app.include_router(console_router)
+    app.include_router(compat_router)
     # Last, so the instrumentor sees every route. A collector that is
     # down or absent returns False and changes nothing else.
     tracing_on = telemetry.setup_tracing(app, settings)

@@ -20,11 +20,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
+  type AppCreate,
+  type AppHealth,
   type FleetMetrics,
   type Incident,
   type LoopEvent,
   type ModeState,
   type System,
+  type TargetApp,
   wsUrl,
 } from "./api";
 
@@ -461,7 +464,7 @@ function useLoadUntilReady(attempt: () => Promise<boolean>): void {
 }
 
 /** Incident list plus the selected incident's full detail. */
-export function useIncidents(selectedId: string): {
+export function useIncidents(selectedId: string, appId?: string): {
   incidents: Incident[];
   /** False until the first list arrives: `[]` before then means "not yet
    *  known", not "none". Stays false while the API is unreachable. */
@@ -490,7 +493,9 @@ export function useIncidents(selectedId: string): {
     // empty incident list.
     const unreachable = "Cannot reach the Kavach control plane to load incidents.";
     try {
-      const { data, error: err } = await api.GET("/v1/incidents");
+      const { data, error: err } = appId
+        ? await api.GET("/v1/incidents", { params: { query: { app_id: appId } } })
+        : await api.GET("/v1/incidents");
       if (err || !data) {
         setError(unreachable);
         return false;
@@ -504,7 +509,7 @@ export function useIncidents(selectedId: string): {
       setError(unreachable);
       return false;
     }
-  }, []);
+  }, [appId]);
 
   const loadOne = useCallback(async (id: string) => {
     const seq = ++loadSeq.current;
@@ -598,5 +603,142 @@ export function useSafetyState(): {
     metrics,
     setMode: setModeState,
     refresh: () => void load(),
+  };
+}
+
+/**
+ * Registered target apps (`GET /v1/apps`), concurrent polling, and runtime registration.
+ */
+export function useApps(): {
+  apps: TargetApp[];
+  loaded: boolean;
+  polling: boolean;
+  pollError: string;
+  refresh: () => void;
+  pollAll: () => Promise<AppHealth[] | null>;
+  pollApp: (appId: string) => Promise<AppHealth | null>;
+  registerApp: (
+    payload: AppCreate,
+  ) => Promise<{ app: TargetApp | null; error: string }>;
+} {
+  const [apps, setApps] = useState<TargetApp[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [polling, setPolling] = useState(false);
+  const [pollError, setPollError] = useState("");
+  const inFlight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const { data, error: err } = await api.GET("/v1/apps");
+      if (!err && Array.isArray(data)) {
+        setApps(data);
+        setLoaded(true);
+      }
+    } catch {
+      // Leave loaded unchanged if control plane is temporarily unreachable.
+    } finally {
+      inFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const id = setInterval(() => void load(), 10_000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const pollAll = useCallback(async (): Promise<AppHealth[] | null> => {
+    setPolling(true);
+    setPollError("");
+    try {
+      const { data, error: err } = await api.POST("/v1/monitor/poll");
+      if (err || !data) {
+        setPollError("Could not poll registered target apps.");
+        return null;
+      }
+      await load();
+      return data;
+    } catch {
+      setPollError("Could not poll registered target apps.");
+      return null;
+    } finally {
+      setPolling(false);
+    }
+  }, [load]);
+
+  const pollApp = useCallback(
+    async (appId: string): Promise<AppHealth | null> => {
+      setPolling(true);
+      setPollError("");
+      try {
+        const { data, error: err } = await api.POST("/v1/apps/{app_id}/poll", {
+          params: { path: { app_id: appId } },
+        });
+        if (err || !data) {
+          setPollError(`Could not poll ${appId}.`);
+          return null;
+        }
+        await load();
+        return data;
+      } catch {
+        setPollError(`Could not poll ${appId}.`);
+        return null;
+      } finally {
+        setPolling(false);
+      }
+    },
+    [load],
+  );
+
+  const registerApp = useCallback(
+    async (
+      payload: AppCreate,
+    ): Promise<{ app: TargetApp | null; error: string }> => {
+      try {
+        const { data, error: err, response } = await api.POST("/v1/apps", {
+          body: payload,
+        });
+        if (err || !data) {
+          const rawDetail =
+            typeof err === "object" && err !== null && "detail" in err
+              ? (err as { detail?: unknown }).detail
+              : undefined;
+          const detail =
+            typeof rawDetail === "string"
+              ? rawDetail
+              : Array.isArray(rawDetail)
+                ? rawDetail
+                    .map((item) =>
+                      typeof item === "object" && item !== null && "msg" in item
+                        ? String((item as { msg: unknown }).msg)
+                        : "",
+                    )
+                    .filter(Boolean)
+                    .join("; ")
+                : response?.status === 409
+                  ? `App ${payload.app_id} is already registered.`
+                  : "Could not register app.";
+          return { app: null, error: detail || "Could not register app." };
+        }
+        await load();
+        return { app: data, error: "" };
+      } catch {
+        return { app: null, error: "Could not reach control plane." };
+      }
+    },
+    [load],
+  );
+
+  return {
+    apps,
+    loaded,
+    polling,
+    pollError,
+    refresh: () => void load(),
+    pollAll,
+    pollApp,
+    registerApp,
   };
 }

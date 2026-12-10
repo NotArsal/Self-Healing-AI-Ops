@@ -57,12 +57,14 @@ class EventBus:
         status: str,
         message: str,
         incident_id: str = "",
+        app_id: str = "",
     ) -> dict[str, Any]:
         """Record an event and hand it to every subscriber. Never blocks."""
         event = {
             "seq": next(self._seq),
             "at": datetime.now(UTC).isoformat(timespec="milliseconds"),
             "incident_id": incident_id,
+            "app_id": app_id,
             "stage": stage,
             "status": status,
             "message": message,
@@ -85,10 +87,11 @@ class EventBus:
         status: str,
         message: str,
         incident_id: str = "",
+        app_id: str = "",
     ) -> None:
         """Publish from a worker thread, onto `loop`."""
         loop.call_soon_threadsafe(
-            self.publish, stage, status, message, incident_id
+            self.publish, stage, status, message, incident_id, app_id
         )
 
     @staticmethod

@@ -9,8 +9,9 @@
 
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
+import { AppScopeSelect } from "@/components/apps/AppScopeSelect";
 import { LogEntryTable } from "@/components/logs/LogEntryTable";
 import {
   Empty,
@@ -20,19 +21,51 @@ import {
   Unreachable,
   UNREACHABLE,
 } from "@/components/ui/Page";
-import { api, type LogLine } from "@/lib/api";
-import { usePolled, useSystem } from "@/lib/live";
+import { api, type LogChunk, type LogLine, type RetrievalHit } from "@/lib/api";
+import { ALL_APPS } from "@/lib/dashboard";
+import { useApps, usePolled, useSystem } from "@/lib/live";
 
 const loadLogs = () => api.GET("/v1/logs", { params: { query: { limit: 300 } } });
-const loadTargetLogs = () =>
-  api.GET("/v1/target-logs", { params: { query: { limit: 300 } } });
 const PROBLEM = /ERROR|Traceback|Error|Failed|timed out|Cannot connect/;
 
 export default function LogsPage() {
   const { system } = useSystem();
+  const { apps } = useApps();
+  const [selectedApp, setSelectedApp] = useState(ALL_APPS);
+  const loadTargetLogs = useCallback(
+    () =>
+      selectedApp === ALL_APPS
+        ? api.GET("/v1/target-logs", { params: { query: { limit: 300 } } })
+        : api.GET("/v1/target-logs", {
+            params: { query: { limit: 300, app_id: selectedApp } },
+          }),
+    [selectedApp],
+  );
+  const loadChunks = useCallback(
+    () =>
+      selectedApp === ALL_APPS
+        ? api.GET("/v1/logs/chunks", { params: { query: { limit: 50 } } })
+        : api.GET("/v1/logs/chunks", {
+            params: { query: { limit: 50, app_id: selectedApp } },
+          }),
+    [selectedApp],
+  );
+  const loadRetrievals = useCallback(
+    () =>
+      selectedApp === ALL_APPS
+        ? api.GET("/v1/retrievals", { params: { query: { limit: 50 } } })
+        : api.GET("/v1/retrievals", {
+            params: { query: { limit: 50, app_id: selectedApp } },
+          }),
+    [selectedApp],
+  );
   const logsQuery = usePolled(loadLogs, 5_000);
   const targetQuery = usePolled(loadTargetLogs, 5_000);
+  const chunksQuery = usePolled(loadChunks, 10_000);
+  const retrievalsQuery = usePolled(loadRetrievals, 10_000);
   const targetLines: string[] = targetQuery.data ?? [];
+  const chunks: LogChunk[] = chunksQuery.data ?? [];
+  const retrievals: RetrievalHit[] = retrievalsQuery.data ?? [];
   const [warningsOnly, setWarningsOnly] = useState(false);
 
   const logs: LogLine[] = logsQuery.data ?? [];
@@ -49,6 +82,8 @@ export default function LogsPage() {
   const retryAll = (): void => {
     logsQuery.refresh();
     targetQuery.refresh();
+    chunksQuery.refresh();
+    retrievalsQuery.refresh();
   };
 
   return (
@@ -58,6 +93,7 @@ export default function LogsPage() {
       title="Logs"
       intro="Kavach's own structured log and its errors, then the target app's log, newest first. A restart clears Kavach's log; the audit trail is the durable record of what Kavach did."
     >
+      <AppScopeSelect apps={apps} value={selectedApp} onChange={setSelectedApp} />
       <Unreachable message={firstFail ? UNREACHABLE : ""} onRetry={retryAll} />
 
       <Section
@@ -224,6 +260,69 @@ export default function LogsPage() {
           </div>
         )}
       </Section>
+
+      {apps.length > 0 && (
+        <Section
+          title="Isolated log chunks & RAG retrievals"
+          hint={
+            selectedApp === ALL_APPS
+              ? "App-tagged log chunks and retrievals across all registered targets."
+              : `Strictly isolated telemetry for ${selectedApp}.`
+          }
+        >
+          {chunks.length === 0 && retrievals.length === 0 ? (
+            <Empty>No isolated log chunks or retrieval events recorded yet for this scope.</Empty>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+              {chunks.length > 0 && (
+                <div>
+                  <h3 style={{ marginBottom: 6 }}>Log chunks ({chunks.length})</h3>
+                  <ul
+                    aria-label="Isolated log chunks"
+                    className="k-mono-sm"
+                    style={{ listStyle: "none", margin: 0, padding: 0 }}
+                  >
+                    {chunks.slice(0, 15).map((c) => (
+                      <li
+                        key={c.chunk_id}
+                        style={{
+                          padding: "6px 8px",
+                          borderBottom: "1px solid var(--k-border)",
+                        }}
+                      >
+                        <strong>{c.app_id}</strong> · {c.source} · {c.line_count} lines ·{" "}
+                        {c.ingested_at.slice(11, 19)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {retrievals.length > 0 && (
+                <div>
+                  <h3 style={{ marginBottom: 6 }}>RAG retrievals ({retrievals.length})</h3>
+                  <ul
+                    aria-label="Isolated RAG retrievals"
+                    className="k-mono-sm"
+                    style={{ listStyle: "none", margin: 0, padding: 0 }}
+                  >
+                    {retrievals.slice(0, 15).map((r) => (
+                      <li
+                        key={r.retrieval_id}
+                        style={{
+                          padding: "6px 8px",
+                          borderBottom: "1px solid var(--k-border)",
+                        }}
+                      >
+                        <strong>{r.app_id}</strong> · {r.kind} · {r.query}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </Section>
+      )}
     </Page>
   );
 }

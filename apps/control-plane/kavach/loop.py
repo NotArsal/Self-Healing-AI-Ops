@@ -37,6 +37,7 @@ from kavach.detection import catalogue as detector_catalogue  # noqa: F401
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import Action, ActionError, registry
 from kavach.executor.undo_stack import UndoStack
+from kavach.promscope import scope
 from kavach.rca.engine import RcaResult
 from kavach.safety.engine import (
     ActionRequest,
@@ -187,6 +188,7 @@ def known_faults() -> dict[str, str]:
 class Incident:
     incident_id: str
     project: str
+    app_id: str = ""
     detected_at: str = ""
     resolved_at: str = ""
     status: IncidentStatus = IncidentStatus.RUNNING
@@ -329,10 +331,14 @@ class ApprovedPlan:
                          for k, v in found.items() if getattr(self, k) != v)
 
 
-def _corpus(promql: Callable[[str, str], float | None], prometheus_url: str) -> dict[str, Any]:
+def _corpus(
+    promql: Callable[[str, str], float | None],
+    prometheus_url: str,
+    project: str = "",
+) -> dict[str, Any]:
     return {
-        "chunks": promql(prometheus_url, "ragapp_corpus_chunks"),
-        "files": promql(prometheus_url, "ragapp_corpus_files"),
+        "chunks": promql(prometheus_url, scope(project, "ragapp_corpus_chunks")),
+        "files": promql(prometheus_url, scope(project, "ragapp_corpus_files")),
     }
 
 
@@ -355,6 +361,8 @@ def run_once(
     faults: list[str] | None = None,
     application_service: str = "backend",
     llm_latency_slo_s: float | None = None,
+    app_id: str = "",
+    prom_project: str = "",
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -403,9 +411,11 @@ def run_once(
     literal dict, and the repair is still the same single action. RCA adds a
     gate and an explanation; it cannot authorise anything on its own.
     """
+    resolved_app_id = app_id or project
     inc = Incident(
         incident_id=incident_id or f"INC-{uuid.uuid4().hex[:8].upper()}",
         project=project,
+        app_id=resolved_app_id,
         detected_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
 
@@ -413,17 +423,18 @@ def run_once(
     # unchanged-corpus guarantee covers the whole incident and not merely the
     # execute-to-verify window. A corpus that moved during detection would
     # otherwise slip through.
-    inc.corpus_before = _corpus(promql, prometheus_url)
+    inc.corpus_before = _corpus(promql, prometheus_url, prom_project)
 
     # --- DETECT: metrics plus the fast set, no LLM
     _notify(on_event, "detect", "started",
-            f"detection started for {project}; running the 3-case fast set "
+            f"detection started for {resolved_app_id}; running the 3-case fast set "
             f"(all cases at once) and reading retrieval metrics")
     # All cases at once HERE ONLY (ADR 0026): under F02 this takes detection's
     # fast set from ~234s to ~83s. VERIFY below stays serial, because there the
     # 120s budget is a safety check on the repair and in parallel it would be
     # about 3x looser.
     pre_fast = fast.run(client, fast_set_path, parallel=True)
+    pre_fast.app_id = resolved_app_id
     # Every registered detector, not one imported by name. `run_all` returns a
     # single verdict and refuses to choose when two detectors claim at once.
     #
@@ -435,6 +446,7 @@ def run_once(
         promql=promql,
         client=client,
         baseline=baseline or {},
+        project=prom_project,
         llm_latency_slo_s=llm_latency_slo_s,
     )
     specs = declared_specs(faults)
@@ -663,6 +675,7 @@ def run_once(
         request = ActionRequest(
             action=action.name,
             incident_id=inc.incident_id,
+            app_id=inc.app_id,
             service=inc.service or "",
             fault_class=inc.fault_class or "",
             params=dict(getattr(action, "target_settings", {}) or {}),
@@ -763,7 +776,7 @@ def run_once(
 
     # --- EXECUTE: one writer, inverse on the stack BEFORE the mutation.
     stack = UndoStack(inc.incident_id)
-    lock_project = policy.name if policy else project
+    lock_project = inc.app_id or (policy.name if policy else project)
     try:
         with writer_lock.hold(lock_project, inc.incident_id):
             stack.push(action)
@@ -792,6 +805,7 @@ def run_once(
     if safety is not None:
         safety.record_execution(
             ActionRequest(action=action.name, incident_id=inc.incident_id,
+                          app_id=inc.app_id,
                           service=inc.service or "",
                           fault_class=inc.fault_class or "")
         )
@@ -805,8 +819,9 @@ def run_once(
     _notify(on_event, "verify", "started",
             "verification started: health probe and the 3 fast-set cases")
     post_fast = fast.run(client, fast_set_path)
+    post_fast.app_id = inc.app_id
     inc.verification = post_fast.to_dict()
-    inc.corpus_after = _corpus(promql, prometheus_url)
+    inc.corpus_after = _corpus(promql, prometheus_url, prom_project)
 
     applied_ok, applied_detail = action.verify_applied(client)
     scope_ok, scope_detail = action.unchanged_elsewhere(client)
