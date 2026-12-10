@@ -7,6 +7,29 @@
 
 ---
 
+## 0. Current state, 2026-12-10
+
+Much of this document was written phase by phase, and some older status notes
+describe the system as it was then. **Where an older note conflicts with this
+section, this section is current.** Each line points at the decision record that
+holds the detail.
+
+| Area | What is true now | Record |
+|---|---|---|
+| Targets | **One active target at a time, chosen by configuration** (`make target T=...`), from an onboarded set: `simple-rag` (RAG), LightRAG (graph RAG), Fabric (a prompt pipeline with no retrieval). Agent Zero was onboarded and **not benched**: its health checks were not stable enough (step 0 failed). Kavach is not a fleet manager | ADR 0035–0037, 0039 |
+| Target contract | Every target speaks the same contract: `/healthz`, `/metrics` with `ragapp_*` names, `POST /v1/chat`, token-gated `GET`/`PUT /v1/admin/config`. Differences between applications are absorbed inside each target, as additions listed in that target's ADR | ADR 0035 |
+| Fault classes | **Five implemented:** F01 endpoint outage, F02 latency, F06 retrieval collapse, F07 prompt regression, F08 config regression. F06 needs retrieval, so it does not apply to Fabric | `PRD.md` §6 |
+| Evidence per target | A manifest may declare `evidence:` (application service, healthy metric expectations, config keys, notes). Without it the frame is simple-rag's, byte for byte, pinned by a test | ADR 0038 |
+| Fast verification per target | Each target has its own fast set (`verification/*_fast_set.yaml`). A set may declare its own sources marker (LightRAG: `### References`); the default is `**sources:**` | ADR 0039 |
+| F06 on LightRAG | Heals 0/5: the model names F08 and the validator refuses it, so Kavach escalates without acting. A prompt rule to fix it failed its replay test and was **reverted**; the 0/5 is reported as an explained finding | ADR 0040 |
+| Unknown faults | When no detector claims a failed fast set, the model is asked for ranked hypotheses, nothing executes, and the incident escalates. A human can store the outcome as an **episode**; a later incident that looks similar is shown it as a precedent (`EV-P..`) | ADR 0041 §§1–2 |
+| Code evidence | The model is shown up to 3 excerpts (±8 lines) from the target's declared `source_files:` (`EV-K..`). Read-only; secrets are redacted. Precedents and excerpts do not count toward the validator's 2-citation minimum | ADR 0041 §3 |
+| Runbooks | A human may promote an episode whose fix worked to a **runbook**: one catalogue action. A matching later incident gets it as a `RUNBOOK:<id>` plan, which **always needs a human approval** | ADR 0041 §4 |
+| Actions | Five registered: `rollback_config`, `switch_llm_endpoint`, `rollback_prompt` (MEDIUM/LOW, reversible), `apply_patch` (HIGH, fixed, sandbox first), `restart_container` (MEDIUM, **irreversible, approval only**, never proposed by the model) | §6.2, ADR 0042 |
+| Known open gap | §6.3's live ownership check is not yet in `permit()`. Container identity is checked by `restart_container.prepare()` and by the Docker adapter (project label, instance id pinned between prepare and restart), not by the gate | §6.3 |
+
+---
+
 ## 1. System overview
 
 Kavach is a **general-purpose control plane** that observes and acts on a separate **system under management (SUM)**. The SUM is replaceable by design: it is identified by a manifest, reached through named operations, and never linked into Kavach's process. The two never share a process, a codebase, or a database. The only paths between them are telemetry flowing in and a narrow, allow-listed set of actions flowing out.
@@ -101,17 +124,19 @@ system Kavach is validated against, not the system Kavach is for.
         │                     │                     │
    RAG workload         agent workload        ML / CV workload
         │                     │                     │
-  Simple_RAG-Pipeline      (none yet)            (none yet)
-   ← implemented and          ← architectural scope only; no adapter
-     validated: F06             exists, and none is claimed
+  simple-rag, LightRAG     Agent Zero            (none yet)
+  ← healed and benched     ← onboarded, not      ← architectural scope
+                             benched (ADR 0037)     only; nothing claimed
+   plus Fabric, a prompt pipeline with no retrieval: healed and benched
 ```
 
-**What is actually true today, stated plainly so nobody reads the diagram as a
-capability claim:** one workload is onboarded, one fault class is implemented,
-and one repair action exists. Everything to the right of `Simple_RAG-Pipeline`
-is architecture, not code. Kavach does not support agent or vision workloads;
-it is being built so that supporting one means writing an adapter rather than
-forking the control plane.
+**What is actually true today (2026-12-10), stated plainly so nobody reads the
+diagram as a capability claim:** three applications are healed and benched,
+`simple-rag`, LightRAG and Fabric, one at a time. Five fault classes and five
+repair actions are implemented (§0). An agent was onboarded but failed its own
+step-0 stability bar, and that is recorded as the result (ADR 0037). Kavach does
+not support vision workloads. *Until 2026-12-08 this paragraph said one
+workload, one fault class and one action; it was true when written.*
 
 ### 1.3 The six contracts
 
@@ -240,20 +265,24 @@ The same system seen as an agent, rather than as a pipeline:
         Knowledge Base ✗ ──────► Future incidents
 ```
 
+**The diagrams above show the statuses as they stood in P3 and are kept as a
+record. The table below is current (2026-12-10).**
+
 | Stage | Status | Where |
 |---|---|---|
 | Monitoring — Prometheus, OTel | **Built** | Target instrumented in P1 |
-| Failure detection | **Built**, `F06` only | `detection/retrieval_collapse.py` |
+| Failure detection | **Built**, five classes: F01, F02, F06, F07, F08 | `detection/` |
 | Anomaly detection — z-score, EWMA, Page-Hinkley | **Not built** | `detection/anomaly.py`, §3 |
-| Known / unknown branch | **Gate built, flow not** | The `UNKNOWN` gate is live in the RCA validator; `F-UNK` is P5 |
-| AI RCA agent | **Built**, `F06` only | `rca/` |
-| Decision engine · risk assessment | **Not built** | `permit()`, `ROADMAP.md` P5 |
-| Virtual sandbox | **Specced, on the cut line** | `F-SBX`, `ROADMAP.md` P6 |
-| Candidate repair + rollback | **Built** — one action, inverse recorded | `executor/config_rollback.py` |
+| Known / unknown branch | **Built.** An unclaimed failure gets ranked hypotheses, executes nothing and escalates | `loop.py`, ADR 0041 §1 |
+| AI RCA agent | **Built**, all five classes, with per-target evidence and code excerpts | `rca/`, `knowledge/code_evidence.py`, ADR 0038, 0041 |
+| Decision engine · risk assessment | **Built.** `permit()`, every rule with a deny-case test | `safety/engine.py`, §6 |
+| Virtual sandbox | **Built**, for `apply_patch` | `executor/sandbox.py`, ADR 0011 |
+| Candidate repair + rollback | **Built**, five actions; four have a recorded inverse, `restart_container` is approval-only because it has none | `executor/`, §6.2 |
+| Human approval | **Built** | `LoopRunner.approve()`, the console |
 | Canary | **Undecided, not committed** | `PRD.md` §12 |
 | Verification | **Built**, two of three probes | `verification/fast.py` |
-| Learn · analyse failure | **Not built** | `graph/nodes/learn.py` |
-| Knowledge base · runbooks | **Not built** | `F-MEM` is P7; runbooks are not specced at all |
+| Learn · analyse failure | **Built as memory, not training.** A human stores an escalated incident's outcome as an episode; no weights change | `knowledge/episodes.py`, ADR 0041 §2 |
+| Knowledge base · runbooks | **Built.** Episodes are shown as precedents above 0.4 similarity; a human-promoted runbook becomes a plan above 0.8, always with human approval. Both floors are unmeasured guesses | `knowledge/`, ADR 0041 §§2, 4 |
 
 #### Five places these diagrams exceed the current design
 
@@ -472,7 +501,9 @@ kavach/
 │   │   │   │       ├── git.py          # kavach/ops branch, commit, revert
 │   │   │   │       ├── http.py         # the target's config interface (§7.2)
 │   │   │   │       └── filesystem.py   # prompt/config file rollback
-│   │   │   ├── knowledge/
+│   │   │   ├── knowledge/              # as built (ADR 0041): episodes.py,
+│   │   │   │   │                       #   runbooks.py, code_evidence.py;
+│   │   │   │   │                       #   set overlap, not pgvector
 │   │   │   │   ├── embed.py
 │   │   │   │   ├── retrieve.py         # pgvector similarity
 │   │   │   │   └── store.py
@@ -925,6 +956,14 @@ Redis is **not started yet**, and was not in Phase 0. Every one of those four ke
 > HIGH tier but **deliberately not registered** — it needs the sandbox, and
 > registering an action whose safety precondition is unbuilt would let
 > `permit()` authorise something that cannot yet be made safe.
+>
+> **Update, 2026-12-10.** Both caveats have moved. `apply_patch` is now
+> registered, HIGH and fixed, behind the sandbox (ADR 0011). A container action
+> now exists, `restart_container` (ADR 0042), and with it the first part of
+> §6.3 that matters: see the status note at the end of §6.3 for what is and is
+> not enforced. Two rules were added to `permit()`: an action registered
+> `irreversible` passes step 4 but is forced to `REQUIRE_APPROVAL` in every
+> mode, and a `RUNBOOK:<id>` plan always needs a human approval.
 
 The single most important component. Its guarantee is **Transactional No-Regression (TNR)**, taken from STRATUS (NeurIPS'25, arXiv:2506.02009). Kavach implements the same three properties against Docker rather than Kubernetes.
 
@@ -947,6 +986,15 @@ two incidents concurrently), the undo stack as a structure, and the
 no-regression early abort. All three are P6, and the stack matters from the
 second action onward.
 
+**Update, 2026-12-10.** Two of the three now exist. The undo stack is
+`executor/undo_stack.py`, used by `loop.py` for every execution. The A-Lock is
+`safety/writer_lock.py`, held around execution and rollback, but it is a
+**process-local** lock, not the Postgres advisory lock specified above, and its
+docstring says so. The no-regression early abort is still **not built**: the
+loop unwinds on failed verification, not on a mid-window severity rise.
+`restart_container` is the one action with no inverse; it is allowed only as
+the narrow, approval-only exception in ADR 0042.
+
 Two design notes that follow directly:
 
 - **`executor/base.py` must make an action without an inverse unrepresentable**, enforced at registration time. An abstract `inverse()` with no implementation should fail to register, not fail at 3 a.m.
@@ -962,13 +1010,13 @@ def permit(action: Action, project: Project, incident: Incident) -> Verdict
 
 `Verdict` is `ALLOW_AUTO | REQUIRE_SANDBOX | REQUIRE_APPROVAL | DENY`, always with a list of reasons.
 
-Evaluation order — **every check must pass; the first failure short-circuits to DENY or escalation.** Steps 1-4 and 6-10 are implemented in `safety/engine.py` as of P5; step 5 (`F-UNK`) is P6. See the note at the head of §6.
+Evaluation order — **every check must pass; the first failure short-circuits to DENY or escalation.** Steps 1-4 and 6-10 are implemented in `safety/engine.py` as of P5; step 5 (`F-UNK`) is P6. See the note at the head of §6. *Update, 2026-12-10: step 5 is built (an `UNKNOWN` or `INSUFFICIENT_EVIDENCE` diagnosis never executes). Step 1 checks the plan against the manifest, not live Docker state; see the status note at the end of §6.3.*
 
 
 1. **Project ownership.** Does the action's target resolve to a container belonging to this project's compose project and to a declared service? No → `DENY`. See §6.3. This check runs first because it is the one that prevents Kavach touching something it was never onboarded against.
 2. **Deny-list.** Is this a forbidden mutation — data deletion, database drop, scale-to-zero, migration, or an `EMBED_MODEL` change (`FR-30`)? Yes → `DENY`, unconditionally, in every mode.
 3. **Allow-list.** Is `action.name` in `allowed_actions` for this project? Not listed → `DENY`. The default allow-list is empty and code must not add defaults.
-4. **Inverse exists.** Does the action declare a working inverse? No → `REQUIRE_APPROVAL` at best, never auto.
+4. **Inverse exists.** Does the action declare a working inverse? No → `REQUIRE_APPROVAL` at best, never auto. *As built, stricter: no inverse → `DENY`, approved or not. The one exception is an action registered `irreversible` (only `restart_container`), which passes this step and is then forced to `REQUIRE_APPROVAL` in every mode unless a human approved it (ADR 0042).*
 5. **Unknown-failure gate.** Is the driving diagnosis `UNKNOWN`? Yes → never auto, never sandbox-and-execute; route to the unknown flow (`FR-29`, `PRD.md` §8.4).
 6. **Confidence.** Is the driving diagnosis above the project threshold? No → `REQUIRE_APPROVAL`. *Implemented in `permit()` as of P5, and ALSO still enforced earlier by the RCA validator (§6.4, rule 4), which rejects a below-threshold diagnosis outright. The two are not redundant: the validator stops a low-confidence diagnosis becoming a plan at all, while this step covers a plan that reached the gate with a weak diagnosis attached. The validator is the stricter of the two and runs first, so in practice this step is reached only when confidence is absent rather than low.*
 7. **Risk tier.** From the deterministic rule table (§6.2), keyed on `(action_name, target_kind, reversibility, data_touching)`.
@@ -989,11 +1037,11 @@ Six actions. Everything else is HIGH by default-deny posture.
 | Action | Tier | Reasoning | Inverse |
 |---|---|---|---|
 | `switch_llm_endpoint` | LOW | Config-only, instantly reversible, no data touched | Restore the previous endpoint from the witness |
-| `restart_container` | LOW | Reversible by definition; no persistent state in the affected services | Container was running; restore prior state |
-| `raise_memory_limit` | LOW | Additive, one step, capped | Restore the previous limit from the container spec witness |
+| `restart_container` | **MEDIUM, irreversible, approval only** (ADR 0042, overriding the LOW first specified here) | A restarted process cannot be un-restarted, so it has no inverse. MEDIUM is the lowest tier at which the forced approval means something and the action can still run once approved. Never proposed by the model (`NOT_MODEL_PROPOSABLE`); reached only through a human-promoted runbook. Only containers in the manifest's `restartable_containers:` | **None.** `invert()` does nothing and `verify_restored()` returns false, so a failed verification is reported "prior state NOT fully restored" |
+| `raise_memory_limit` | LOW | Additive, one step, capped. *Specified, not registered: no fault in the catalogue needs it* | Restore the previous limit from the container spec witness |
 | `rollback_prompt` | MEDIUM | Changes application behaviour; reversible via git | Restore the prompt blob SHA from the witness |
 | `rollback_config` | MEDIUM | Changes application behaviour; reversible via git + the config interface | Restore the previous config values from the witness |
-| `apply_patch` | **HIGH, always** | **Generated content.** The only action whose payload the LLM authors rather than selects. Tier is fixed by the action, not computed — see §6.5 | `git revert` to the pre-state blob SHA on the incident branch |
+| `apply_patch` | **HIGH, always** | **Generated content.** The only action whose payload the LLM authors rather than selects. Tier is fixed by the action, not computed — see §6.5 | `git revert` to the pre-state blob SHA on the incident branch. *As built: the inverse is the file's prior bytes, not git (ADR 0012)* |
 | anything else | HIGH | Default-deny posture | — |
 
 **Removed from the previous draft**, with reasons recorded in `PRD.md` §6.2: `flush_cache` (no cache exists; `F04` retired), `rebuild_index` (no vector index and no snapshot mechanism), `scale_replicas_up` (the target binds host port `8000:8000`; a replica cannot start), `retry_request` (no hook in the target's request path). `switch_model` is renamed `switch_llm_endpoint` because it switches an endpoint, not a provider (`PRD.md` §6.3).
@@ -1067,9 +1115,46 @@ Two supporting rules:
 - **`executor/adapters/docker.py` is the only module in the repository that imports the docker SDK.** Enforced by a lint rule, not by convention.
 - **No arbitrary execution, ever** (`FR-27`). There is no `exec` adapter, no shell adapter, no "run this command" parameter on any action. Every action is a named, registered adapter with a typed Pydantic parameter model. If a repair cannot be expressed as one, it is not in the catalogue.
 
+**Status, 2026-12-10: the rule above is not yet met, and this is an open gap.**
+`restart_container` (ADR 0042) is the first action that touches a container.
+What protects it today:
+
+- the container must be listed in the manifest's `restartable_containers:`, read when the plan is built;
+- `restart_container.prepare()` refuses a container whose compose-project or service label is wrong;
+- `executor/adapters/docker.py` refuses any container whose project label is not the target's, refuses Kavach's own project and the sandbox outright, and pins the restart to the container instance `prepare()` saw, so a replaced container is refused;
+- `permit()` forces a human approval for it, in every mode.
+
+What is missing: `safety/ownership.py` does not exist, and `permit()` step 1
+compares the plan's compose project with the manifest's, which is the same
+value. So the live checks of steps 1, 2 and 4 run in the action and the
+adapter, not in the gate, which is exactly what the paragraph above forbids. A
+design for moving them into `permit()` (the gate reads Docker itself, through a
+lister wired in once) is drafted and awaits the owner's approval, because it
+changes `safety/`.
+
 ---
 
 ### 6.4 The RCA validation gate — implemented in P3, `F06` only
+
+> **Update, 2026-12-10.** `permit()` exists (P5), and the RCA gate now covers
+> all five classes. Three additions since this section was written:
+> - **Per-target frames and checks (ADR 0038).** A manifest's `evidence:` block
+>   sets the application service, the healthy metric expectations and the
+>   config keys. Validator check 9 now requires the known-good value the
+>   *repair* writes (the threshold for F06, prompt digests for F07, captured
+>   settings otherwise), and check 10 lets a target that declares 0 chunks
+>   report 0, refusing a corpus that appears on it. Frames without the
+>   declared facts keep the original rules.
+> - **No prompt change for F06 on LightRAG (ADR 0040).** A rule naming each
+>   setting's owner was tried, failed its replay bar and was reverted. The
+>   deterministic `deterministic_agreement` check is what stops the wrong
+>   diagnosis there, so the result is an escalation, not a wrong repair.
+> - **Precedents and code excerpts (ADR 0041).** `EV-P..` items (past episodes)
+>   and `EV-K..` items (declared source lines, secrets redacted) can appear in the
+>   frame and be cited, but they **do not count** toward the 2-citation minimum,
+>   so a diagnosis cannot pass on precedents or code alone.
+>
+> The text below is the P3 design and remains accurate for the pipeline's shape.
 
 `permit()` above is the full safety engine and does not exist yet (`ROADMAP.md`
 P6). What **does** exist is the gate between the LLM and the executor, in
@@ -1378,6 +1463,19 @@ PUT  /v1/admin/config   → set whitelisted keys
 Authentication is a shared token in `KAVACH_ADMIN_TOKEN`. The route is unauthenticated-by-default-impossible: absent the token, it returns 401 and changes nothing.
 
 **`embed_model` is the important exclusion.** The target's `backend/db.py` infers vector dimension from the embed-model name and runs `DROP TABLE document_chunks CASCADE` on mismatch. An `EMBED_MODEL` change therefore destroys the corpus. It is denied at the config interface *and* on Kavach's deny-list (§6.1 step 2) — two independent barriers, because one typo should not be able to delete the data the whole application exists to serve.
+
+### 7.3 Manifest keys added since P8 (2026-12)
+
+All optional. A manifest that omits them behaves exactly as before.
+
+| Key | What it does | Record |
+|---|---|---|
+| `evidence:` | Per-target evidence frame: `application_service` (must be a declared service), `application_note`, `retrieval`, `metrics` (name → healthy expectation), `config_keys` (at most six), `fast_case_expected`, `fast_case_note`, `health_expected`, `log_container`. Absent → simple-rag's frame, byte for byte | ADR 0038 |
+| `source_files:` | Plain relative paths, inside the target folder, of the source files the model may be shown excerpts from. Read-only; nothing outside the list is read | ADR 0041 §3 |
+| `restartable_containers:` | Container names `restart_container` may act on. Read when the plan is built, so removing a name stops an old runbook at once | ADR 0042 |
+
+The fast set a target uses is named by `verification.fast.set`; a set may
+declare its own `sources_marker` (default `**sources:**`).
 
 ---
 

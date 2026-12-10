@@ -1,8 +1,8 @@
 # ADR 0042: `restart_container`, the one action that cannot be undone, runs only on a human approval
 
 **Date:** 2026-12-10
-**Status:** **Accepted and built** on branch `unknown-fault-flow` (commits 23a209e, 9c5b58f, 298fbfd;
-not merged, not pushed). One live run, below. Depends on ADR 0041 (runbooks are its only caller).
+**Status:** **Accepted and built** (commits 23a209e, 9c5b58f, 298fbfd; merged into `kavach/ops` with
+PR #9 on 2026-12-10). One live run, below. Depends on ADR 0041 (runbooks are its only caller).
 
 ## Context
 

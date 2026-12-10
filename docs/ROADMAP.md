@@ -1224,6 +1224,11 @@ needed for F01.
 
 ## P7 — Git isolation, knowledge base, Laya shadow ⚠️ PARTIALLY REVIVED 2026-10-19
 
+> **Update, 2026-12-10: a knowledge base now exists**, built differently from
+> the one specified below: episodes, precedents and human-promoted runbooks
+> matched by token-set overlap, not pgvector (ADR 0041). See "After P8" at the
+> end of this file. Laya and the full git-isolation model are still cut.
+>
 > **Read this before the CUT notice below, which is now only half true.**
 > `docs/decisions/0011` partially reverses `0009`: the sandbox and
 > `apply_patch` were rebuilt and work. Laya, the knowledge base and the full
@@ -1451,6 +1456,28 @@ The phase most teams skip and most reviewers notice.
       not discovered on stage. See ADR 0021 for why no `fault_name` check
       would have prevented it.
 - [x] A failure path is in the demo — **two**. `make scenario` act 3 is a rollback after a repair that correctly fails, and act 4 is a refusal on a fault outside the catalogue (database stopped), proven live with legible reasoning
+
+---
+
+## After P8 — more applications, unknown faults, memory (2026-12)
+
+Work done after the P8 benchmark, each piece with its own decision record. The
+P0–P8 numbers above are unchanged by it.
+
+| Work | Status | Result | Record |
+|---|---|---|---|
+| More than one kind of AI application, one at a time | ✅ Built | `make target T=...` switches the active target | ADR 0035 |
+| Fabric, a prompt pipeline with no retrieval | ✅ Benched | 16/20 healed, 0 false heals (F01 1/5 from a bench warm-up flaw, since fixed and re-run 5/5) | ADR 0036 |
+| Agent Zero, a tool-using agent | ✅ Closed on measurement | Not benched: step 0 (3 cases at 19/20 on the healthy agent) failed with both models tried | ADR 0037 |
+| Evidence frame, validator and prompt per target | ✅ Built | simple-rag's frame unchanged, byte for byte | ADR 0038 |
+| LightRAG, from detection-only to healed | ✅ Benched | 20/25 healed twice; 1 false heal in bench 2 (F07); F06 0/5 in both, every one escalated without a wrong repair | ADR 0039 |
+| F06 on LightRAG: tell the model who owns `rerank_threshold` | ✅ Closed | The prompt rule failed its replay bar and was reverted; F06 0/5 on LightRAG is reported as an explained finding | ADR 0040 |
+| Unknown-fault flow, episodes, code evidence, runbooks | ✅ Built | Demonstrated live once each; **the experiment in ADR 0041 has not been run** | ADR 0041 |
+| `restart_container`, approval only | ✅ Built | One live restart of `rag_db`, resolved after two verification fixes | ADR 0042 |
+
+**Open, in order:**
+1. Live ownership check in `permit()` (`ARCHITECTURE.md` §6.3 status note). Designed, awaits the owner's approval because it changes `safety/`.
+2. The ADR 0041 experiment: does a precedent or a runbook change the outcome on a repeated unknown fault?
 
 ---
 

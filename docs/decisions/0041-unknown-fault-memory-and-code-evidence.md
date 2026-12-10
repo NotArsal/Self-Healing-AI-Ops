@@ -1,7 +1,7 @@
 # ADR 0041: Remember unknown faults, and show the model the code it is reasoning about
 
 **Date:** 2026-12-10
-**Status:** **Built, all four phases, on branch `unknown-fault-flow`** (not merged, not pushed).
+**Status:** **Built, all four phases; merged into `kavach/ops` with PR #9 on 2026-12-10** (built on branch `unknown-fault-flow`).
 Phase 1 and 2: 086766f; phase 3: 0fd2fec; phase 4: 23a209e, 9c5b58f, 298fbfd (with ADR 0042). The owner
 approved the `safety/`, `executor/` and `verification/` changes on 2026-12-10. **Not yet measured:** the
 experiment below has not been run. See "As built" at the end for where the build differs from the design.

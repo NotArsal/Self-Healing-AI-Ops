@@ -7,9 +7,11 @@ VIT · CSE-AI (E) · Group 14 · Engineering Research & Innovation · AY 2026-27
 
 Kavach watches an AI application, works out why it broke, fixes it, and proves the fix worked — without waking anyone up.
 
-**Status: P0–P8 complete.** Detection, LLM root-cause analysis, a ten-check safety gate, a reversible executor, a console and a measured benchmark all run. `make check` is the gate: **915 Python tests, 192 TypeScript tests** (2026-12-09). CI runs it on every pull request; the 9 Docker-marked tests are deselected there because a runner has a socket but no target application — run `make socket-test` locally for those, with the target's database up.
+**Status: P0–P8 complete.** Detection, LLM root-cause analysis, a ten-check safety gate, a reversible executor, a console and a measured benchmark all run. `make check` is the gate: **1056 Python tests, 199 TypeScript tests** (2026-12-10). CI runs it on every pull request; the 9 Docker-marked tests are deselected there because a runner has a socket but no target application — run `make socket-test` locally for those, with the target's database up.
 
 **Three applications are healed, not one.** `simple-rag` (the original target), LightRAG and Fabric. See [Targets](#targets) below.
+
+**Since P8 (2026-12-10): faults it has never seen.** When the fast set fails and no detector recognises the fault, Kavach asks the model for ranked hypotheses, executes nothing, and escalates. A human can store what fixed it as an **episode**; the next incident that looks similar is shown it as evidence. A human can promote an episode to a **runbook**, which becomes a proposed plan for a matching incident, always behind a human approval. The model is also shown short excerpts of the target's declared source files, with secrets redacted. Demonstrated live once (a stopped database, healed by an approved `rag_db` restart); **not yet measured** as an experiment. See [`docs/decisions/0041`](docs/decisions/0041-unknown-fault-memory-and-code-evidence.md) and [`0042`](docs/decisions/0042-restart-container-irreversible-approval-only.md).
 
 > **Work happens on `kavach/ops`, not on `main`.** This repository also contains an unrelated earlier implementation of the same project under `archive/first-implementation`. It shares no commit with this branch, its claims are not this project's claims, and nothing in the report is derived from it.
 
@@ -94,6 +96,8 @@ curl localhost:8080/healthz      # API
 open http://localhost:3001       # console
 ```
 
+Open the console as **`localhost`**, not `127.0.0.1`. The API's CORS rule allows only `http://localhost:3001`, so from `127.0.0.1:3001` every call is blocked and the console reports that it cannot reach the control plane.
+
 Then, in rough order of what is worth seeing:
 
 ```bash
@@ -146,7 +150,8 @@ These are requirements, not aspirations. `docs/AGENTS.md` § Security and safety
 - The action allow-list defaults to **empty**, and a **deny-list runs before it**. `EMBED_MODEL` is denied permanently — changing it makes the target drop its own corpus
 - `permit()` runs **ten checks and then routes on mode** — mode is last because it routes rather than decides — returning one of `ALLOW_AUTO`, `REQUIRE_SANDBOX`, `REQUIRE_APPROVAL`, `DENY`
 - **Blast radius: 5 incident starts per sliding hour**, where an approved heal costs 2. The system halts rather than widening — this is why `make bench` takes eight hours
-- Every repair declares an **inverse** and captures a pre-state witness **before** executing. An action with no inverse cannot be registered: `register()` raises at import time
+- Every repair declares an **inverse** and captures a pre-state witness **before** executing. An action with no inverse cannot be registered: `register()` raises at import time. **One exception:** `restart_container` is registered `irreversible`, runs only after a human approves it in every mode, is never proposed by the model, and acts only on containers the manifest lists (ADR 0042)
+- **A runbook plan always needs a human approval**, whatever its tier and the mode (ADR 0041)
 - Verification failure **unwinds the stack**, and the unwind is checked against the witness
 - An **UNKNOWN diagnosis never executes.** A model answer the deterministic validator cannot corroborate is refused — measured at 0 false heals in 40 injections
 - The audit log is **hash-chained and append-only**; `make postmortem` verifies the chain while rendering
