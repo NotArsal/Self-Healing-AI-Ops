@@ -68,9 +68,10 @@ MODE_ORDER: tuple[Mode, ...] = ("SIMULATION", "APPROVAL", "AUTONOMOUS")
 def hypotheses_from(inc: loop.Incident) -> list[dict[str, Any]]:
     """The RCA's chosen fault and the faults it ruled out, as `hypotheses` rows.
 
-    The table was built for the unknown-failure flow (`PRD.md` §8.4), which is
-    not implemented, so nothing wrote to it. Every LLM diagnosis already ranks
-    candidates, though: one chosen, the rest ruled out with a reason (FR-10).
+    The table was built for the unknown-failure flow (`PRD.md` §8.4); since
+    ADR 0041 phase 1 an unknown fault's hypotheses arrive here this way too.
+    Every LLM diagnosis already ranks candidates: one chosen, the rest ruled
+    out with a reason (FR-10).
     Stored as rows, "how often was F06 ruled out, and why" is a query rather
     than a scan of every incident's JSON. `tested` means the chosen repair was
     actually applied and verified; a ruled-out class is never tested.

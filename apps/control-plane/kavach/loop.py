@@ -492,11 +492,47 @@ def run_once(
         _notify(on_event, "detect", "failed",
                 "detection returned INSUFFICIENT_EVIDENCE; escalating without "
                 "proposing a repair")
-        transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = (
+        reason = (
             "detection returned INSUFFICIENT_EVIDENCE; no repair is proposed from "
             "an undiagnosed fault: " + "; ".join(detection.reasons)
         )
+        # UNKNOWN-FAULT HYPOTHESES (ADR 0041 phase 1, PRD §8.4). No known
+        # detector claimed this, so the model is asked what it thinks is
+        # happening, for the human who receives the escalation. Its answer is
+        # recorded and never acted on: this branch returns ESCALATED below
+        # whatever it says, before any plan, permit or write exists.
+        if rca is not None:
+            _notify(on_event, "diagnose", "started",
+                    "unknown fault: asking the LLM for hypotheses for the human; "
+                    "nothing will be executed")
+            rca_result = rca(pre_fast, detection, baseline_value)
+            inc.rca = rca_result.to_dict()
+            inc.diagnosed_by = "llm_hypotheses"
+            d = rca_result.diagnosis
+            if d is not None:
+                others = ", ".join(a.fault_class for a in d.rejected_alternatives)
+                _notify(on_event, "diagnose", "ok",
+                        f"hypothesis: {d.fault_class} {d.fault_name} on {d.service}, "
+                        f"confidence {d.confidence:.2f} (uncalibrated); ruled out: "
+                        f"{others or 'none listed'}; not acted on")
+                reason += (f". LLM hypothesis, not acted on: {d.fault_class} "
+                           f"{d.fault_name} on {d.service} ({d.confidence:.2f}): "
+                           f"{d.reasoning[:400]}")
+            else:
+                _notify(on_event, "diagnose", "failed",
+                        f"no usable hypothesis: {rca_result.error or 'unparseable output'}")
+            if audit:
+                audit.append(
+                    "diagnose", incident_id=inc.incident_id,
+                    deterministic_class="",
+                    model=rca_result.model or "",
+                    model_class=(d.fault_class if d else ""),
+                    confidence=(d.confidence if d else None),
+                    approved=False,
+                    detail="unknown-fault hypothesis for the human; never executed",
+                )
+        transition(inc, IncidentStatus.ESCALATED)
+        inc.escalation_reason = reason
         inc.outcome = "escalated without acting"
         return inc
 
