@@ -360,18 +360,23 @@ class IncidentStore:
             rid = row.id
         return rid
 
-    def demote_runbook(self, rid: int) -> bool:
-        ok = False
+    def demote_runbook(self, rid: int) -> bool | None:
+        """True once committed; False if there is no active runbook `rid`;
+        None if the store failed, so the runbook may STILL be active. The
+        caller must not report that as "not found" (review of PR 9)."""
+        result: bool | None = None
         with self._session() as session:
             if session is None:
-                return False
+                return None
             row = session.get(Runbook, rid)
-            if row is not None and row.active:
+            if row is None or not row.active:
+                result = False
+            else:
                 row.active = False
                 row.demoted_at = datetime.now(UTC)
                 session.commit()    # a demotion that did not commit is not one
-                ok = True
-        return ok
+                result = True
+        return result
 
     def runbooks(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []

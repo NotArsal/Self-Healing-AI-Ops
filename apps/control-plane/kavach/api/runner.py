@@ -1129,7 +1129,11 @@ class LoopRunner:
         return {**rb, "id": rid, "active": True}
 
     def demote(self, runbook_id: int) -> None:
-        if not self.store.demote_runbook(runbook_id):
+        done = self.store.demote_runbook(runbook_id)
+        if done is None:
+            raise RuntimeError(f"the incident store failed; runbook {runbook_id} may still "
+                               f"be active and can still be proposed")
+        if not done:
             raise LookupError(f"no active runbook {runbook_id}")
         self.audit.append("runbook_demoted", runbook_id=runbook_id, actor="operator")
 

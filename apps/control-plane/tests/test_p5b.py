@@ -435,5 +435,5 @@ def test_a_failed_commit_is_never_reported_as_saved() -> None:
     store._sessions = failing  # type: ignore[assignment]
     assert store.save_episode({"incident_id": "INC-1", "worked": True}) is False
     assert store.save_runbook({"incident_id": "INC-1", "action": "restart_container"}) is None
-    assert store.demote_runbook(1) is False
+    assert store.demote_runbook(1) is None, "a failed commit is not 'no such runbook'"
     assert all(s.rollbacks == 1 for s in log) and len(log) == 3

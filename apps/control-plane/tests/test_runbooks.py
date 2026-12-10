@@ -125,3 +125,16 @@ def test_params_a_non_restart_action_would_ignore_are_refused(
         r.promote("INC-U1", "rollback_config", {"rerank_threshold": 0.9}, "backend")
     assert saved == []
     assert r.promote("INC-U1", "rollback_config", {}, "backend")["id"] == 7
+
+
+@pytest.mark.parametrize("result, error", [(None, RuntimeError), (False, LookupError)])
+def test_a_failed_demotion_is_not_reported_as_no_such_runbook(
+    runner: Any, monkeypatch: pytest.MonkeyPatch, result: bool | None, error: type,
+) -> None:
+    """Review of PR 9: a store failure that left the runbook ACTIVE gave the
+    same 404 as a missing one, so the operator could not tell it still runs."""
+    r, _ = runner
+    monkeypatch.setattr(r.store, "demote_runbook", lambda _rid: result)
+    with pytest.raises(error):
+        r.demote(1)
+    assert not any(x["event"] == "runbook_demoted" for x in r.audit.rows())

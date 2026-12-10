@@ -104,7 +104,9 @@ export function runSummary(events: LoopEvent[]): RunSummary {
   // "failed", the diagnosis runs, then "ok", and that diagnosis is not the app.
   const det = events.filter((e) => e.stage === "detect" && Number.isFinite(at(e)))
     .sort((a, b) => at(a) - at(b));
-  const detEnd = det.find((e) => e.status !== "started");
+  // ok or failed only: an "info" line is progress (a second read after a
+  // 20 s wait), and that wait is the app's time too.
+  const detEnd = det.find((e) => e.status === "ok" || e.status === "failed");
   const detectS = det.length > 1 && detEnd && detEnd !== det[0]
     ? (at(detEnd) - at(det[0]!)) / 1000 : null;
   const v = stages.get("verify");

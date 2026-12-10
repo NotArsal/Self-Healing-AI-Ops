@@ -111,6 +111,15 @@ describe("where a run's time went", () => {
     expect(runSummary(rb).appS).toBeCloseTo(2, 3);
   });
 
+  it("counts a second read's wait as the app's time", () => {
+    const second = [
+      e("detect", "started", "30.000"),
+      e("detect", "info", "31.000"),
+      e("detect", "ok", "52.000"),
+    ];
+    expect(runSummary(second).appS).toBeCloseTo(22, 3);
+  });
+
   it("reports nothing it cannot measure", () => {
     expect(runSummary([])).toEqual({ decisionS: null, llmS: null, appS: null });
   });

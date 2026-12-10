@@ -325,7 +325,9 @@ export function ActionPlan({
         </span>
       </p>
       <p className="k-xs k-faint" style={{ margin: 0, overflowWrap: "anywhere" }}>
-        Rollback is automatic on verification failure; manual operator-triggered rollback is not exposed by the API.
+        {action.action === "restart_container"
+          ? "A restart cannot be rolled back. If verification fails the incident is escalated; inspect the container and the services that depend on it."
+          : "Rollback is automatic on verification failure; manual operator-triggered rollback is not exposed by the API."}
       </p>
     </div>
   );
