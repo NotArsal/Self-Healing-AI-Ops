@@ -58,7 +58,17 @@ def _origin_url(health_endpoint: str, path: str) -> str:
 
 def _is_loopback_host(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
-    return host in {"localhost", "127.0.0.1", "::1"}
+    return host in {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+
+
+def _validate_credential_transport(urls: tuple[str, ...]) -> None:
+    for url in urls:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" and not _is_loopback_host(url):
+            raise ValueError(
+                f"credential-bearing endpoint {url!r} must use https:// "
+                f"unless targeting loopback"
+            )
 
 
 class RemediationPolicyConfig(BaseModel):
@@ -165,17 +175,11 @@ class TargetApp(BaseModel):
     def _validate_security_boundaries(self) -> TargetApp:
         has_cred = bool(self.admin_token.strip() or self.admin_token_env.strip())
         if has_cred:
-            for url in (
+            _validate_credential_transport((
                 self.health_endpoint,
                 self.resolved_chat_endpoint(),
                 self.resolved_config_endpoint(),
-            ):
-                parsed = urlparse(url)
-                if parsed.scheme != "https" and not _is_loopback_host(url):
-                    raise ValueError(
-                        f"credential-bearing endpoint {url!r} must use https:// "
-                        f"unless targeting loopback"
-                    )
+            ))
 
         raw_log = self.log_source.strip()
         if raw_log:
@@ -209,11 +213,23 @@ class TargetApp(BaseModel):
 
     def target_lock_key(self) -> str:
         """Canonical identity for mutual exclusion across shared targets."""
-        cfg_host = urlparse(self.resolved_config_endpoint()).netloc
-        return f"{self.resolved_compose_project()}|{cfg_host}"
+        return self.resolved_config_endpoint() or self.resolved_compose_project()
 
     def resolved_log_source(self) -> str:
-        return self.log_source.strip() or self.app_id
+        raw = self.log_source.strip()
+        if not raw:
+            return self.app_id
+        parsed = urlparse(raw)
+        if (parsed.scheme == "file" or "/" in raw or "\\" in raw) and self.target_path.strip():
+            base_dir = Path(self.target_path).resolve()
+            cand = Path(parsed.path if parsed.scheme == "file" else raw)
+            resolved_cand = (
+                (base_dir / cand).resolve()
+                if not cand.is_absolute()
+                else cand.resolve()
+            )
+            return str(resolved_cand)
+        return raw
 
     def resolved_chat_endpoint(self) -> str:
         return self.chat_endpoint or _origin_url(self.health_endpoint, "/v1/chat")
@@ -245,12 +261,19 @@ class TargetApp(BaseModel):
         return fallback_token
 
     def to_client(self, fallback_token: str = "") -> TargetClient:
+        token = self.resolved_admin_token(fallback_token)
+        if token.strip():
+            _validate_credential_transport((
+                self.health_endpoint,
+                self.resolved_chat_endpoint(),
+                self.resolved_config_endpoint(),
+            ))
         return TargetClient(
             TargetEndpoints(
                 health=self.health_endpoint,
                 chat=self.resolved_chat_endpoint(),
                 config=self.resolved_config_endpoint(),
-                admin_token=self.resolved_admin_token(fallback_token),
+                admin_token=token,
             )
         )
 
@@ -399,10 +422,7 @@ class AppRegistry:
             for existing in self._apps.values():
                 if existing.app_id == app.app_id:
                     continue
-                if (
-                    existing.resolved_config_endpoint() == new_cfg
-                    and existing.resolved_compose_project() == new_compose
-                ):
+                if existing.resolved_config_endpoint() == new_cfg:
                     raise AppExistsError(
                         f"target app {app.app_id!r} aliases existing target {existing.app_id!r} "
                         f"({new_compose} @ {new_cfg})"

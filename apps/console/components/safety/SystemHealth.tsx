@@ -159,6 +159,9 @@ export function SystemHealth({
   lastReceivedAt = "",
   viewedAppLabel,
   activeTarget = null,
+  targetError = "",
+  targetStale = false,
+  targetLastReceivedAt = "",
   onPollTarget,
   onRetry,
 }: {
@@ -170,6 +173,9 @@ export function SystemHealth({
   lastReceivedAt?: string;
   viewedAppLabel?: string;
   activeTarget?: TargetApp | null;
+  targetError?: string;
+  targetStale?: boolean;
+  targetLastReceivedAt?: string;
   onPollTarget?: (appId: string) => void;
   onRetry?: () => void;
 }) {
@@ -178,7 +184,7 @@ export function SystemHealth({
   );
   if (isSecondaryTarget && activeTarget) {
     const h = activeTarget.health;
-    const isSecondaryStale = Boolean(stale || error);
+    const isSecondaryStale = Boolean(targetStale || targetError);
     const sevKey: HealthSeverity = isSecondaryStale
       ? "Stale"
       : !h
@@ -261,7 +267,26 @@ export function SystemHealth({
                 color: "var(--k-risk-med)",
               }}
             >
-              Telemetry stale: {error || "could not refresh control plane."}
+              Target inventory stale: {targetError || "could not refresh `/v1/apps`."}
+              {targetLastReceivedAt
+                ? ` Last received: ${formatReceivedTime(targetLastReceivedAt)}.`
+                : ""}
+            </p>
+          )}
+          {error && (
+            <p
+              role="alert"
+              className="k-xs"
+              style={{
+                margin: 0,
+                padding: "6px 8px",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-border)",
+                background: "var(--k-surface-raised)",
+                color: "var(--k-text-muted)",
+              }}
+            >
+              Control-plane `/v1/system` poll failed: {error}
             </p>
           )}
           {onPollTarget && (

@@ -129,10 +129,14 @@ def _read_bounded_http_body(
     deadline = time.monotonic() + max(0.1, timeout)
     chunks: list[bytes] = []
     total = 0
-    with opener.open(req, timeout=timeout) as resp:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("log HTTP request exceeded total deadline")
+    with opener.open(req, timeout=remaining) as resp:
         reader = getattr(resp, "read1", resp.read)
         while True:
-            if time.monotonic() > deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise TimeoutError("log HTTP response exceeded total deadline")
             part = reader(8192)
             if not part:

@@ -665,6 +665,9 @@ export function useSafetyState(): {
 export function useApps(): {
   apps: TargetApp[];
   loaded: boolean;
+  error: string;
+  stale: boolean;
+  lastReceivedAt: string;
   polling: boolean;
   pollError: string;
   refresh: () => void;
@@ -676,6 +679,8 @@ export function useApps(): {
 } {
   const [apps, setApps] = useState<TargetApp[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [lastReceivedAt, setLastReceivedAt] = useState("");
   const [polling, setPolling] = useState(false);
   const [pollError, setPollError] = useState("");
   const inFlight = useRef(false);
@@ -688,9 +693,13 @@ export function useApps(): {
       if (!err && Array.isArray(data)) {
         setApps(data);
         setLoaded(true);
+        setError("");
+        setLastReceivedAt(new Date().toISOString());
+      } else if (err) {
+        setError("Could not refresh registered target apps.");
       }
     } catch {
-      // Leave loaded unchanged if control plane is temporarily unreachable.
+      setError("Could not reach the Kavach control plane for target inventory.");
     } finally {
       inFlight.current = false;
     }
@@ -787,6 +796,9 @@ export function useApps(): {
   return {
     apps,
     loaded,
+    error,
+    stale: Boolean(error && loaded),
+    lastReceivedAt,
     polling,
     pollError,
     refresh: () => void load(),

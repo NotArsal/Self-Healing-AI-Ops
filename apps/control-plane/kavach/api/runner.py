@@ -801,6 +801,8 @@ class LoopRunner:
         prom_project: str = "",
         log_source: str = "",
         target_path: str = "",
+        target_app: TargetApp | None = None,
+        is_default: bool | None = None,
     ) -> loop.RcaStage:
         """The same stage `harness/rca_f06_live.py` builds, plus two events.
 
@@ -812,17 +814,28 @@ class LoopRunner:
             s.llm_provider, s.llm_model, ollama_base_url=s.llm_base_url,
             backup_provider=s.llm_backup_provider,
             backup_model=s.llm_backup_model)
-        resolved_app = app_id or self.project
-        is_default = resolved_app == (self.app_registry.default_app_id() or self.project)
+        resolved_app = target_app.app_id if target_app is not None else (app_id or self.project)
+        if is_default is None:
+            default_id = self.app_registry.default_app_id() or self.project
+            is_default = (
+                resolved_app == default_id
+                and not self.app_registry.is_overridden(default_id)
+            )
+        effective_target_path = target_app.target_path if target_app is not None else target_path
+        effective_log_source = (
+            target_app.resolved_log_source() if target_app is not None else log_source
+        )
         manifest = None
         if is_default:
             manifest = self.manifest()
-        elif target_path and (Path(target_path) / "kavach.yaml").is_file():
-            manifest = load(Path(target_path) / "kavach.yaml")
+        elif effective_target_path and (Path(effective_target_path) / "kavach.yaml").is_file():
+            manifest = load(Path(effective_target_path) / "kavach.yaml")
 
         spec = manifest.evidence if manifest is not None else None
         if spec is not None and manifest is not None:
             services = set(manifest.services)
+        elif target_app is not None:
+            services = set(target_app.resolved_services())
         elif not is_default:
             services = set(self.app_registry.get(resolved_app).resolved_services())
         else:
@@ -852,8 +865,8 @@ class LoopRunner:
             baseline: float | None,
         ) -> Any:
             app_lines = self.telemetry_store.recent_lines(resolved_app, limit=10)
-            if not app_lines and log_source and not is_default:
-                app_obj = self.app_registry.find(resolved_app)
+            if not app_lines and effective_log_source and not is_default:
+                app_obj = target_app or self.app_registry.find(resolved_app)
                 allowed_origins: set[str] | None = None
                 allowed_dirs: tuple[Path, ...] = ()
                 if app_obj is not None:
@@ -862,7 +875,7 @@ class LoopRunner:
                     if app_obj.target_path:
                         allowed_dirs = (Path(app_obj.target_path),)
                 app_lines = fetch_log_lines(
-                    log_source,
+                    effective_log_source,
                     tail=60,
                     allowed_origins=allowed_origins,
                     allowed_dirs=allowed_dirs,
@@ -898,6 +911,31 @@ class LoopRunner:
 
         return stage
 
+    def _resolve_target(
+        self, app_id: str | None = None
+    ) -> tuple[TargetApp | None, str, str, bool]:
+        default_id = self.app_registry.default_app_id() or self.project
+        if app_id is not None:
+            target_app = self.app_registry.get(app_id)
+            target_app_id = target_app.app_id
+            is_default = (
+                target_app_id == default_id
+                and not self.app_registry.is_overridden(default_id)
+            )
+            return target_app, target_app_id, default_id, is_default
+        if self.app_registry.is_overridden(default_id):
+            target_app = self.app_registry.get(default_id)
+            return target_app, target_app.app_id, default_id, False
+        return None, default_id, default_id, True
+
+    def policy_for_app(self, app_id: str | None = None) -> ProjectPolicy:
+        """Return the exact ProjectPolicy used to gate runs for `app_id`."""
+        target_app, _, _, is_default = self._resolve_target(app_id)
+        if is_default:
+            return self.policy()
+        assert target_app is not None
+        return target_app.to_policy(mode_override=None)
+
     async def start(
         self, use_rca: bool = True, approved: loop.ApprovedPlan | None = None,
         started_by: str = "operator",
@@ -905,13 +943,7 @@ class LoopRunner:
     ) -> loop.Incident:
         """Begin a run for one target app. Returns as soon as the incident exists."""
         approved_from = approved.incident_id if approved else ""
-        default_id = self.app_registry.default_app_id() or self.project
-        target_app = self.app_registry.get(app_id) if app_id else None
-        target_app_id = target_app.app_id if target_app else default_id
-        is_default = (target_app is None) or (
-            target_app_id == default_id
-            and not self.app_registry.is_overridden(default_id)
-        )
+        target_app, target_app_id, default_id, is_default = self._resolve_target(app_id)
 
         with self._lock:
             if target_app_id in self._running_by_app:
@@ -1069,6 +1101,8 @@ class LoopRunner:
                     prom_project=prom_project,
                     log_source=target_app.resolved_log_source() if target_app else "rag_backend",
                     target_path=target_app.target_path if target_app else "",
+                    target_app=target_app,
+                    is_default=is_default,
                 )
                 if use_rca
                 else None
@@ -1248,11 +1282,11 @@ class LoopRunner:
         if len(apps) == 1:
             sole = apps[0]
             default_id = self.app_registry.default_app_id() or self.project
-            sole_awaiting = [
-                inc_id for inc_id, entry in self._awaiting.items()
-                if str(entry.get("app_id") or default_id) == sole.app_id
-            ]
             with self._lock:
+                sole_awaiting = [
+                    inc_id for inc_id, entry in self._awaiting.items()
+                    if str(entry.get("app_id") or default_id) == sole.app_id
+                ]
                 sole_running = self._running_by_app.get(sole.app_id, "")
             if sole_running:
                 result = f"skipped: {sole_running} is already running"
@@ -1279,10 +1313,12 @@ class LoopRunner:
 
         # Multi-target concurrent monitoring & per-app loop dispatch.
         await self.monitor.poll_all()
-        awaiting_apps = {
-            str(entry.get("app_id") or "")
-            for entry in self._awaiting.values()
-        }
+        default_id = self.app_registry.default_app_id() or self.project
+        with self._lock:
+            awaiting_apps = {
+                str(entry.get("app_id") or default_id)
+                for entry in self._awaiting.values()
+            }
 
         async def _check_app(app: TargetApp) -> str:
             with self._lock:

@@ -50,7 +50,12 @@ export function ModeSwitch({
   const wasConfirmingRef = useRef(false);
 
   const current = state?.mode ?? "SIMULATION";
-  const confirming = phase.kind === "confirming" ? phase.target : null;
+  const confirming =
+    phase.kind === "confirming"
+      ? phase.target
+      : phase.kind === "submitting" && phase.target === "AUTONOMOUS"
+        ? phase.target
+        : null;
   const busy = phase.kind === "submitting";
   const failed = phase.kind === "submitting" ? "" : phase.error;
 
@@ -58,29 +63,36 @@ export function ModeSwitch({
     if (confirming) {
       wasConfirmingRef.current = true;
       confirmDialogRef.current?.focus();
-    } else if (wasConfirmingRef.current) {
+    } else if (wasConfirmingRef.current && !busy) {
       wasConfirmingRef.current = false;
       autonomousRef.current?.focus();
     }
-  }, [confirming]);
+  }, [confirming, busy]);
 
   const apply = async (mode: Mode): Promise<void> => {
     setPhase({ kind: "submitting", target: mode });
     try {
       const { data, error } = await api.PUT("/v1/mode", { body: { mode } });
       if (error || !data) {
-        setPhase({ kind: "idle", error: "The control plane refused the mode change." });
+        const msg = "The control plane refused the mode change.";
+        setPhase(
+          mode === "AUTONOMOUS"
+            ? { kind: "confirming", target: mode, error: msg }
+            : { kind: "idle", error: msg },
+        );
         return;
       }
       wasConfirmingRef.current = false;
       setPhase({ kind: "idle", error: "" });
       onChanged(data);
     } catch {
-      setPhase({
-        kind: "idle",
-        error:
-          "Cannot reach the Kavach control plane. Start it with `make dev-api`, then check the mode before trying again.",
-      });
+      const msg =
+        "Cannot reach the Kavach control plane. Start it with `make dev-api`, then check the mode before trying again.";
+      setPhase(
+        mode === "AUTONOMOUS"
+          ? { kind: "confirming", target: mode, error: msg }
+          : { kind: "idle", error: msg },
+      );
     }
   };
 

@@ -658,11 +658,7 @@ async def run_loop(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except NoBaselineError as exc:
         raise HTTPException(status_code=412, detail=str(exc)) from exc
-    resolved_mode = (
-        runner.app_registry.get(app_id).to_policy(runner._mode_override).mode
-        if app_id is not None
-        else runner.mode
-    )
+    resolved_mode = runner.policy_for_app(app_id).mode
     return s.RunStarted(
         incident_id=inc.incident_id,
         app_id=inc.app_id or inc.project,
@@ -767,7 +763,9 @@ async def approve(
         # The re-run re-derives the plan the way it was first derived, so
         # claiming RCA ran when it did not would misreport the pipeline an
         # operator just authorised.
-        mode=runner.mode, rca_enabled=used_rca, approved_from=incident_id,
+        mode=runner.policy_for_app(inc.app_id or None).mode,
+        rca_enabled=used_rca,
+        approved_from=incident_id,
     )
 
 

@@ -90,6 +90,9 @@ export default function OperationsPage() {
   const {
     apps,
     loaded: appsLoaded,
+    error: appsError,
+    stale: appsStale,
+    lastReceivedAt: appsLastAt,
     polling: appsPolling,
     pollError,
     refresh: refreshApps,
@@ -630,6 +633,9 @@ export default function OperationsPage() {
             metrics={metrics}
             viewedAppLabel={projectLabelFor(appFilter)}
             activeTarget={selectedTarget}
+            targetError={appsError}
+            targetStale={appsStale}
+            targetLastReceivedAt={appsLastAt}
             onPollTarget={(id) => void pollApp(id)}
             onRetry={refreshSystem}
           />

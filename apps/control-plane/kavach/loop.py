@@ -790,6 +790,8 @@ def run_once(
                 audit.append("execute_start", **action.to_dict())
             action.execute(client)
     except LockBusyError as exc:
+        if safety is not None:
+            safety.release_reservation(inc.incident_id)
         _notify(on_event, "repair", "failed", str(exc))
         transition(inc, IncidentStatus.ESCALATED)
         inc.escalation_reason = str(exc)
@@ -797,6 +799,8 @@ def run_once(
         inc.corpus_after = inc.corpus_before
         return inc
     except ActionError as exc:
+        if safety is not None:
+            safety.release_reservation(inc.incident_id)
         _notify(on_event, "repair", "failed", f"action failed: {exc}")
         transition(inc, IncidentStatus.ESCALATED)
         inc.escalation_reason = f"action failed: {exc}"

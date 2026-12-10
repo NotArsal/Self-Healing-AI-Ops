@@ -47,45 +47,68 @@ class BlastRadius:
         self._per_incident: dict[str, int] = {}
         self._incident_starts: deque[datetime] = deque()
         self._seen: set[str] = set()
+        self._reserved: dict[str, datetime] = {}
         self._lock = threading.Lock()
 
     def _prune(self, now: datetime) -> None:
         cutoff = now - timedelta(hours=1)
         while self._incident_starts and self._incident_starts[0] < cutoff:
             self._incident_starts.popleft()
+        expired = [k for k, ts in self._reserved.items() if ts < cutoff]
+        for k in expired:
+            self._reserved.pop(k, None)
+
+    def _check_unlocked(
+        self, incident_id: str, now: datetime
+    ) -> tuple[bool, str]:
+        self._prune(now)
+        used = self._per_incident.get(incident_id, 0)
+        if used >= self.limits.actions_per_incident:
+            return False, (
+                f"blast radius: {used} actions already run for "
+                f"{incident_id}, limit {self.limits.actions_per_incident}"
+            )
+        unseen_reserved = sum(1 for k in self._reserved if k not in self._seen)
+        new_slot = 0 if (incident_id in self._seen or incident_id in self._reserved) else 1
+        projected = len(self._incident_starts) + unseen_reserved + new_slot
+        if projected > self.limits.incidents_per_hour:
+            return False, (
+                f"blast radius: {len(self._incident_starts) + unseen_reserved} incidents in the "
+                f"last hour, limit {self.limits.incidents_per_hour}; "
+                f"automation halts rather than widening"
+            )
+        return True, (
+            f"{used}/{self.limits.actions_per_incident} actions this incident, "
+            f"{len(self._incident_starts) + unseen_reserved}/{self.limits.incidents_per_hour} "
+            f"incidents this hour"
+        )
 
     def check(self, incident_id: str, now: datetime | None = None) -> tuple[bool, str]:
         """Read-only. True if another action is within both limits."""
         now = now or datetime.now(UTC)
         with self._lock:
-            self._prune(now)
-            used = self._per_incident.get(incident_id, 0)
-            if used >= self.limits.actions_per_incident:
-                return False, (
-                    f"blast radius: {used} actions already run for "
-                    f"{incident_id}, limit {self.limits.actions_per_incident}"
-                )
-            # A known incident does not re-consume the hourly budget.
-            projected = len(self._incident_starts) + (
-                0 if incident_id in self._seen else 1
-            )
-            if projected > self.limits.incidents_per_hour:
-                return False, (
-                    f"blast radius: {len(self._incident_starts)} incidents in the "
-                    f"last hour, limit {self.limits.incidents_per_hour}; "
-                    f"automation halts rather than widening"
-                )
-            return True, (
-                f"{used}/{self.limits.actions_per_incident} actions this incident, "
-                f"{len(self._incident_starts)}/{self.limits.incidents_per_hour} "
-                f"incidents this hour"
-            )
+            return self._check_unlocked(incident_id, now)
+
+    def reserve(self, incident_id: str, now: datetime | None = None) -> tuple[bool, str]:
+        """Atomically admit and reserve an hourly incident slot under lock."""
+        now = now or datetime.now(UTC)
+        with self._lock:
+            ok, msg = self._check_unlocked(incident_id, now)
+            if ok and incident_id not in self._seen and incident_id not in self._reserved:
+                self._reserved[incident_id] = now
+            return ok, msg
+
+    def release(self, incident_id: str) -> None:
+        """Release an unused reservation when execution does not proceed."""
+        with self._lock:
+            self._reserved.pop(incident_id, None)
 
     def record(self, incident_id: str, now: datetime | None = None) -> None:
         """Count one executed action. Called after permit, not during it."""
         now = now or datetime.now(UTC)
         with self._lock:
             self._prune(now)
+            self._reserved.pop(incident_id, None)
             if incident_id not in self._seen:
                 self._seen.add(incident_id)
                 self._incident_starts.append(now)
