@@ -377,6 +377,75 @@ describe("MetricsPage SVG visualizations and TracesPage waterfall", () => {
     await user.click(screen.getByRole("button", { name: /INC-WF-SINGLE/ }));
     expect(await screen.findByText(/single timestamp/i)).toBeInTheDocument();
   });
+
+  it("uses API repair_success_rate (3 resolved, 1 post-write failure, 1 pre-execution escalation -> 75% and 2 escalations) with aligned label and caption", async () => {
+    const storeAlignedMetrics = {
+      ...fx.metrics,
+      available: true,
+      incidents: 5,
+      resolved: 3,
+      escalated: 2,
+      awaiting: 0,
+      auto_healed: 3,
+      // store.py: attempts = resolved (3) + failed_after_write (1) = 4 -> 3 / 4 = 0.75 (not 3 / 5 = 60%)
+      repair_success_rate: 0.75,
+    };
+
+    const fiveIncidents: IncidentSummary[] = [
+      { ...fx.summaries[0]!, incident_id: "INC-R1", status: "RESOLVED" },
+      { ...fx.summaries[0]!, incident_id: "INC-R2", status: "RESOLVED" },
+      { ...fx.summaries[0]!, incident_id: "INC-R3", status: "RESOLVED" },
+      { ...fx.summaries[0]!, incident_id: "INC-E-POST", status: "ESCALATED" },
+      { ...fx.summaries[0]!, incident_id: "INC-E-PRE", status: "ESCALATED" },
+    ];
+
+    GET.mockImplementation((path: string) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: storeAlignedMetrics, error: undefined });
+      if (path === "/v1/incidents") return Promise.resolve({ data: fiveIncidents, error: undefined });
+      if (path === "/v1/alerts") return Promise.resolve({ data: [], error: undefined });
+      if (path === "/v1/llm-calls") return Promise.resolve({ data: [], error: undefined });
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    const breakdown = computeFleetBreakdown(storeAlignedMetrics);
+    expect(breakdown.repairSuccessPct).toBe(75);
+
+    render(<MetricsPage />);
+
+    const ringPanel = await screen.findByRole("img", {
+      name: /Repair success rate 75 percent/i,
+    });
+    expect(ringPanel.getAttribute("aria-label")).toMatch(
+      /3 resolved out of resolved repairs and repairs that failed after a write.*Fleet count:\s*2 total escalations/i,
+    );
+    expect(ringPanel.getAttribute("aria-label")).not.toMatch(/3 resolved,\s*2 escalated/i);
+
+    const ringSection = ringPanel.closest(".k-metrics-ring-panel");
+    expect(ringSection).toBeInstanceOf(HTMLElement);
+    const ringEl = ringSection as HTMLElement;
+    expect(within(ringEl).getByText("75% of executed repairs resolved")).toBeInTheDocument();
+    expect(within(ringEl).queryByText(/60%/)).not.toBeInTheDocument();
+    expect(
+      within(ringEl).getByText(
+        "Denominator includes resolved repairs (3) and repairs that failed after a write.",
+      ),
+    ).toBeInTheDocument();
+
+    const fleetEscalationsLine = within(ringEl).getByText(
+      /Total escalations \(fleet count, including unexecuted\):/i,
+    );
+    expect(fleetEscalationsLine).toHaveTextContent("2");
+
+    // OutcomeDistributionBar reflects 3/5 (60%) of stored incidents, while Repair success KPI stays at API rate 75% and Escalated KPI is 2
+    expect(
+      screen.getByRole("img", { name: /Repair outcome distribution: Healed: 3 \(60%\), Escalated: 2 \(40%\)/ }),
+    ).toBeInTheDocument();
+    const kpiEscalatedLabel = screen.getByText("Escalated", { selector: ".k-metrics-kpi-cell .k-xs" });
+    expect(kpiEscalatedLabel.closest(".k-metrics-kpi-cell")).toHaveTextContent("2");
+    const kpiRateLabel = screen.getByText("Repair success", { selector: ".k-metrics-kpi-cell .k-xs" });
+    expect(kpiRateLabel.closest(".k-metrics-kpi-cell")).toHaveTextContent("75%");
+  });
 });
 
 describe("PreflightPage pending disclosure and duplicate-request prevention", () => {

@@ -36,8 +36,10 @@ export function RepairSuccessRing({
     : RING_CIRCUMFERENCE;
 
   const ariaLabel = hasRate
-    ? `Repair success rate ${pct} percent across executed repairs (${resolvedCount} healed, ${escalatedCount} escalated)`
-    : "Repair success rate unavailable or unmeasured";
+    ? `Repair success rate ${pct} percent across executed repairs (${resolvedCount} resolved out of resolved repairs and repairs that failed after a write). Fleet count: ${escalatedCount} total escalations.`
+    : breakdown.available
+      ? `Repair success rate unmeasured (no resolved repairs or repairs failed after a write yet). Fleet count: ${escalatedCount} total escalations.`
+      : "Repair success rate unavailable";
 
   return (
     <div className="k-metrics-ring-panel">
@@ -88,18 +90,24 @@ export function RepairSuccessRing({
         </div>
       </div>
 
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 0, flex: "1 1 200px" }}>
         <p className="k-xs k-faint" style={{ margin: 0, textTransform: "uppercase", letterSpacing: "0.04em" }}>
           Repair success rate
         </p>
         <p className="k-sm" style={{ margin: "2px 0 0", fontWeight: 600 }}>
-          {hasRate ? `${pct}% of executed repairs recovered` : "Not measured yet"}
+          {hasRate ? `${pct}% of executed repairs resolved` : "Not measured yet"}
         </p>
         <p className="k-xs k-muted" style={{ margin: "4px 0 0", overflowWrap: "anywhere" }}>
           {hasRate
-            ? `Denominator: executed repairs (${resolvedCount} healed; ${escalatedCount} total escalated including unexecuted runs)`
-            : "Requires at least one executed repair"}
+            ? `Denominator includes resolved repairs (${resolvedCount}) and repairs that failed after a write.`
+            : "Denominator includes resolved repairs and repairs that failed after a write."}
         </p>
+        {breakdown.available && (
+          <p className="k-xs k-faint" style={{ margin: "2px 0 0", overflowWrap: "anywhere" }}>
+            Total escalations (fleet count, including unexecuted):{" "}
+            <span className="k-mono-sm k-num">{escalatedCount}</span>
+          </p>
+        )}
       </div>
     </div>
   );
