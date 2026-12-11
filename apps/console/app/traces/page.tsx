@@ -1,15 +1,17 @@
 /**
- * Traces — where one run spent its time (ADR 0029).
+ * Traces — Execution Waterfall Workspace (ADR 0029 & Phase 6 Concept C).
  *
- * Drawn from the run's stored timeline events (`lib/stats.ts`), so it works
- * offline and after a restart. Jaeger keeps the full span tree and is one
- * link away for each run; this page does not re-implement it.
+ * Inspects stored timeline events per run (`lib/stats.ts` & `lib/metricsView.ts`)
+ * with an inline execution waterfall, preserved mandatory ASCII stage breakdown,
+ * Jaeger span link, request ordering, and stale-data recovery notices.
  */
 
 "use client";
 
 import { useState } from "react";
 
+import { ExecutionWaterfall } from "@/components/traces/ExecutionWaterfall";
+import { Button } from "@/components/ui/controls";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import {
   Empty,
@@ -21,7 +23,8 @@ import {
 } from "@/components/ui/Page";
 import { StatePill } from "@/components/ui/pills";
 import { api } from "@/lib/api";
-import { BAR_CELLS, bar } from "@/lib/ascii";
+import { BAR_CELLS, bar, seconds } from "@/lib/ascii";
+import { projectLabelFor } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import { usePolled, useStoredEventsState, useSystem } from "@/lib/live";
 import { runSeconds, stageTimings } from "@/lib/stats";
@@ -42,13 +45,12 @@ const RESULT: Record<string, { icon: IconName; colour: string }> = {
 
 const loadRuns = () => api.GET("/v1/incidents", { params: { query: { limit: 100 } } });
 
-const TH = { padding: "6px 10px 6px 0", fontWeight: 500 } as const;
-const TD = { padding: "6px 10px 6px 0", verticalAlign: "top" } as const;
-
 export default function TracesPage() {
   const { system } = useSystem();
   const runs = usePolled(loadRuns, 30_000);
   const [picked, setPicked] = useState("");
+  const activeRun =
+    runs.data?.find((r) => r.incident_id === picked) ?? runs.data?.[0] ?? null;
   const id = picked || runs.data?.[0]?.incident_id || "";
   const eventsState = useStoredEventsState(id);
   const stages = stageTimings(eventsState.events);
@@ -67,7 +69,7 @@ export default function TracesPage() {
       system={system}
       current="/traces"
       title="Traces"
-      intro="Where a run spent its time, stage by stage, from its stored timeline. Each run's full span tree is in Jaeger."
+      intro="Stage-by-stage timing derived strictly from each incident's stored execution timeline. Open a run in Jaeger for distributed OpenTelemetry child spans."
     >
       <Unreachable message={firstFail ? UNREACHABLE : ""} onRetry={retryFailed} />
       {runs.stale && runs.data !== null && (
@@ -86,8 +88,9 @@ export default function TracesPage() {
           onRetry={eventsState.refresh}
         />
       )}
+
       <div className="k-traces-grid">
-        <Section title="Runs" hint="Newest first. Pick one to see its stages.">
+        <Section title="Runs" hint="Newest 100 stored runs across all apps. Select a run to inspect stage timings.">
           {runs.data === null && runs.loading && !runs.failed ? (
             <Empty>Loading recent runs…</Empty>
           ) : runs.data === null ? (
@@ -101,38 +104,26 @@ export default function TracesPage() {
             >
               {runs.data.map((r) => {
                 const active = r.incident_id === id;
+                const dur = seconds(r.detected_at, r.resolved_at);
                 return (
                   <li key={r.incident_id}>
                     <button
                       type="button"
                       onClick={() => setPicked(r.incident_id)}
                       aria-current={active ? "true" : undefined}
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "minmax(0, 1fr) auto",
-                        gap: "var(--k-space-2)",
-                        alignItems: "center",
-                        width: "100%",
-                        minHeight: 48,
-                        padding: "var(--k-space-2) var(--k-space-3)",
-                        marginBottom: "var(--k-space-1)",
-                        textAlign: "left",
-                        background: active ? "var(--k-surface-raised)" : "var(--k-surface)",
-                        border: `1px solid ${active ? "var(--k-border-strong)" : "var(--k-border)"}`,
-                        borderRadius: "var(--k-radius-md)",
-                      }}
+                      className="k-trace-run-btn"
+                      data-active={active ? "true" : undefined}
                     >
                       <span style={{ minWidth: 0 }}>
-                        <span className="k-sm" style={{ display: "block", overflowWrap: "anywhere" }}>
+                        <span className="k-sm" style={{ display: "block", fontWeight: 500, overflowWrap: "anywhere" }}>
                           {r.fault_class
                             ? `${r.fault_class} ${faultName(r.fault_class, r.fault_name)}`
                             : "No fault class"}
                         </span>
-                        <span
-                          className="k-mono-sm k-faint"
-                          style={{ display: "block", overflowWrap: "anywhere" }}
-                        >
-                          {r.incident_id}
+                        <span className="k-mono-sm k-faint k-trace-run-meta">
+                          <span>{r.incident_id}</span>
+                          <span>· {projectLabelFor(r.project)}</span>
+                          {dur !== null && <span>· {dur}s</span>}
                         </span>
                       </span>
                       <StatePill status={r.status} />
@@ -146,33 +137,49 @@ export default function TracesPage() {
 
         <Section
           title={id ? `Stages of ${id}` : "Stages"}
-          hint="Each stage runs from its first line to its last, so a stage that logged one line shows 0s. The bars scale to the whole run."
+          hint="Each stage spans its first to last recorded event line; single-event stages report 0.0s."
           right={
             id ? (
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--k-space-3)" }}>
-                <button
-                  type="button"
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--k-space-2)" }}>
+                <Button
+                  variant="secondary"
+                  loading={eventsState.loading}
                   onClick={eventsState.refresh}
-                  disabled={eventsState.loading}
-                  className="k-xs"
-                  style={{
-                    minHeight: 32,
-                    padding: "0 10px",
-                    borderRadius: "var(--k-radius-sm)",
-                    border: "1px solid var(--k-border)",
-                    background: "var(--k-surface)",
-                    color: "var(--k-text)",
-                  }}
                 >
                   {eventsState.loading ? "Refreshing…" : "Refresh stages"}
-                </button>
-                <a href={traceUrl(id)} target="_blank" rel="noreferrer" className="k-sm">
-                  Open in Jaeger
+                </Button>
+                <a
+                  href={traceUrl(id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="k-btn k-btn-secondary k-sm"
+                >
+                  <span>Open in Jaeger</span>
                 </a>
               </div>
             ) : undefined
           }
         >
+          {activeRun && (
+            <div className="k-card k-trace-summary-strip" style={{ marginBottom: "var(--k-space-3)" }}>
+              <div style={{ minWidth: 0 }}>
+                <span className="k-xs k-faint" style={{ display: "block" }}>
+                  Selected incident
+                </span>
+                <span className="k-mono-sm" style={{ fontWeight: 600 }}>
+                  {activeRun.incident_id}
+                </span>
+                <span className="k-xs k-muted"> · {projectLabelFor(activeRun.project)}</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--k-space-2)", flexWrap: "wrap" }}>
+                <span className="k-pill-tag k-mono-sm k-num">
+                  {stages.length} stage{stages.length === 1 ? "" : "s"}
+                </span>
+                <StatePill status={activeRun.status} />
+              </div>
+            </div>
+          )}
+
           {eventsState.loading && stages.length === 0 ? (
             <Empty>Loading stored events for {id}…</Empty>
           ) : eventsState.failed && !eventsState.stale ? (
@@ -183,33 +190,46 @@ export default function TracesPage() {
               older run has only its Jaeger trace.
             </Empty>
           ) : (
-            <>
-              <div className="k-scroll-x" style={{ border: "1px solid var(--k-border)", borderRadius: "var(--k-radius-sm)" }}>
-                <table className="k-sm" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+              <ExecutionWaterfall
+                stages={stages}
+                events={eventsState.events}
+                totalS={total}
+              />
+
+              <div
+                className="k-scroll-x"
+                style={{
+                  border: "1px solid var(--k-border)",
+                  borderRadius: "var(--k-radius-md)",
+                  background: "var(--k-surface)",
+                }}
+              >
+                <table className="k-sm k-data-table" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
                   <caption className="k-sr-only">Each stage of the run, its start, length and result.</caption>
                   <thead>
-                    <tr className="k-xs k-faint">
-                      <th scope="col" style={{ ...TH, paddingLeft: 10 }}>Stage</th>
-                      <th scope="col" style={TH}>Starts at</th>
-                      <th scope="col" style={TH}>Took</th>
-                      <th scope="col" style={TH}>Result</th>
+                    <tr className="k-xs k-faint k-table-head-row">
+                      <th scope="col">Stage</th>
+                      <th scope="col">Starts at</th>
+                      <th scope="col">Took</th>
+                      <th scope="col">Result</th>
                     </tr>
                   </thead>
                   <tbody>
                     {stages.map((s) => {
                       const look = RESULT[s.status] ?? RESULT.info!;
                       return (
-                        <tr key={s.stage} style={{ borderTop: "1px solid var(--k-border-subtle)" }}>
-                          <td className="k-mono" style={{ ...TD, paddingLeft: 10 }}>{s.stage}</td>
-                          <td className="k-mono-sm k-num" style={TD}>+{s.offsetS.toFixed(1)}s</td>
-                          <td className="k-mono-sm k-num" style={{ ...TD, whiteSpace: "nowrap" }}>
+                        <tr key={s.stage} className="k-table-row">
+                          <td className="k-mono">{s.stage}</td>
+                          <td className="k-mono-sm k-num">+{s.offsetS.toFixed(1)}s</td>
+                          <td className="k-mono-sm k-num" style={{ whiteSpace: "nowrap" }}>
                             {/* Data-bound ASCII (§7.12 B): the number beside it is the fact. */}
-                            <span aria-hidden="true" className="k-muted">
+                            <span aria-hidden="true" className="k-muted k-ascii-bar">
                               {bar(s.tookS, total ?? 0)}
                             </span>{" "}
                             {s.tookS.toFixed(1)}s
                           </td>
-                          <td style={{ ...TD, whiteSpace: "nowrap" }}>
+                          <td style={{ whiteSpace: "nowrap" }}>
                             <span style={{ color: look.colour, display: "inline-flex", gap: 6, alignItems: "center" }}>
                               <Icon name={look.icon} />
                               {s.status}
@@ -221,12 +241,30 @@ export default function TracesPage() {
                   </tbody>
                 </table>
               </div>
+
               {total !== null && total > 0 && (
-                <p className="k-xs k-faint" style={{ margin: "var(--k-space-2) 0 0" }}>
+                <p className="k-xs k-faint" style={{ margin: 0 }}>
                   Whole run {total.toFixed(1)}s. One cell is {(total / BAR_CELLS).toFixed(1)}s.
                 </p>
               )}
-            </>
+
+              {eventsState.events.length > 0 && (
+                <details className="k-card" style={{ padding: "var(--k-space-2) var(--k-space-3)" }}>
+                  <summary className="k-xs k-muted" style={{ cursor: "pointer", minHeight: 24 }}>
+                    Raw recorded timeline events ({eventsState.events.length})
+                  </summary>
+                  <ul className="k-mono-sm" style={{ margin: "8px 0 0", padding: 0, listStyle: "none", display: "grid", gap: 4 }}>
+                    {eventsState.events.map((ev) => (
+                      <li key={`${ev.seq}-${ev.at}`} className="k-xs k-muted" style={{ overflowWrap: "anywhere" }}>
+                        <span className="k-faint">#{ev.seq} {ev.at.slice(11, 23)}</span>{" "}
+                        <span style={{ color: "var(--k-text)" }}>[{ev.stage}]</span>{" "}
+                        <span>({ev.status})</span> {ev.message}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
           )}
         </Section>
       </div>

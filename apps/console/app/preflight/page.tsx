@@ -1,16 +1,17 @@
 /**
- * The onboarding / preflight screen.
+ * Preflight — System Readiness Workspace (Phase 6 Concept C).
  *
- * It exposes the existing read-only check registry and nothing else — no new
- * onboarding logic, per the P4 scope. A SKIP is rendered as blocking, not as a
- * pass, because `PreflightReport.passed` treats unknown as unhealthy and the
- * screen must not disagree with the backend about what blocks enablement.
+ * Exposes the existing read-only check registry (`/v1/preflight`). A skipped
+ * check blocks enablement because `PreflightReport.passed` treats unknown as
+ * unhealthy. Duplicate-click requests are blocked while checks are running,
+ * and pending re-runs explicitly warn that displayed results are prior/stale.
  */
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/controls";
 import { Icon } from "@/components/ui/Icon";
 import { Empty, Page, RetainedNotice, Unreachable } from "@/components/ui/Page";
 import { api, type Preflight } from "@/lib/api";
@@ -22,8 +23,11 @@ export default function PreflightPage() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState("");
   const [lastReceivedAt, setLastReceivedAt] = useState("");
+  const inFlightRef = useRef(false);
 
   const load = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     try {
       const { data, error } = await api.GET("/v1/preflight");
@@ -37,6 +41,7 @@ export default function PreflightPage() {
     } catch {
       setFailed("Could not run preflight. Is the control plane up?");
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, []);
@@ -45,175 +50,256 @@ export default function PreflightPage() {
     void load();
   }, [load]);
 
+  const passedCount = report?.checks.filter((c) => c.passed).length ?? 0;
+  const skippedCount = report?.checks.filter((c) => c.skipped).length ?? 0;
+  const failedCount =
+    report?.checks.filter((c) => !c.passed && !c.skipped).length ?? 0;
+
   return (
     <Page
       system={system}
       current="/preflight"
       title="Onboarding and preflight"
-      intro="Every check is read-only. A skipped check blocks enablement, because unknown is not healthy."
+      intro="Every dependency check is read-only. Skipped or unknown checks count as blocking until verified."
       headerAction={
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          loading={loading}
           onClick={() => void load()}
-          disabled={loading}
-          style={{
-            minHeight: 40,
-            padding: "0 var(--k-space-4)",
-            borderRadius: "var(--k-radius-md)",
-            border: "1px solid var(--k-border-strong)",
-            background: "var(--k-surface-raised)",
-            color: "var(--k-text)",
-          }}
         >
-          {loading ? "Running" : "Run preflight"}
-        </button>
+          <Icon name={loading ? "pending" : "play"} size={13} />
+          <span>{loading ? "Running" : "Run preflight"}</span>
+        </Button>
       }
     >
+      {failed && !report && (
+        <Unreachable message={failed} onRetry={() => void load()} />
+      )}
 
-        {failed && !report && (
-          <Unreachable message={failed} onRetry={() => void load()} />
-        )}
+      {failed && report && (
+        <RetainedNotice
+          ageIso={lastReceivedAt}
+          scope={`configured target ${report.project} · ${report.checks.length} preflight checks`}
+          detail={failed}
+          onRetry={() => void load()}
+        />
+      )}
 
-        {failed && report && (
-          <RetainedNotice
-            ageIso={lastReceivedAt}
-            scope={`configured target ${report.project} · ${report.checks.length} preflight checks`}
-            detail={failed}
-            onRetry={() => void load()}
-          />
-        )}
+      {loading && report && !failed && (
+        <div
+          role="status"
+          className="k-card"
+          style={{
+            maxWidth: 1200,
+            marginBottom: "var(--k-space-3)",
+            borderColor: "var(--k-accent-cyan)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Icon name="pending" />
+          <span className="k-sm">
+            Re-running read-only preflight checks for{" "}
+            <strong className="k-mono-sm">{report.project}</strong> — prior results
+            below are unconfirmed until the current check finishes.
+          </span>
+        </div>
+      )}
 
-        {loading && !report && !failed && (
-          <Empty>Running read-only preflight checks against the configured target…</Empty>
-        )}
+      {loading && !report && !failed && (
+        <Empty>Running read-only preflight checks against the configured target…</Empty>
+      )}
 
-        {report && (
-          <>
-            <p
-              className="k-sm"
+      {report && (
+        <div style={{ maxWidth: 1200, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+          <div className="k-card k-preflight-summary">
+            <div className="k-preflight-verdict">
+              <p
+                className="k-sm k-preflight-pill"
+                style={{
+                  borderColor: report.passed ? "var(--k-risk-low)" : "var(--k-risk-high)",
+                  background: report.passed
+                    ? "var(--k-risk-low-bg)"
+                    : "var(--k-risk-high-bg)",
+                  color: report.passed ? "var(--k-risk-low)" : "var(--k-risk-high)",
+                }}
+              >
+                <Icon name={report.passed ? "check" : "cross"} />
+                <span>
+                  {report.passed
+                    ? `Preflight passed · ${report.checks.length} checks`
+                    : `Preflight blocked · ${report.blocking_count} of ${report.checks.length} checks`}
+                </span>
+              </p>
+
+              <p className="k-xs k-muted" style={{ margin: 0 }}>
+                Target: <span className="k-mono-sm" style={{ color: "var(--k-text)" }}>{report.project}</span>
+                {report.ran_at && (
+                  <>
+                    {" · "}Recorded{" "}
+                    <time className="k-mono-sm k-num" dateTime={report.ran_at} title={report.ran_at}>
+                      {report.ran_at.slice(0, 19).replace("T", " ")} UTC
+                    </time>
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="k-preflight-counts">
+              <div className="k-sunken k-preflight-count-box">
+                <span className="k-mono k-num" style={{ color: "var(--k-risk-low)", fontWeight: 600 }}>
+                  {passedCount}
+                </span>
+                <span className="k-xs k-faint">Passed</span>
+              </div>
+              <div className="k-sunken k-preflight-count-box">
+                <span className="k-mono k-num" style={{ color: failedCount > 0 ? "var(--k-risk-high)" : "var(--k-text-muted)", fontWeight: 600 }}>
+                  {failedCount}
+                </span>
+                <span className="k-xs k-faint">Failed</span>
+              </div>
+              <div className="k-sunken k-preflight-count-box">
+                <span className="k-mono k-num" style={{ color: skippedCount > 0 ? "var(--k-risk-med)" : "var(--k-text-muted)", fontWeight: 600 }}>
+                  {skippedCount}
+                </span>
+                <span className="k-xs k-faint">Skipped (blocking)</span>
+              </div>
+            </div>
+          </div>
+
+          {report.error && (
+            <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)", overflowWrap: "anywhere" }}>
+              {report.error}
+            </p>
+          )}
+
+          {report.checks.length === 0 ? (
+            <Empty>No preflight checks reported for {report.project}.</Empty>
+          ) : (
+            <div
+              className="k-scroll-x"
               style={{
-                display: "inline-flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 8,
-                margin: "0 0 var(--k-space-4)",
-                padding: "var(--k-space-2) var(--k-space-3)",
+                border: "1px solid var(--k-border)",
                 borderRadius: "var(--k-radius-md)",
-                border: `1px solid ${report.passed ? "var(--k-risk-low)" : "var(--k-risk-high)"}`,
-                background: report.passed
-                  ? "var(--k-risk-low-bg)"
-                  : "var(--k-risk-high-bg)",
-                color: report.passed ? "var(--k-risk-low)" : "var(--k-risk-high)",
+                background: "var(--k-surface)",
+              }}
+            >
+              <table
+                className="k-sm k-data-table"
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  textAlign: "left",
+                }}
+              >
+                <caption className="k-sr-only">
+                  Preflight checks for {report.project}, with status and remediation.
+                </caption>
+                <thead>
+                  <tr className="k-xs k-faint k-table-head-row">
+                    <th scope="col" style={{ whiteSpace: "nowrap" }}>
+                      Status
+                    </th>
+                    <th scope="col" style={{ minWidth: 170 }}>
+                      Check
+                    </th>
+                    <th scope="col" style={{ minWidth: 220 }}>
+                      Detail &amp; remediation
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.checks.map((check) => {
+                    const colour = check.skipped
+                      ? "var(--k-risk-med)"
+                      : check.passed
+                        ? "var(--k-risk-low)"
+                        : "var(--k-risk-high)";
+                    const bg = check.skipped
+                      ? "var(--k-risk-med-bg)"
+                      : check.passed
+                        ? "var(--k-risk-low-bg)"
+                        : "var(--k-risk-high-bg)";
+                    return (
+                      <tr key={check.name} className="k-table-row">
+                        <td style={{ verticalAlign: "top", whiteSpace: "nowrap" }}>
+                          <span
+                            className="k-xs"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
+                              padding: "2px 8px",
+                              borderRadius: "var(--k-radius-sm)",
+                              border: `1px solid color-mix(in srgb, ${colour} 35%, transparent)`,
+                              background: bg,
+                              color: colour,
+                              fontWeight: 600,
+                            }}
+                          >
+                            <Icon
+                              name={
+                                check.skipped
+                                  ? "info"
+                                  : check.passed
+                                    ? "check"
+                                    : "cross"
+                              }
+                            />
+                            {check.status}
+                          </span>
+                        </td>
+                        <td
+                          className="k-mono-sm"
+                          style={{ verticalAlign: "top", overflowWrap: "anywhere", fontWeight: 500 }}
+                        >
+                          {check.name}
+                        </td>
+                        <td style={{ verticalAlign: "top", overflowWrap: "anywhere" }}>
+                          <span className="k-muted">{check.detail || "No technical detail recorded."}</span>
+                          {check.remediation && !check.passed && (
+                            <div
+                              className="k-mono-sm k-sunken"
+                              style={{
+                                marginTop: 6,
+                                padding: "6px 8px",
+                                borderLeft: `2px solid ${colour}`,
+                                color: colour,
+                                overflowWrap: "anywhere",
+                              }}
+                            >
+                              {check.remediation}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <details className="k-card" style={{ padding: "var(--k-space-2) var(--k-space-3)" }}>
+            <summary className="k-xs k-muted" style={{ cursor: "pointer", minHeight: 24 }}>
+              Expandable technical details ({report.checks.length} checks)
+            </summary>
+            <pre
+              className="k-mono-sm k-scroll k-scroll-x k-sunken"
+              style={{
+                margin: "8px 0 0",
+                padding: "8px 10px",
+                maxHeight: 240,
+                overflow: "auto",
                 maxWidth: "100%",
               }}
             >
-              <Icon name={report.passed ? "check" : "cross"} />
-              {report.passed
-                ? `Preflight passed · ${report.checks.length} checks`
-                : `Preflight blocked · ${report.blocking_count} of ${report.checks.length} checks`}
-            </p>
-
-            {report.error && (
-              <p className="k-sm" style={{ color: "var(--k-risk-high)", overflowWrap: "anywhere" }}>
-                {report.error}
-              </p>
-            )}
-
-            {report.checks.length === 0 ? (
-              <Empty>No preflight checks reported for {report.project}.</Empty>
-            ) : (
-              <div
-                className="k-scroll-x"
-                style={{
-                  maxWidth: 1040,
-                  border: "1px solid var(--k-border)",
-                  borderRadius: "var(--k-radius-sm)",
-                }}
-              >
-                <table
-                  className="k-sm"
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    textAlign: "left",
-                  }}
-                >
-                  <caption className="k-sr-only">
-                    Preflight checks for {report.project}, with status and remediation.
-                  </caption>
-                  <thead>
-                    <tr className="k-xs k-faint">
-                      <th scope="col" style={{ padding: "8px", fontWeight: 500, whiteSpace: "nowrap" }}>
-                        Status
-                      </th>
-                      <th scope="col" style={{ padding: "8px", fontWeight: 500, minWidth: 160 }}>
-                        Check
-                      </th>
-                      <th scope="col" style={{ padding: "8px", fontWeight: 500, minWidth: 220 }}>
-                        Detail
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.checks.map((check) => {
-                      const colour = check.skipped
-                        ? "var(--k-risk-med)"
-                        : check.passed
-                          ? "var(--k-risk-low)"
-                          : "var(--k-risk-high)";
-                      return (
-                        <tr
-                          key={check.name}
-                          style={{ borderTop: "1px solid var(--k-border-subtle)" }}
-                        >
-                          <td style={{ padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" }}>
-                            <span
-                              className="k-xs"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 6,
-                                color: colour,
-                              }}
-                            >
-                              <Icon
-                                name={
-                                  check.skipped
-                                    ? "info"
-                                    : check.passed
-                                      ? "check"
-                                      : "cross"
-                                }
-                              />
-                              {check.status}
-                            </span>
-                          </td>
-                          <td
-                            className="k-mono-sm"
-                            style={{ padding: "8px", verticalAlign: "top", overflowWrap: "anywhere" }}
-                          >
-                            {check.name}
-                          </td>
-                          <td style={{ padding: "8px", verticalAlign: "top", overflowWrap: "anywhere" }}>
-                            <span className="k-muted">{check.detail}</span>
-                            {check.remediation && !check.passed && (
-                              <span
-                                className="k-mono-sm"
-                                style={{ display: "block", marginTop: 4, color: colour, overflowWrap: "anywhere" }}
-                              >
-                                {check.remediation}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        )}
+              {JSON.stringify(report, null, 2)}
+            </pre>
+          </details>
+        </div>
+      )}
     </Page>
   );
 }

@@ -481,10 +481,12 @@ export function IncidentStream({
 export function HistoryTable({
   incidents,
   title = "History",
+  subtitle,
   linkIds = false,
 }: {
   incidents: IncidentSummary[];
   title?: string;
+  subtitle?: string;
   /** Each ID opens that incident on the operations screen. */
   linkIds?: boolean;
 }) {
@@ -495,66 +497,84 @@ export function HistoryTable({
     ...incidents.map((i) => seconds(i.detected_at, i.resolved_at) ?? 0),
   );
   return (
-    <section aria-labelledby="history-heading" style={{ marginTop: "var(--k-space-5)", minWidth: 0 }}>
-      <h2 id="history-heading" style={{ marginBottom: "var(--k-space-3)" }}>
-        {title}
-      </h2>
-      <div className="k-scroll-x" style={{ border: "1px solid var(--k-border)", borderRadius: "var(--k-radius-sm)" }}>
+    <section aria-labelledby="history-heading" style={{ marginTop: "var(--k-space-4)", minWidth: 0 }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: "var(--k-space-2)",
+          marginBottom: "var(--k-space-3)",
+        }}
+      >
+        <h2 id="history-heading" style={{ margin: 0 }}>
+          {title}
+        </h2>
+        {subtitle && (
+          <p className="k-xs k-muted" style={{ margin: 0 }}>
+            {subtitle}
+          </p>
+        )}
+      </div>
+      <div
+        className="k-scroll-x"
+        style={{
+          border: "1px solid var(--k-border)",
+          borderRadius: "var(--k-radius-md)",
+          background: "var(--k-surface)",
+        }}
+      >
         <table
-          className="k-sm"
+          className="k-sm k-data-table"
           style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}
         >
           <caption className="k-sr-only">
             Stored incidents, newest first.
           </caption>
           <thead>
-            <tr className="k-xs k-faint">
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Incident
-              </th>
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Fault
-              </th>
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Service
-              </th>
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Detected
-              </th>
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Duration
-              </th>
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Status
-              </th>
-              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-                Outcome
-              </th>
+            <tr className="k-xs k-faint k-table-head-row">
+              <th scope="col">Incident</th>
+              <th scope="col">App</th>
+              <th scope="col">Fault</th>
+              <th scope="col">Service</th>
+              <th scope="col">Detected (UTC)</th>
+              <th scope="col">Duration</th>
+              <th scope="col">Status</th>
+              <th scope="col">Outcome</th>
             </tr>
           </thead>
           <tbody className="k-mono-sm">
             {incidents.map((incident) => {
               const s = seconds(incident.detected_at, incident.resolved_at);
+              const faultLabel = incident.fault_class
+                ? `${incident.fault_class} · ${faultName(incident.fault_class, incident.fault_name)}`
+                : "No fault class";
               return (
-                <tr
-                  key={incident.incident_id}
-                  style={{ borderTop: "1px solid var(--k-border-subtle)" }}
-                >
-                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                <tr key={incident.incident_id} className="k-table-row">
+                  <td style={{ whiteSpace: "nowrap" }}>
                     {linkIds ? (
-                      <Link href={`/?incident=${encodeURIComponent(incident.incident_id)}`}>
+                      <Link
+                        href={`/?incident=${encodeURIComponent(incident.incident_id)}`}
+                        className="k-table-id-link"
+                      >
                         {incident.incident_id}
                       </Link>
                     ) : (
                       incident.incident_id
                     )}
                   </td>
-                  <td style={{ padding: "6px 8px" }}>{incident.fault_class ?? "—"}</td>
-                  <td style={{ padding: "6px 8px" }}>{incident.service ?? "—"}</td>
-                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                  <td style={{ fontFamily: "var(--k-font-sans)", whiteSpace: "nowrap" }}>
+                    <span className="k-pill-tag k-xs">{projectLabelFor(incident.project)}</span>
+                  </td>
+                  <td style={{ fontFamily: "var(--k-font-sans)", minWidth: 160 }}>
+                    {incident.fault_class ? faultLabel : "—"}
+                  </td>
+                  <td>{incident.service ?? "—"}</td>
+                  <td style={{ whiteSpace: "nowrap" }} title={incident.detected_at || undefined}>
                     {incident.detected_at.slice(11, 19) || "—"}
                   </td>
-                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                  <td style={{ whiteSpace: "nowrap" }}>
                     {/* "—", not "open": `resolved_at` is set only on RESOLVED
                         (loop.py), so an empty one also means NO_FAULT, APPROVED
                         or ESCALATED, all finished. The status pill says which. */}
@@ -562,22 +582,21 @@ export function HistoryTable({
                       "—"
                     ) : (
                       <>
-                        <span aria-hidden="true" className="k-muted">
+                        <span aria-hidden="true" className="k-muted k-ascii-bar">
                           {bar(s, longest)}
                         </span>{" "}
                         {duration(incident.detected_at, incident.resolved_at)}
                       </>
                     )}
                   </td>
-                  <td style={{ padding: "6px 8px" }}>
+                  <td>
                     <StatePill status={incident.status} />
                   </td>
                   <td
                     className="k-sm k-muted"
                     style={{
-                      padding: "6px 8px",
                       fontFamily: "var(--k-font-sans)",
-                      minWidth: 200,
+                      minWidth: 220,
                       overflowWrap: "anywhere",
                     }}
                   >

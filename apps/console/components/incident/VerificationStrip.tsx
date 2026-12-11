@@ -282,7 +282,7 @@ export function VerificationStrip({
           <div className="k-verif-timing">
             {asciiMeter ? (
               <p className="k-mono-sm k-num" style={{ margin: 0 }}>
-                <span aria-hidden="true" className="k-muted">
+                <span aria-hidden="true" className="k-muted k-ascii-bar">
                   {asciiMeter}
                 </span>{" "}
                 {verification.total_s}s of {verification.budget_s}s budget

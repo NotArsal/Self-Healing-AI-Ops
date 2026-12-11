@@ -58,7 +58,7 @@ export function Page({
             justifyContent: "space-between",
             gap: "var(--k-space-3) var(--k-space-4)",
             marginBottom: "var(--k-space-4)",
-            maxWidth: 1040,
+            maxWidth: 1200,
             minWidth: 0,
           }}
         >
@@ -88,7 +88,7 @@ export function Section({
   right?: React.ReactNode;
 }) {
   return (
-    <section style={{ marginBottom: "var(--k-space-5)", maxWidth: 1040, minWidth: 0 }}>
+    <section style={{ marginBottom: "var(--k-space-5)", maxWidth: 1200, minWidth: 0 }}>
       <header
         style={{
           display: "flex",
@@ -149,7 +149,7 @@ export function Unreachable({
         alignItems: "center",
         justifyContent: "space-between",
         gap: "var(--k-space-2) var(--k-space-3)",
-        maxWidth: 1040,
+        maxWidth: 1200,
         marginBottom: "var(--k-space-4)",
         padding: "var(--k-space-3)",
         borderRadius: "var(--k-radius-md)",
@@ -216,7 +216,7 @@ export function RetainedNotice({
         alignItems: "center",
         justifyContent: "space-between",
         gap: "var(--k-space-2) var(--k-space-3)",
-        maxWidth: 1040,
+        maxWidth: 1200,
         marginBottom: "var(--k-space-3)",
         padding: "var(--k-space-3)",
         borderRadius: "var(--k-radius-md)",

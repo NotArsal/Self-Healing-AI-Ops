@@ -9,10 +9,25 @@
 
 "use client";
 
-import { useId, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Icon } from "../ui/Icon";
 import type { LogLine } from "@/lib/api";
+
+export function formatLogLineForCopy(entry: LogLine): string {
+  const parts = [
+    entry.at || "",
+    entry.level ? entry.level.toUpperCase() : "",
+    entry.logger ? `[${entry.logger}]` : "",
+    entry.incident_id ? `(${entry.incident_id})` : "",
+    entry.event || "",
+  ].filter(Boolean);
+  const lines = [parts.join(" ")];
+  if (entry.detail?.trim()) lines.push(entry.detail.trim());
+  if (entry.exception?.trim()) lines.push(entry.exception.trim());
+  return lines.join("\n");
+}
 
 export const LOG_LEVEL_COLOR: Record<string, string> = {
   critical: "var(--k-state-escalated)",
@@ -32,10 +47,16 @@ export const LOG_LEVEL_BG: Record<string, string> = {
 
 export function LogFeedRow({
   entry,
+  enableCopy = false,
+  linkIncident = false,
 }: {
   entry: LogLine;
+  enableCopy?: boolean;
+  linkIncident?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const extraId = useId();
   const levelKey = entry.level ? entry.level.toLowerCase() : "";
   const color = LOG_LEVEL_COLOR[levelKey] ?? "var(--k-text-muted)";
@@ -43,11 +64,29 @@ export function LogFeedRow({
   const timestamp = entry.at ? entry.at.slice(11, 23) || entry.at : "";
   const detailText = entry.detail?.trim() ?? "";
   const exceptionText = entry.exception?.trim() ?? "";
+  const loggerName = entry.logger?.trim() ?? "";
   const longDetail = detailText.length > 110;
   const hasExpandable = Boolean(exceptionText) || longDetail;
   const incidentTag = entry.incident_id?.trim() ?? "";
   const showSummaryDetail =
     Boolean(detailText) && (!longDetail || Boolean(exceptionText) || !expanded);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard?.writeText(formatLogLineForCopy(entry));
+      setCopied(true);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard API may be blocked in unprivileged/HTTP test contexts; fail quietly without losing focus.
+    }
+  };
 
   return (
     <li className="k-log-item" data-level={levelKey || undefined}>
@@ -73,8 +112,31 @@ export function LogFeedRow({
             {entry.level}
           </span>
         )}
-        {incidentTag && (
-          <span className="k-mono-sm k-log-incident">{incidentTag}</span>
+        {loggerName && (
+          <span className="k-mono-sm k-faint">{loggerName}</span>
+        )}
+        {incidentTag &&
+          (linkIncident ? (
+            <Link
+              href={`/?incident=${encodeURIComponent(incidentTag)}`}
+              className="k-mono-sm k-log-incident"
+            >
+              {incidentTag}
+            </Link>
+          ) : (
+            <span className="k-mono-sm k-log-incident">{incidentTag}</span>
+          ))}
+        {enableCopy && (
+          <button
+            type="button"
+            className="k-tl-detail-toggle k-xs"
+            onClick={() => void handleCopy()}
+            style={{ marginLeft: "auto" }}
+            aria-label={`Copy log entry ${entry.event || incidentTag || timestamp}`}
+          >
+            <Icon name={copied ? "check" : "file"} size={12} />
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
         )}
       </div>
 

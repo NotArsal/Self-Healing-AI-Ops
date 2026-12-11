@@ -1,15 +1,21 @@
 /**
- * Metrics — how Kavach is doing overall (ADR 0029).
+ * Metrics — Observability Analytics Dashboard (ADR 0029 & Phase 6 Concept C).
  *
- * Drawn in the console from Kavach's own data rather than embedded from
- * Grafana (owner decision 2026-11-13). Nothing here is a new measurement:
- * fleet figures come from the store, per-class figures are derived from the
- * stored incidents (`lib/stats.ts`), alerts and AI calls are the existing
- * endpoints. Grafana keeps the metric history over time.
+ * Primary analytics route combining lightweight inline SVG visualizations
+ * with exact backend tabular readouts across Fleet outcomes, Fault-class
+ * breakdowns, AI validator utilization, Latency comparisons, Safety gate
+ * alerts, and Service health — strictly avoiding synthetic trends or `null -> 0`.
  */
 
 "use client";
 
+import {
+  FaultClassBarChart,
+  LatencyComparisonChart,
+  OutcomeDistributionBar,
+  RepairSuccessRing,
+  ValidatorSplitChart,
+} from "@/components/metrics/MetricsCharts";
 import { SystemHealth } from "@/components/safety/SystemHealth";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import {
@@ -24,7 +30,12 @@ import { sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
 import { faultName } from "@/lib/faults";
 import { usePolled, useSystem } from "@/lib/live";
-import { byFaultClass, median } from "@/lib/stats";
+import {
+  computeFleetBreakdown,
+  computeLatencyComparisons,
+  computeValidatorStats,
+} from "@/lib/metricsView";
+import { byFaultClass } from "@/lib/stats";
 
 const GRAFANA_BASE = process.env.NEXT_PUBLIC_KAVACH_GRAFANA ?? "http://localhost:3002";
 
@@ -41,21 +52,17 @@ const loadAlerts = (signal?: AbortSignal) => api.GET("/v1/alerts", { signal });
 const loadCalls = (signal?: AbortSignal) =>
   api.GET("/v1/llm-calls", { params: { query: { limit: 200 } }, signal });
 
-/** A reading, not an object: no border (§7.11). */
-function Readout({ label, value }: { label: string; value: string }) {
+function KpiStat({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <div className="k-mono-metric">{value}</div>
+    <div className="k-sunken k-metrics-kpi-cell">
+      <div className="k-mono-metric k-num">{value}</div>
       <div className="k-xs k-faint">{label}</div>
     </div>
   );
 }
 
 const secs = (s: number | null | undefined): string =>
-  s === null || s === undefined ? "—" : `${s.toFixed(1)}s`;
-
-const TH = { padding: "6px 10px 6px 0", fontWeight: 500 } as const;
-const TD = { padding: "8px 10px 8px 0" } as const;
+  s === null || s === undefined || !Number.isFinite(s) ? "—" : `${s.toFixed(1)}s`;
 
 export default function MetricsPage() {
   const { system, error, stale: sysStale, lastReceivedAt: sysAt, refresh: refreshSystem } = useSystem();
@@ -67,9 +74,10 @@ export default function MetricsPage() {
   const f = fleet.data;
   const classes = byFaultClass(incidents.data ?? []);
   const llm = calls.data ?? [];
-  const refused = llm.filter((c) => !c.approved).length;
-  const latency = median(llm.map((c) => c.latency_s).filter((s) => s > 0));
-  const tokens = llm.reduce((sum, c) => sum + c.prompt_tokens + c.completion_tokens, 0);
+
+  const fleetBreakdown = computeFleetBreakdown(f);
+  const validatorStats = computeValidatorStats(llm);
+  const latencyEntries = computeLatencyComparisons(f, classes, validatorStats);
 
   const anyFirstFail =
     (fleet.failed && fleet.data === null) ||
@@ -90,13 +98,13 @@ export default function MetricsPage() {
       system={system}
       current="/metrics"
       title="Metrics"
-      intro="How Kavach is doing across every stored incident: outcomes, time to repair by fault class, what the gate would refuse right now, and what the model costs."
+      intro="Global analytics across stored incidents, deterministic validator decisions, measured latencies, active safety gate alerts, and live service probes."
     >
       <Unreachable message={anyFirstFail ? UNREACHABLE : ""} onRetry={retryAll} />
 
       <Section
         title="Fleet"
-        hint="Repair success counts only repairs that ran: a run that escalated before writing anything is not a failed repair. MTTR is the mean over resolved incidents."
+        hint="Global stored fleet scope across all monitored applications. Repair success counts only repairs that ran; MTTR is the mean over resolved incidents."
       >
         {fleet.stale && f && (
           <RetainedNotice
@@ -113,33 +121,38 @@ export default function MetricsPage() {
         ) : !f.available ? (
           <Empty>No incident store, so there is nothing to count. These need persisted history.</Empty>
         ) : (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
-              gap: "var(--k-space-4)",
-            }}
-          >
-            <Readout label="Incidents" value={String(f.incidents)} />
-            <Readout label="Healed" value={String(f.resolved)} />
-            <Readout label="Escalated" value={String(f.escalated)} />
-            <Readout label="Awaiting approval" value={String(f.awaiting)} />
-            <Readout
-              label="Repair success"
-              value={
-                f.repair_success_rate === null || f.repair_success_rate === undefined
-                  ? "—"
-                  : `${Math.round(f.repair_success_rate * 100)}%`
-              }
-            />
-            <Readout label="MTTR" value={secs(f.mttr_seconds)} />
+          <div className="k-metrics-fleet-grid">
+            <div className="k-card k-metrics-fleet-primary">
+              <RepairSuccessRing
+                breakdown={fleetBreakdown}
+                resolvedCount={f.resolved}
+                escalatedCount={f.escalated}
+              />
+              <OutcomeDistributionBar breakdown={fleetBreakdown} />
+            </div>
+
+            <div className="k-card k-metrics-kpi-grid">
+              <KpiStat label="Incidents" value={String(f.incidents)} />
+              <KpiStat label="Healed" value={String(f.resolved)} />
+              <KpiStat label="Escalated" value={String(f.escalated)} />
+              <KpiStat label="Awaiting approval" value={String(f.awaiting)} />
+              <KpiStat
+                label="Repair success"
+                value={
+                  fleetBreakdown.repairSuccessPct === null
+                    ? "—"
+                    : `${fleetBreakdown.repairSuccessPct}%`
+                }
+              />
+              <KpiStat label="MTTR" value={secs(f.mttr_seconds)} />
+            </div>
           </div>
         )}
       </Section>
 
       <Section
         title="By fault class"
-        hint="From the stored incidents. An approved heal is two rows: the plan a person approved, and the run that fixed it, counted under healed. Median MTTR is over healed incidents, from that run's own detection to its resolution."
+        hint="Derived from the newest 1,000 stored incidents across all apps. An approved heal counts as the parked parent plan plus its resolved follow-up run."
         right={
           <a href={`${GRAFANA_BASE}/d/kavach-overview`} target="_blank" rel="noreferrer" className="k-sm">
             History over time in Grafana
@@ -161,41 +174,159 @@ export default function MetricsPage() {
         ) : classes.length === 0 ? (
           <Empty>No incidents yet (searched newest 1000 stored runs).</Empty>
         ) : (
-          <div className="k-scroll-x" style={{ border: "1px solid var(--k-border)", borderRadius: "var(--k-radius-sm)" }}>
-            <table className="k-sm" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-              <caption className="k-sr-only">Incidents and outcomes per fault class.</caption>
-              <thead>
-                <tr className="k-xs k-faint">
-                  <th scope="col" style={TH}>Class</th>
-                  <th scope="col" style={TH}>Fault</th>
-                  <th scope="col" style={TH}>Incidents</th>
-                  <th scope="col" style={TH}>Healed</th>
-                  <th scope="col" style={TH}>Approved</th>
-                  <th scope="col" style={TH}>Escalated</th>
-                  <th scope="col" style={TH}>Median MTTR</th>
-                </tr>
-              </thead>
-              <tbody className="k-num">
-                {classes.map((c) => (
-                  <tr key={c.faultClass} style={{ borderTop: "1px solid var(--k-border-subtle)" }}>
-                    <td className="k-mono" style={{ ...TD, paddingLeft: 10 }}>{c.faultClass}</td>
-                    <td style={TD}>{c.faultClass === "none" ? "No fault class" : faultName(c.faultClass)}</td>
-                    <td style={TD}>{c.incidents}</td>
-                    <td style={TD}>{c.resolved}</td>
-                    <td style={TD}>{c.approved}</td>
-                    <td style={TD}>{c.escalated}</td>
-                    <td className="k-mono" style={TD}>{secs(c.medianMttrS)}</td>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+            <FaultClassBarChart classes={classes} />
+
+            <div
+              className="k-scroll-x"
+              style={{
+                border: "1px solid var(--k-border)",
+                borderRadius: "var(--k-radius-md)",
+                background: "var(--k-surface)",
+              }}
+            >
+              <table className="k-sm k-data-table" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                <caption className="k-sr-only">Incidents and outcomes per fault class.</caption>
+                <thead>
+                  <tr className="k-xs k-faint k-table-head-row">
+                    <th scope="col">Class</th>
+                    <th scope="col">Fault</th>
+                    <th scope="col">Incidents</th>
+                    <th scope="col">Healed</th>
+                    <th scope="col">Approved</th>
+                    <th scope="col">Escalated</th>
+                    <th scope="col">Median MTTR</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="k-num">
+                  {classes.map((c) => (
+                    <tr key={c.faultClass} className="k-table-row">
+                      <td className="k-mono">{c.faultClass}</td>
+                      <td>{c.faultClass === "none" ? "No fault class" : faultName(c.faultClass)}</td>
+                      <td>{c.incidents}</td>
+                      <td>{c.resolved}</td>
+                      <td>{c.approved}</td>
+                      <td>{c.escalated}</td>
+                      <td className="k-mono">{secs(c.medianMttrS)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Section>
 
       <Section
+        title="AI calls"
+        hint="Newest 200 LLM diagnoses and deterministic validator verdicts across all apps. Confident diagnoses rejected by the validator confirm gate enforcement. Raw generations are omitted."
+      >
+        {calls.stale && calls.data !== null && (
+          <RetainedNotice
+            ageIso={calls.lastReceivedAt}
+            scope={`newest 200 LLM diagnoses across all apps (${llm.length} loaded)`}
+            detail="Latest `/v1/llm-calls` refresh failed."
+            onRetry={calls.refresh}
+          />
+        )}
+        {calls.data === null && calls.loading && !calls.failed ? (
+          <Empty>Loading AI call ledger…</Empty>
+        ) : calls.data === null ? (
+          <Empty>AI call ledger unavailable while the control plane is unreachable.</Empty>
+        ) : llm.length === 0 ? (
+          <Empty>No LLM diagnosis yet. RCA runs only after detection finds a fault.</Empty>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+            <div className="k-card k-metrics-kpi-grid">
+              <KpiStat label="Diagnoses" value={String(validatorStats.total)} />
+              <KpiStat label="Accepted" value={String(validatorStats.accepted)} />
+              <KpiStat label="Refused by validator" value={String(validatorStats.refused)} />
+              <KpiStat label="Median latency" value={secs(validatorStats.medianLatencyS)} />
+              <KpiStat label="Tokens, all calls" value={validatorStats.totalTokens.toLocaleString("en-GB")} />
+            </div>
+
+            <ValidatorSplitChart stats={validatorStats} />
+
+            <div
+              className="k-scroll k-scroll-x"
+              style={{
+                maxHeight: 420,
+                border: "1px solid var(--k-border)",
+                borderRadius: "var(--k-radius-md)",
+                background: "var(--k-surface)",
+              }}
+            >
+              <table className="k-sm k-data-table" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                <caption className="k-sr-only">LLM diagnoses, newest first.</caption>
+                <thead>
+                  <tr className="k-xs k-faint k-table-head-row">
+                    <th scope="col">Incident</th>
+                    <th scope="col">Model</th>
+                    <th scope="col">Latency</th>
+                    <th scope="col">Tokens in / out</th>
+                    <th scope="col">Said</th>
+                    <th scope="col">Confidence</th>
+                    <th scope="col">Validator</th>
+                  </tr>
+                </thead>
+                <tbody className="k-num">
+                  {llm.map((c) => (
+                    <tr key={`${c.incident_id}-${c.at}`} className="k-table-row">
+                      <td className="k-mono" style={{ whiteSpace: "nowrap" }}>{c.incident_id}</td>
+                      <td className="k-mono">{c.model || "—"}</td>
+                      <td>{c.latency_s ? `${c.latency_s.toFixed(1)}s` : "—"}</td>
+                      <td>
+                        {c.prompt_tokens || c.completion_tokens
+                          ? `${c.prompt_tokens} / ${c.completion_tokens}`
+                          : "—"}
+                      </td>
+                      <td className="k-mono">
+                        {c.error ? (
+                          <span style={{ color: "var(--k-state-escalated)" }}>error</span>
+                        ) : (
+                          (c.fault_class ?? "—")
+                        )}
+                      </td>
+                      <td title="The model's own number, not calibrated">
+                        {c.confidence == null ? "—" : `${c.confidence.toFixed(2)}*`}
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        {c.approved ? (
+                          <span style={{ color: "var(--k-state-resolved)", display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <Icon name="check" /> {c.approved_action ?? "accepted"}
+                          </span>
+                        ) : (
+                          <span
+                            style={{ color: "var(--k-risk-med)", display: "inline-flex", gap: 6, alignItems: "center" }}
+                            title={(c.rejection_reasons ?? []).join("; ") || c.error}
+                          >
+                            <Icon name="ban" /> refused
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="k-xs k-faint" style={{ margin: 0 }}>
+              * The model&apos;s own confidence, not calibrated. It must clear 0.75 to be
+              acted on; it is not a probability of being right.
+            </p>
+          </div>
+        )}
+      </Section>
+
+      <Section
+        title="Latency measurements"
+        hint="Direct comparison of recorded repair resolution time and RCA inference latency. Unmeasured series remain blank rather than defaulting to zero."
+      >
+        <LatencyComparisonChart entries={latencyEntries} />
+      </Section>
+
+      <Section
         title="Alerts"
-        hint="Rules over Kavach's own state, most severe first. Each answers one question: why would the next repair be refused? Displayed here, never sent anywhere."
+        hint="Rules evaluated over Kavach's own state, most severe first. Absence of active firing alerts never implies that a repair bypasses deterministic gate checks."
       >
         {alerts.stale && alerts.data !== null && (
           <RetainedNotice
@@ -231,18 +362,16 @@ export default function MetricsPage() {
               return (
                 <li
                   key={a.id}
+                  className="k-card"
                   style={{
                     minWidth: 0,
                     padding: "var(--k-space-3)",
-                    border: "1px solid var(--k-border)",
-                    borderLeft: `2px solid ${look.colour}`,
-                    borderRadius: "var(--k-radius-sm)",
-                    background: "var(--k-surface)",
+                    borderLeft: `3px solid ${look.colour}`,
                   }}
                 >
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)", alignItems: "center" }}>
                     {/* Icon and word, never colour alone (§10); sentence case (§3.2). */}
-                    <span className="k-sm" style={{ color: look.colour, display: "inline-flex", gap: 6, alignItems: "center" }}>
+                    <span className="k-sm" style={{ color: look.colour, display: "inline-flex", gap: 6, alignItems: "center", fontWeight: 600 }}>
                       <Icon name={look.icon} />
                       {sentence(a.severity)}
                     </span>
@@ -260,111 +389,18 @@ export default function MetricsPage() {
       </Section>
 
       <Section
-        title="AI calls"
-        hint="Every diagnosis the model produced and what the deterministic validator did with it. A confident diagnosis that was refused is the architecture working. Raw generations are not shown."
-      >
-        {calls.stale && calls.data !== null && (
-          <RetainedNotice
-            ageIso={calls.lastReceivedAt}
-            scope={`newest 200 LLM diagnoses across all apps (${llm.length} loaded)`}
-            detail="Latest `/v1/llm-calls` refresh failed."
-            onRetry={calls.refresh}
-          />
-        )}
-        {calls.data === null && calls.loading && !calls.failed ? (
-          <Empty>Loading AI call ledger…</Empty>
-        ) : calls.data === null ? (
-          <Empty>AI call ledger unavailable while the control plane is unreachable.</Empty>
-        ) : llm.length === 0 ? (
-          <Empty>No LLM diagnosis yet. RCA runs only after detection finds a fault.</Empty>
-        ) : (
-          <>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
-                gap: "var(--k-space-4)",
-                marginBottom: "var(--k-space-4)",
-              }}
-            >
-              <Readout label="Diagnoses" value={String(llm.length)} />
-              <Readout label="Refused by validator" value={String(refused)} />
-              <Readout label="Median latency" value={secs(latency)} />
-              <Readout label="Tokens, all calls" value={tokens.toLocaleString("en-GB")} />
-            </div>
-            <div className="k-scroll k-scroll-x" style={{ maxHeight: 420, overflowX: "auto" }}>
-              <table className="k-sm" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-                <caption className="k-sr-only">LLM diagnoses, newest first.</caption>
-                <thead>
-                  <tr className="k-xs k-faint">
-                    <th scope="col" style={TH}>Incident</th>
-                    <th scope="col" style={TH}>Model</th>
-                    <th scope="col" style={TH}>Latency</th>
-                    <th scope="col" style={TH}>Tokens in / out</th>
-                    <th scope="col" style={TH}>Said</th>
-                    <th scope="col" style={TH}>Confidence</th>
-                    <th scope="col" style={TH}>Validator</th>
-                  </tr>
-                </thead>
-                <tbody className="k-num">
-                  {llm.map((c) => (
-                    <tr key={`${c.incident_id}-${c.at}`} style={{ borderTop: "1px solid var(--k-border-subtle)" }}>
-                      <td className="k-mono" style={{ ...TD, whiteSpace: "nowrap" }}>{c.incident_id}</td>
-                      <td className="k-mono" style={TD}>{c.model || "—"}</td>
-                      <td style={TD}>{c.latency_s ? `${c.latency_s.toFixed(1)}s` : "—"}</td>
-                      <td style={TD}>
-                        {c.prompt_tokens || c.completion_tokens
-                          ? `${c.prompt_tokens} / ${c.completion_tokens}`
-                          : "—"}
-                      </td>
-                      <td className="k-mono" style={TD}>
-                        {c.error ? (
-                          <span style={{ color: "var(--k-state-escalated)" }}>error</span>
-                        ) : (
-                          (c.fault_class ?? "—")
-                        )}
-                      </td>
-                      <td style={TD} title="The model's own number, not calibrated">
-                        {c.confidence == null ? "—" : `${c.confidence.toFixed(2)}*`}
-                      </td>
-                      <td style={{ ...TD, whiteSpace: "nowrap" }}>
-                        {c.approved ? (
-                          <span style={{ color: "var(--k-state-resolved)", display: "inline-flex", gap: 6, alignItems: "center" }}>
-                            <Icon name="check" /> {c.approved_action ?? "accepted"}
-                          </span>
-                        ) : (
-                          <span
-                            style={{ color: "var(--k-risk-med)", display: "inline-flex", gap: 6, alignItems: "center" }}
-                            title={(c.rejection_reasons ?? []).join("; ") || c.error}
-                          >
-                            <Icon name="ban" /> refused
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="k-xs k-faint" style={{ margin: "var(--k-space-2) 0 0" }}>
-              * The model&apos;s own confidence, not calibrated. It must clear 0.75 to be
-              acted on; it is not a probability of being right.
-            </p>
-          </>
-        )}
-      </Section>
-
-      <Section
         title="Service health"
-        hint="Cheap probes only, no fast set and no LLM call. Detection reads these same dependencies, so a failing row means a heal started now would be blind."
+        hint="Configured target probes vs direct control-plane dependencies (/v1/system). Detection reads these same endpoints."
       >
-        <SystemHealth
-          system={system}
-          error={error}
-          stale={sysStale}
-          lastReceivedAt={sysAt}
-          onRetry={refreshSystem}
-        />
+        <div className="k-card">
+          <SystemHealth
+            system={system}
+            error={error}
+            stale={sysStale}
+            lastReceivedAt={sysAt}
+            onRetry={refreshSystem}
+          />
+        </div>
       </Section>
     </Page>
   );

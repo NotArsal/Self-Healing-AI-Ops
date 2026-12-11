@@ -439,7 +439,10 @@ export function TelemetryOverview({
     metrics?.mttr_seconds !== undefined
       ? `${metrics.mttr_seconds}s`
       : "—";
-  const healedText = metricsAvailable ? String(metrics?.auto_healed ?? "—") : "—";
+  const healedCount = metricsAvailable
+    ? (metrics?.resolved ?? metrics?.auto_healed ?? null)
+    : null;
+  const healedText = healedCount !== null ? String(healedCount) : "—";
   const awaitingCount = metricsAvailable ? (metrics?.awaiting ?? null) : null;
   const awaitingText = awaitingCount !== null ? String(awaitingCount) : "—";
 

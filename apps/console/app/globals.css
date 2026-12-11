@@ -988,7 +988,7 @@ button:disabled {
 
 .k-traces-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
   gap: var(--k-space-5);
   align-items: start;
   max-width: 1200px;
@@ -2402,6 +2402,490 @@ button:disabled {
 .k-feedback-card,
 .k-toast-card {
   box-shadow: 0 6px 20px color-mix(in srgb, var(--k-canvas) 45%, transparent);
+}
+
+/* Phase 6: Secondary route workspaces (History, Logs, Metrics, Traces, Preflight). */
+.k-filter-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-space-2) var(--k-space-3);
+  min-width: 0;
+}
+
+.k-search-field {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.k-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid var(--k-border);
+  background: var(--k-surface-sunken);
+  color: var(--k-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.k-input:focus-visible {
+  outline: 2px solid var(--k-focus-ring);
+  outline-offset: 2px;
+}
+
+.k-filter-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-2);
+  padding-top: var(--k-space-2);
+  border-top: 1px solid var(--k-border-subtle);
+}
+
+.k-data-table th,
+.k-data-table td {
+  padding: 9px 12px;
+  vertical-align: top;
+}
+
+.k-table-head-row {
+  background: var(--k-surface-sunken);
+  border-bottom: 1px solid var(--k-border);
+}
+
+.k-table-head-row th {
+  font-weight: 600;
+}
+
+.k-table-row {
+  border-top: 1px solid var(--k-border-subtle);
+  transition: background-color var(--k-dur-ui) ease;
+}
+
+.k-table-row:first-child {
+  border-top: none;
+}
+
+.k-table-row:hover {
+  background: var(--k-surface-hover);
+}
+
+.k-table-id-link {
+  font-weight: 600;
+  color: var(--k-accent-cyan);
+  text-decoration: none;
+}
+
+.k-table-id-link:hover {
+  text-decoration: underline;
+}
+
+.k-error-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--k-space-2);
+}
+
+.k-error-card {
+  min-width: 0;
+  border-left: 3px solid var(--k-state-escalated);
+}
+
+.k-target-log-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--k-space-2);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--k-border-subtle);
+}
+
+.k-target-log-row:last-child {
+  border-bottom: none;
+}
+
+/* Metrics observatory layout & SVG charts */
+.k-metrics-fleet-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--k-space-3);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.k-metrics-fleet-primary {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--k-space-4);
+  min-width: 0;
+}
+
+.k-metrics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-metrics-kpi-cell {
+  padding: var(--k-space-2) var(--k-space-3);
+  border-radius: var(--k-radius-sm);
+  min-width: 0;
+}
+
+.k-metrics-ring-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-space-4);
+  min-width: 0;
+}
+
+.k-metrics-ring-wrap {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  flex: 0 0 auto;
+}
+
+.k-metrics-ring-svg {
+  display: block;
+}
+
+.k-metrics-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.k-metrics-ring-val {
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.k-metrics-dist-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-metrics-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-metrics-stack-svg {
+  display: block;
+  width: 100%;
+  border-radius: var(--k-radius-full);
+  overflow: hidden;
+}
+
+.k-ascii-bar {
+  font-family: "Consolas", "Liberation Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.k-svg-bar {
+  transition: width var(--k-dur-state) ease, stroke-dashoffset var(--k-dur-state) ease;
+}
+
+.k-metrics-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-space-2) var(--k-space-4);
+}
+
+.k-metrics-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.k-metrics-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+
+.k-metrics-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-metrics-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-metrics-bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-metrics-bar-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.k-metrics-bar-track {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.k-metrics-bar-val {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.k-metrics-split-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--k-space-4);
+  min-width: 0;
+}
+
+.k-metrics-split-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+/* Traces waterfall */
+.k-trace-run-btn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--k-space-2);
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--k-space-2) var(--k-space-3);
+  margin-bottom: var(--k-space-1);
+  text-align: left;
+  background: var(--k-surface);
+  border: 1px solid var(--k-border);
+  border-radius: var(--k-radius-md);
+  color: var(--k-text);
+  cursor: pointer;
+  transition: border-color var(--k-dur-ui) ease, background-color var(--k-dur-ui) ease;
+}
+
+.k-trace-run-btn:hover {
+  background: var(--k-surface-hover);
+}
+
+.k-trace-run-btn[data-active="true"] {
+  background: var(--k-surface-raised);
+  border-color: var(--k-accent-cyan);
+}
+
+.k-trace-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.k-trace-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-waterfall-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-waterfall-axis {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--k-border-subtle);
+}
+
+.k-waterfall-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-waterfall-row {
+  display: grid;
+  grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-waterfall-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.k-waterfall-lane {
+  position: relative;
+  height: 16px;
+  border-radius: var(--k-radius-sm);
+  background: var(--k-surface-sunken);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.k-waterfall-gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--k-border-subtle);
+}
+
+.k-waterfall-bar {
+  position: absolute;
+  top: 3px;
+  height: 10px;
+  border-radius: var(--k-radius-sm);
+  transition: width var(--k-dur-state) ease, left var(--k-dur-state) ease;
+}
+
+.k-waterfall-point {
+  position: absolute;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 2px solid;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.k-waterfall-timing {
+  white-space: nowrap;
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* Preflight readiness summary */
+.k-preflight-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-space-3);
+  min-width: 0;
+}
+
+.k-preflight-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-preflight-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--k-radius-md);
+  border: 1px solid;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.k-preflight-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--k-space-2);
+  min-width: 0;
+}
+
+.k-preflight-count-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: var(--k-radius-sm);
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .k-metrics-fleet-grid,
+  .k-metrics-split-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .k-metrics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .k-metrics-bar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .k-metrics-bar-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+  .k-waterfall-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .k-waterfall-lane {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+  .k-preflight-counts {
+    width: 100%;
+  }
 }
 
 @media (max-width: 1199px) {
