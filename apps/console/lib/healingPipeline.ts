@@ -12,6 +12,28 @@ import type { Incident, LoopEvent } from "./api";
 import { faultName } from "./faults";
 import { mergeEvents, type SocketStatus } from "./live";
 
+/** Index of the final element matching `predicate`, compatible with browsers lacking ES2023 findLastIndex. */
+export function findLastIndexMatch<T>(
+  items: readonly T[],
+  predicate: (item: T) => boolean,
+): number {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item !== undefined && predicate(item)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findLastMatch<T>(
+  items: readonly T[],
+  predicate: (item: T) => boolean,
+): T | undefined {
+  const idx = findLastIndexMatch(items, predicate);
+  return idx >= 0 ? items[idx] : undefined;
+}
+
 export type PipelineStageId =
   | "detect"
   | "evidence"
@@ -788,16 +810,27 @@ export function deriveHealingStages({
 
   // 6. VERIFY (`VerificationOut`)
   const ver = incident.verification ?? null;
+  const repairAttemptedVerify = Boolean(ver || verifyEv || act?.executed);
+  const failedBeforeExecution =
+    repairStatus === "failed" && !repairAttemptedVerify;
   const neverExecuted =
     blockedAtGate ||
     isApprovedParent ||
-    repairStatus === "failed" ||
+    failedBeforeExecution ||
     repairStatus === "skipped" ||
     (isTerminal && act !== null && !act.executed && !ver && !verifyEv);
+  const isFinalVerifyPassed =
+    verifyEv?.status === "ok" &&
+    /^verification passed\b/i.test(verifyEv.message.trim());
+  const isSettleVerifyEvent =
+    verifyEv?.status === "ok" &&
+    /waited for the target to report healthy/i.test(verifyEv.message);
+
   let verifyStatus: PipelineStageStatus = "pending";
   let verifyStatusLabel = "Pending";
   let verifySummary = "Awaits repair";
   let verifyExplanation = "Post-repair health, fast quality, and corpus probes wait for execution.";
+  let baselineCorpusVerified = false;
 
   if (neverExecuted) {
     verifyStatus = "skipped";
@@ -817,9 +850,20 @@ export function deriveHealingStages({
     verifySummary = "Running probes";
     verifyExplanation = verifyEv.message;
   } else if (ver) {
-    const corpusOk = incident.corpus_unchanged !== false;
     const repairAppliedOk = ver.repair_applied ? ver.repair_applied.ok : true;
     const scopeOk = ver.scope_respected ? ver.scope_respected.ok : true;
+    // Backend `loop.py:corpus_reference` compares against the onboarding baseline
+    // when pre-repair corpus readings were unreadable, while `/v1/incidents`
+    // computes raw `corpus_unchanged = (before == after)`. A RESOLVED status
+    // establishes all verification checks including corpus reference passed.
+    baselineCorpusVerified =
+      incident.corpus_unchanged === false &&
+      status === "RESOLVED" &&
+      ver.passed &&
+      repairAppliedOk &&
+      scopeOk;
+    const corpusOk =
+      incident.corpus_unchanged !== false || baselineCorpusVerified;
     const allOk = ver.passed && corpusOk && repairAppliedOk && scopeOk;
     if (allOk) {
       const passedCases = ver.cases.filter((c) => c.passed).length;
@@ -829,7 +873,9 @@ export function deriveHealingStages({
         ver.cases.length > 0
           ? `${passedCases}/${ver.cases.length} fast cases · ${ver.total_s}s`
           : `Passed · ${ver.total_s}s`;
-      verifyExplanation = "Health probe, fast quality set, repair application, scope, and corpus check passed.";
+      verifyExplanation = baselineCorpusVerified
+        ? "Health probe, fast quality set, repair application, scope, and baseline corpus check passed (raw before/after corpus readings differ)."
+        : "Health probe, fast quality set, repair application, scope, and corpus check passed.";
     } else {
       const problems: string[] = [];
       if (!ver.health_ok) problems.push("health failed");
@@ -848,10 +894,19 @@ export function deriveHealingStages({
     verifyStatusLabel = "Failed";
     verifySummary = "Probes failed";
     verifyExplanation = verifyEv.message;
-  } else if (verifyEv?.status === "ok" && !isTerminal) {
+  } else if (isFinalVerifyPassed && !isTerminal) {
     verifyStatus = "completed";
     verifyStatusLabel = "Passed";
-    verifySummary = "Probes passed";
+    verifySummary = "Verification passed";
+    verifyExplanation = verifyEv.message;
+  } else if (verifyEv?.status === "ok" && !isTerminal) {
+    // Intermediate progress (e.g. `wait_healthy` settling) before fast cases,
+    // applied/scope checks, and corpus checks finish.
+    verifyStatus = "running";
+    verifyStatusLabel = "Active";
+    verifySummary = isSettleVerifyEvent
+      ? "Target settled · checking cases"
+      : "Running fast verification";
     verifyExplanation = verifyEv.message;
   } else if (isTerminal) {
     verifyStatus = "unavailable";
@@ -876,9 +931,19 @@ export function deriveHealingStages({
       mono: true,
     });
     if (incident.corpus_unchanged !== null && incident.corpus_unchanged !== undefined) {
+      const beforeSpan = incident.corpus_before
+        ? `${incident.corpus_before.chunks}ch/${incident.corpus_before.files}f`
+        : "?";
+      const afterSpan = incident.corpus_after
+        ? `${incident.corpus_after.chunks}ch/${incident.corpus_after.files}f`
+        : "?";
       verifyFacts.push({
-        label: "corpus",
-        value: incident.corpus_unchanged ? "unchanged" : "changed",
+        label: baselineCorpusVerified ? "raw corpus diff" : "corpus",
+        value: incident.corpus_unchanged
+          ? "unchanged"
+          : baselineCorpusVerified
+            ? `differs (${beforeSpan} → ${afterSpan}); resolved via onboarding baseline`
+            : `changed (${beforeSpan} → ${afterSpan})`,
       });
     }
   }
@@ -1070,7 +1135,7 @@ export function deriveHealingStages({
   const completedCount = stages.filter(
     (s) => s.status === "completed" || s.status === "rolled_back",
   ).length;
-  const runningStage = stages.findLast((s) => s.status === "running");
+  const runningStage = findLastMatch(stages, (s) => s.status === "running");
   const awaitingStage = stages.find((s) => s.status === "awaiting_approval");
   const failedStage = stages.find((s) => s.status === "failed");
   const rolledBackStage = stages.find((s) => s.status === "rolled_back");
@@ -1080,7 +1145,7 @@ export function deriveHealingStages({
     awaitingStage?.id ??
     rolledBackStage?.id ??
     failedStage?.id ??
-    stages.findLast((s) => s.status === "completed")?.id ??
+    findLastMatch(stages, (s) => s.status === "completed")?.id ??
     null;
 
   // Headline + subheadline reflecting truthful execution checkpoint.
@@ -1113,8 +1178,13 @@ export function deriveHealingStages({
     subheadline = "Target within SLO thresholds";
   } else if (status === "RESOLVED") {
     headline = "Recovery verified";
-    subheadline =
-      ver ? `${ver.total_s}s verification · corpus unchanged` : "Incident resolved";
+    subheadline = ver
+      ? baselineCorpusVerified
+        ? `${ver.total_s}s verification · baseline corpus check`
+        : incident.corpus_unchanged === false
+          ? `${ver.total_s}s verification · raw corpus differs`
+          : `${ver.total_s}s verification · corpus unchanged`
+      : "Incident resolved";
   } else if (status === "APPROVED") {
     headline = "Approved for follow-up run";
     subheadline = followUpRunId

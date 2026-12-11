@@ -160,6 +160,7 @@ export function AppShell({
   }, [mobileOpen, closeMobileDrawer]);
 
   const currentNav = NAV_ITEMS.find((item) => item.href === current) ?? NAV_ITEMS[0]!;
+  const modeLabel = mode.charAt(0) + mode.slice(1).toLowerCase();
 
   return (
     <div
@@ -214,19 +215,42 @@ export function AppShell({
             </div>
           </div>
 
-          <span
-            className="k-xs"
-            style={{
-              padding: "4px 8px",
-              borderRadius: "var(--k-radius-sm)",
-              border: "1px solid var(--k-border)",
-              background: "var(--k-surface-raised)",
-              color: "var(--k-text)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {currentNav.label}
-          </span>
+          <div className="k-mobile-topbar-meta">
+            <span
+              data-testid="mobile-mode-indicator"
+              aria-label={`Operating mode: ${modeLabel}. ${
+                modeEnforced
+                  ? "Enforced safety gate."
+                  : "Configured default only; not an enforced safety gate."
+              }`}
+              title={
+                modeEnforced
+                  ? `Mode ${mode} is enforced by the safety engine.`
+                  : `Mode ${mode} is configured only and does not gate any action.`
+              }
+              className="k-xs k-mobile-mode-chip"
+              data-enforced={modeEnforced ? "true" : "false"}
+            >
+              <Icon name={modeEnforced ? "shield" : "info"} size={12} />
+              <span>
+                {modeLabel} · {modeEnforced ? "gated" : "not gated"}
+              </span>
+            </span>
+
+            <span
+              className="k-xs"
+              style={{
+                padding: "4px 8px",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-border)",
+                background: "var(--k-surface-raised)",
+                color: "var(--k-text)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {currentNav.label}
+            </span>
+          </div>
         </header>
 
         {children}

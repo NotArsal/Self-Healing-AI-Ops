@@ -25,6 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 import OperationsPage from "@/app/page";
 import { HealingEngine } from "@/components/incident/HealingEngine";
+import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import type { Incident, IncidentSummary, LoopEvent } from "@/lib/api";
 import { deriveHealingStages } from "@/lib/healingPipeline";
 
@@ -746,5 +747,156 @@ describe("OperationsPage Healing Engine live stream and ApprovalPanel integratio
 
     expect((reasonInput as HTMLTextAreaElement).value).toBe("Verify baseline first");
     expect(within(engine).getByText("Paused at Safety Gate")).toBeInTheDocument();
+  });
+
+  it("preserves failed verification when unwind fails/is partial, handles baseline-verified corpus recovery vs mismatch, treats intermediate verify/ok as active, and works without Array.prototype.findLast", () => {
+    // Thread 6: Incomplete unwind AFTER verification failed must keep Verify Failed (not Skipped),
+    // while failure BEFORE execution still marks Verify Skipped.
+    const failedVerifyPartialUnwind = makeIncident({
+      incident_id: "INC-VERFAIL-PARTUNWIND",
+      status: "ESCALATED",
+      action: { ...fx.resolvedIncident.action!, executed: true, reverted: true },
+      verification: { ...fx.resolvedIncident.verification!, passed: false, quality_ok: false },
+      unwind: { attempted: 2, restored: 1, clean: false, failures: ["container restart timed out"] },
+    });
+    const t6Model = deriveHealingStages({ incident: failedVerifyPartialUnwind });
+    expect(t6Model.stages.find((s) => s.id === "repair")?.status).toBe("failed");
+    expect(t6Model.stages.find((s) => s.id === "repair")?.statusLabel).toBe("Partial unwind");
+    expect(t6Model.stages.find((s) => s.id === "verify")?.status).toBe("failed");
+    expect(t6Model.stages.find((s) => s.id === "verify")?.statusLabel).toBe("Failed");
+    expect(t6Model.stages.find((s) => s.id === "verify")?.summary).toContain("fast quality failed");
+    expect(t6Model.stages.find((s) => s.id === "outcome")?.statusLabel).toBe("Partial unwind");
+
+    // Thread 7a: Onboarding-baseline recovery where raw before ({0,0}) != after ({30,2}) and status is RESOLVED
+    const baselineRecovered = makeIncident({
+      incident_id: "INC-BASE-CORPUS",
+      status: "RESOLVED",
+      corpus_before: { chunks: 0, files: 0 },
+      corpus_after: { chunks: 30, files: 2 },
+      corpus_unchanged: false,
+      verification: { ...fx.resolvedIncident.verification!, passed: true, health_ok: true, quality_ok: true },
+    });
+    const t7Pass = deriveHealingStages({ incident: baselineRecovered });
+    expect(t7Pass.stages.find((s) => s.id === "verify")?.status).toBe("completed");
+    expect(t7Pass.stages.find((s) => s.id === "verify")?.statusLabel).toBe("Passed");
+    expect(t7Pass.headline).toBe("Recovery verified");
+    expect(t7Pass.subheadline).toContain("baseline corpus check");
+    expect(t7Pass.subheadline).not.toContain("corpus unchanged");
+    const rawDiffFact = t7Pass.stages
+      .find((s) => s.id === "verify")
+      ?.facts.find((f) => f.label === "raw corpus diff");
+    expect(rawDiffFact?.value).toContain("0ch/0f → 30ch/2f");
+
+    const stripView = render(
+      <VerificationStrip verification={baselineRecovered.verification ?? null} incident={baselineRecovered} />,
+    );
+    expect(screen.getByText(/resolved via onboarding baseline check/i)).toBeInTheDocument();
+    expect(screen.queryByText(/changed, which blocks resolution/i)).not.toBeInTheDocument();
+    stripView.unmount();
+
+    // Thread 7b: Genuine corpus mismatch on ESCALATED incident must still fail verification
+    const genuineMismatch = makeIncident({
+      incident_id: "INC-CORPUS-MISMATCH",
+      status: "ESCALATED",
+      corpus_before: { chunks: 30, files: 2 },
+      corpus_after: { chunks: 12, files: 1 },
+      corpus_unchanged: false,
+      action: { ...fx.resolvedIncident.action!, executed: true, reverted: true },
+      verification: { ...fx.resolvedIncident.verification!, passed: true, health_ok: true, quality_ok: true },
+      unwind: { attempted: 1, restored: 1, clean: true, failures: [] },
+    });
+    const t7Fail = deriveHealingStages({ incident: genuineMismatch });
+    expect(t7Fail.stages.find((s) => s.id === "verify")?.status).toBe("failed");
+    expect(t7Fail.stages.find((s) => s.id === "verify")?.summary).toContain("corpus changed");
+
+    // Thread 8: Intermediate wait_healthy verify/ok stays Active until final verification passed or failure arrives
+    const restarting = makeIncident({
+      incident_id: "INC-SETTLE-VERIFY",
+      status: "HEALING",
+      resolved_at: "",
+      decision: { ...fx.resolvedIncident.decision!, verdict: "ALLOW_AUTO" },
+      action: { ...fx.resolvedIncident.action!, incident_id: "INC-SETTLE-VERIFY", action: "restart_container", executed: true },
+      verification: null,
+      outcome: "",
+    });
+    const settled = deriveHealingStages({
+      incident: restarting,
+      socketStatus: "connected",
+      events: [
+        ev(1, "verify", "started", "verification started: health probe and the 3 fast-set cases", "INC-SETTLE-VERIFY"),
+        ev(2, "verify", "ok", "waited for the target to report healthy after restart_container: healthy", "INC-SETTLE-VERIFY"),
+      ],
+    });
+    expect(settled.stages.find((s) => s.id === "verify")?.status).toBe("running");
+    expect(settled.stages.find((s) => s.id === "verify")?.statusLabel).toBe("Active");
+    expect(settled.inFlight).toBe(true);
+
+    const laterFailed = deriveHealingStages({
+      incident: restarting,
+      socketStatus: "connected",
+      events: [
+        ev(1, "verify", "started", "verification started: health probe and the 3 fast-set cases", "INC-SETTLE-VERIFY"),
+        ev(2, "verify", "ok", "waited for the target to report healthy after restart_container: healthy", "INC-SETTLE-VERIFY"),
+        ev(3, "verify", "failed", "fast verification did not pass after the repair", "INC-SETTLE-VERIFY"),
+      ],
+    });
+    expect(laterFailed.stages.find((s) => s.id === "verify")?.status).toBe("failed");
+
+    const finalOk = deriveHealingStages({
+      incident: restarting,
+      socketStatus: "connected",
+      events: [
+        ev(1, "verify", "started", "verification started: health probe and the 3 fast-set cases", "INC-SETTLE-VERIFY"),
+        ev(2, "verify", "ok", "waited for the target to report healthy after restart_container: healthy", "INC-SETTLE-VERIFY"),
+        ev(3, "verify", "ok", "verification passed: health ok, fast set 100% in 1.1s, repair applied, scope respected, corpus unchanged", "INC-SETTLE-VERIFY"),
+      ],
+    });
+    expect(finalOk.stages.find((s) => s.id === "verify")?.status).toBe("completed");
+    expect(finalOk.stages.find((s) => s.id === "verify")?.statusLabel).toBe("Passed");
+
+    // Thread 9: Browsers lacking Array.prototype.findLast / findLastIndex must still derive and render cleanly
+    const proto = Array.prototype as unknown as {
+      findLast?: unknown;
+      findLastIndex?: unknown;
+    };
+    const origFindLast = Object.getOwnPropertyDescriptor(Array.prototype, "findLast");
+    const origFindLastIndex = Object.getOwnPropertyDescriptor(Array.prototype, "findLastIndex");
+    try {
+      Object.defineProperty(Array.prototype, "findLast", {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      });
+      Object.defineProperty(Array.prototype, "findLastIndex", {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      });
+
+      const compatModel = deriveHealingStages({
+        incident: restarting,
+        socketStatus: "connected",
+        events: [
+          ev(1, "verify", "ok", "waited for the target to report healthy after restart_container: healthy", "INC-SETTLE-VERIFY"),
+        ],
+      });
+      expect(compatModel.activeStageId).toBe("verify");
+
+      render(
+        <HealingEngine
+          model={compatModel}
+          incident={restarting}
+          selectedId="INC-SETTLE-VERIFY"
+          title="F01 Endpoint outage"
+          meta="simple-rag"
+        />,
+      );
+      expect(screen.getByRole("img", { name: /Stage 6 of 7: Verify/i })).toBeInTheDocument();
+    } finally {
+      if (origFindLast) Object.defineProperty(Array.prototype, "findLast", origFindLast);
+      else delete proto.findLast;
+      if (origFindLastIndex) Object.defineProperty(Array.prototype, "findLastIndex", origFindLastIndex);
+      else delete proto.findLastIndex;
+    }
   });
 });

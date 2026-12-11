@@ -8,7 +8,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ExecutionWaterfall } from "@/components/traces/ExecutionWaterfall";
 import { Button } from "@/components/ui/controls";
@@ -22,7 +22,7 @@ import {
   UNREACHABLE,
 } from "@/components/ui/Page";
 import { StatePill } from "@/components/ui/pills";
-import { api } from "@/lib/api";
+import { api, type Incident } from "@/lib/api";
 import { BAR_CELLS, bar, seconds } from "@/lib/ascii";
 import { projectLabelFor } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
@@ -56,9 +56,52 @@ export default function TracesPage() {
   const { system } = useSystem();
   const runs = usePolled(loadRuns, 30_000);
   const [picked, setPicked] = useState("");
-  const activeRun =
-    runs.data?.find((r) => r.incident_id === picked) ?? runs.data?.[0] ?? null;
+  const matchedRun = picked
+    ? (runs.data?.find((r) => r.incident_id === picked) ?? null)
+    : (runs.data?.[0] ?? null);
   const id = picked || runs.data?.[0]?.incident_id || "";
+  const [pickedDetail, setPickedDetail] = useState<Incident | null>(null);
+  const [pickedLoadingId, setPickedLoadingId] = useState("");
+
+  useEffect(() => {
+    if (!picked || runs.data === null || matchedRun) {
+      setPickedLoadingId("");
+      return undefined;
+    }
+    const controller =
+      typeof AbortController !== "undefined" ? new AbortController() : null;
+    let cancelled = false;
+    setPickedLoadingId(picked);
+
+    api
+      .GET("/v1/incidents/{incident_id}", {
+        params: { path: { incident_id: picked } },
+        signal: controller?.signal,
+      })
+      .then(
+        (res) => {
+          if (cancelled) return;
+          if (res.data && res.data.incident_id === picked) {
+            setPickedDetail(res.data);
+          }
+        },
+        () => {
+          // Non-fatal: summary strip omits project/status when metadata is unavailable.
+        },
+      )
+      .finally(() => {
+        if (!cancelled) setPickedLoadingId("");
+      });
+
+    return () => {
+      cancelled = true;
+      controller?.abort();
+    };
+  }, [picked, runs.data, matchedRun]);
+
+  const activeRun =
+    matchedRun ?? (picked && pickedDetail?.incident_id === picked ? pickedDetail : null);
+  const outOfWindowLoading = Boolean(picked && !activeRun && pickedLoadingId === picked);
   const eventsState = useStoredEventsState(id);
   const stages = stageTimings(eventsState.events);
   const total = runSeconds(eventsState.events);
@@ -169,22 +212,30 @@ export default function TracesPage() {
             ) : undefined
           }
         >
-          {activeRun && (
+          {id && (
             <div className="k-card k-trace-summary-strip" style={{ marginBottom: "var(--k-space-3)" }}>
               <div style={{ minWidth: 0 }}>
                 <span className="k-xs k-faint" style={{ display: "block" }}>
                   Selected incident
                 </span>
                 <span className="k-mono-sm" style={{ fontWeight: 600 }}>
-                  {activeRun.incident_id}
+                  {activeRun ? activeRun.incident_id : id}
                 </span>
-                <span className="k-xs k-muted"> · {projectLabelFor(activeRun.project)}</span>
+                {activeRun ? (
+                  <span className="k-xs k-muted"> · {projectLabelFor(activeRun.project)}</span>
+                ) : (
+                  <span className="k-xs k-muted">
+                    {outOfWindowLoading
+                      ? " · Loading run metadata…"
+                      : " · Metadata outside loaded 100-run window"}
+                  </span>
+                )}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "var(--k-space-2)", flexWrap: "wrap" }}>
                 <span className="k-pill-tag k-mono-sm k-num">
                   {stages.length} stage{stages.length === 1 ? "" : "s"}
                 </span>
-                <StatePill status={activeRun.status} />
+                {activeRun && <StatePill status={activeRun.status} />}
               </div>
             </div>
           )}

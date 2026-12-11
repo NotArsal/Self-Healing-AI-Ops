@@ -8,9 +8,22 @@
 
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { BREAKPOINTS } from "@/lib/tokens";
 import { Icon, type IconName } from "./Icon";
+
+const POPOVER_FOCUSABLE =
+  'button:not([disabled]), [role="radio"]:not([aria-disabled="true"]), [role="switch"]:not([aria-disabled="true"]), a[href], select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focusablesIn(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>(POPOVER_FOCUSABLE)].filter(
+    (el) =>
+      !el.hasAttribute("disabled") &&
+      el.getAttribute("aria-hidden") !== "true" &&
+      el.tabIndex >= 0,
+  );
+}
 
 export type ButtonVariant = "primary" | "secondary" | "trigger";
 export type StatusTone = "ok" | "warn" | "error" | "muted";
@@ -180,6 +193,16 @@ export function PopoverDisclosure({
   const panelRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
   const restoreFocusRef = useRef(false);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const syncViewport = (): void => {
+      setIsMobile(window.innerWidth <= BREAKPOINTS.mobileMax);
+    };
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
 
   const setOpenState = (next: boolean, restoreOnClose: boolean): void => {
     restoreFocusRef.current = next ? false : restoreOnClose;
@@ -190,9 +213,9 @@ export function PopoverDisclosure({
     if (open) {
       wasOpenRef.current = true;
       const frame = window.requestAnimationFrame(() => {
-        const firstFocusable = panelRef.current?.querySelector<HTMLElement>(
-          'button:not([disabled]), [role="radio"], [role="switch"], a[href], select, input, [tabindex]:not([tabindex="-1"])',
-        );
+        const firstFocusable = panelRef.current
+          ? focusablesIn(panelRef.current)[0]
+          : undefined;
         (firstFocusable ?? panelRef.current)?.focus();
       });
       return () => window.cancelAnimationFrame(frame);
@@ -216,7 +239,49 @@ export function PopoverDisclosure({
         event.preventDefault();
         restoreFocusRef.current = true;
         onOpenChange(false);
+        return;
       }
+      if (event.key !== "Tab") return;
+      const mobileModal =
+        typeof window !== "undefined" && window.innerWidth <= BREAKPOINTS.mobileMax;
+      if (!mobileModal || !panelRef.current) return;
+
+      const items = focusablesIn(panelRef.current);
+      if (items.length === 0) {
+        event.preventDefault();
+        panelRef.current.focus();
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement as HTMLElement | null;
+
+      if (
+        event.shiftKey &&
+        (!active ||
+          active === first ||
+          active === panelRef.current ||
+          !panelRef.current.contains(active))
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (!active || active === last || !panelRef.current.contains(active))
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const handleFocusIn = (event: FocusEvent): void => {
+      const mobileModal =
+        typeof window !== "undefined" && window.innerWidth <= BREAKPOINTS.mobileMax;
+      if (!mobileModal || !panelRef.current) return;
+      const target = event.target as HTMLElement | null;
+      if (target && panelRef.current.contains(target)) return;
+      const firstFocusable = focusablesIn(panelRef.current)[0];
+      (firstFocusable ?? panelRef.current).focus();
     };
 
     const handlePointerDown = (event: MouseEvent): void => {
@@ -232,9 +297,11 @@ export function PopoverDisclosure({
     };
 
     document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
     document.addEventListener("mousedown", handlePointerDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
       document.removeEventListener("mousedown", handlePointerDown);
     };
   }, [open, onOpenChange]);
@@ -268,7 +335,7 @@ export function PopoverDisclosure({
             ref={panelRef}
             id={panelId}
             role="dialog"
-            aria-modal="false"
+            aria-modal={isMobile ? "true" : "false"}
             aria-label={panelAriaLabel}
             tabIndex={-1}
             className="k-popover-panel"

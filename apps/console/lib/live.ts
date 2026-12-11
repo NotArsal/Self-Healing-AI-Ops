@@ -184,6 +184,7 @@ export type PolledState<T> = {
   stale: boolean;
   lastReceivedAt: string;
   refresh: () => void;
+  commit: (next: T) => void;
 };
 
 /**
@@ -206,6 +207,7 @@ export function usePolled<T>(
   const [failed, setFailed] = useState(false);
   const [lastReceivedAt, setLastReceivedAt] = useState("");
   const runRef = useRef<() => void>(() => {});
+  const commitRef = useRef<(next: T) => void>(() => {});
 
   useEffect(() => {
     let cancelled = false;
@@ -294,6 +296,16 @@ export function usePolled<T>(
       );
     };
     runRef.current = run;
+    commitRef.current = (next: T): void => {
+      if (cancelled) return;
+      clearActive();
+      requestSeq += 1;
+      currentPending = false;
+      setData(next);
+      setLoading(false);
+      setFailed(false);
+      setLastReceivedAt(new Date().toISOString());
+    };
     run();
     const timer = setInterval(() => {
       if (!currentPending) run();
@@ -301,6 +313,7 @@ export function usePolled<T>(
     return () => {
       cancelled = true;
       runRef.current = () => {};
+      commitRef.current = () => {};
       clearInterval(timer);
       clearActive();
     };
@@ -310,6 +323,10 @@ export function usePolled<T>(
     runRef.current();
   }, []);
 
+  const commit = useCallback((next: T) => {
+    commitRef.current(next);
+  }, []);
+
   return {
     data,
     loading,
@@ -317,6 +334,7 @@ export function usePolled<T>(
     stale: Boolean(failed && data !== null),
     lastReceivedAt,
     refresh,
+    commit,
   };
 }
 
@@ -593,29 +611,19 @@ const loadAutoCheck = (signal?: AbortSignal) => api.GET("/v1/auto-check", { sign
  * disclosures share one polled stream without duplicate network calls.
  */
 export function useAutoCheckState(): AutoCheckSharedState {
-  const { data, loading, failed, stale, lastReceivedAt, refresh } = usePolled(
+  const { data, loading, failed, stale, lastReceivedAt, refresh, commit } = usePolled(
     loadAutoCheck,
     5_000,
   );
-  const [fresh, setFresh] = useState<{ value: AutoCheck; over: AutoCheck | null } | null>(
-    null,
-  );
-
-  const state = fresh && fresh.over === data ? fresh.value : data;
 
   return {
-    state,
+    state: data,
     loading,
     failed,
     stale,
     lastReceivedAt,
     refresh,
-    recordUpdated: useCallback(
-      (next: AutoCheck) => {
-        setFresh({ value: next, over: data });
-      },
-      [data],
-    ),
+    recordUpdated: commit,
   };
 }
 

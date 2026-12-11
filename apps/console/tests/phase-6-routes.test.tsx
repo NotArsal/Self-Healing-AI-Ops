@@ -270,7 +270,9 @@ describe("LogsPage search, severity filters, clipboard copy, and scope attributi
       },
     ];
     GET.mockImplementation((path: string) => {
-      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/system") {
+        return Promise.resolve({ data: { ...fx.system, project: "checkout-rag" }, error: undefined });
+      }
       if (path === "/v1/logs") return Promise.resolve({ data: cpLogs, error: undefined });
       if (path === "/v1/target-logs") {
         return Promise.resolve({
@@ -283,7 +285,8 @@ describe("LogsPage search, severity filters, clipboard copy, and scope attributi
 
     render(<LogsPage />);
     expect(await screen.findByText(/Scope: Global control plane/)).toBeInTheDocument();
-    expect(screen.getByText(/Target: simple-rag/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: rag_backend container \(\/v1\/target-logs\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Target: checkout-rag/)).not.toBeInTheDocument();
 
     const cpList = screen.getByRole("list", { name: "Control-plane log lines, newest first" });
     expect(within(cpList).getByText("poll cycle idle")).toBeInTheDocument();
@@ -376,6 +379,92 @@ describe("MetricsPage SVG visualizations and TracesPage waterfall", () => {
     // Switch to single-timestamp run -> renders honest textual fallback instead of fake bars
     await user.click(screen.getByRole("button", { name: /INC-WF-SINGLE/ }));
     expect(await screen.findByText(/single timestamp/i)).toBeInTheDocument();
+  });
+
+  it("keeps selected-run summary aligned with out-of-window approved parent on /traces without falling back to newest run", async () => {
+    const user = userEvent.setup();
+    const newestChild: IncidentSummary = {
+      ...fx.summaries[0]!,
+      incident_id: "INC-20261113-054500",
+      project: "checkout-rag",
+      status: "RESOLVED",
+    };
+    const childEvents: LoopEvent[] = [
+      {
+        seq: 1,
+        at: "2026-11-13T05:45:00.000Z",
+        incident_id: "INC-20261113-054500",
+        stage: "run",
+        status: "started",
+        message: "executing decision APPROVED INC-20261112-010000 carried diagnosis",
+      },
+      {
+        seq: 2,
+        at: "2026-11-13T05:45:05.000Z",
+        incident_id: "INC-20261113-054500",
+        stage: "resolve",
+        status: "ok",
+        message: "done",
+      },
+    ];
+    const parentEvents: LoopEvent[] = [
+      { seq: 1, at: "2026-11-12T01:00:00.000Z", incident_id: "INC-20261112-010000", stage: "detect", status: "started", message: "probing" },
+      { seq: 2, at: "2026-11-12T01:00:04.000Z", incident_id: "INC-20261112-010000", stage: "detect", status: "ok", message: "detected" },
+      { seq: 3, at: "2026-11-12T01:00:06.000Z", incident_id: "INC-20261112-010000", stage: "gate", status: "info", message: "paused" },
+    ];
+
+    let returnParentDetail = false;
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/incidents") return Promise.resolve({ data: [newestChild], error: undefined });
+      if (path === "/v1/incidents/{incident_id}/events") {
+        const incId = init?.params?.path?.incident_id;
+        return Promise.resolve({
+          data: incId === "INC-20261112-010000" ? parentEvents : childEvents,
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents/{incident_id}" && returnParentDetail) {
+        return Promise.resolve({
+          data: {
+            ...fx.awaitingIncident,
+            incident_id: "INC-20261112-010000",
+            project: "simple-rag",
+            status: "APPROVED",
+          },
+          error: undefined,
+        });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    const firstView = render(<TracesPage />);
+    const parentBtn = await screen.findByRole("button", { name: "INC-20261112-010000" });
+    await user.click(parentBtn);
+
+    const summaryStrip = await screen.findByText("Selected incident").then((el) => el.closest(".k-trace-summary-strip"));
+    expect(summaryStrip).toBeInstanceOf(HTMLElement);
+    const stripEl = summaryStrip as HTMLElement;
+    // Parent ID and stage count match, and newestChild's checkout-rag/RESOLVED metadata does NOT leak
+    expect(stripEl).toHaveTextContent("INC-20261112-010000");
+    expect(stripEl).toHaveTextContent("2 stages");
+    expect(stripEl).toHaveTextContent(/Metadata outside loaded 100-run window/);
+    expect(stripEl).not.toHaveTextContent("INC-20261113-054500");
+    expect(stripEl).not.toHaveTextContent("checkout-rag");
+    expect(stripEl).not.toHaveTextContent("Resolved");
+    firstView.unmount();
+
+    // When /v1/incidents/{id} DOES return parent details, summary displays exact parent project & status
+    returnParentDetail = true;
+    render(<TracesPage />);
+    await user.click(await screen.findByRole("button", { name: "INC-20261112-010000" }));
+    await waitFor(() => {
+      const strip = screen.getByText("Selected incident").closest(".k-trace-summary-strip") as HTMLElement;
+      expect(strip).toHaveTextContent("INC-20261112-010000");
+      expect(strip).toHaveTextContent("simple-rag");
+      expect(strip).toHaveTextContent("Approved");
+      expect(strip).toHaveTextContent("2 stages");
+    });
   });
 
   it("uses API repair_success_rate (3 resolved, 1 post-write failure, 1 pre-execution escalation -> 75% and 2 escalations) with aligned label and caption", async () => {

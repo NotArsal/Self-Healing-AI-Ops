@@ -16,11 +16,12 @@ import { Button } from "../ui/controls";
 import { StatePill } from "../ui/pills";
 import type { Incident } from "@/lib/api";
 import { faultName } from "@/lib/faults";
-import type {
-  HealingPipelineModel,
-  PipelineStage,
-  PipelineStageId,
-  PipelineStageStatus,
+import {
+  findLastIndexMatch,
+  type HealingPipelineModel,
+  type PipelineStage,
+  type PipelineStageId,
+  type PipelineStageStatus,
 } from "@/lib/healingPipeline";
 
 const STAGE_BASE_ICON: Record<PipelineStageId, IconName> = {
@@ -198,7 +199,8 @@ const describeRingProgress = (
   ).length;
 
   if (!model.isHistorical) {
-    const checkpointIdx = model.stages.findLastIndex(
+    const checkpointIdx = findLastIndexMatch(
+      model.stages,
       (s) => s.status === "running" || s.status === "awaiting_approval",
     );
     if (checkpointIdx >= 0) {

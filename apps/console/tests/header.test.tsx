@@ -6,7 +6,7 @@
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { GET, PUT, POST } = vi.hoisted(() => ({
   GET: vi.fn(),
@@ -427,5 +427,161 @@ describe("OperationsHeader composition and workspace integration", () => {
 
     expect(screen.queryByText(/unscoped global notice/)).not.toBeInTheDocument();
     expect(screen.queryByText(/other app repair event/)).not.toBeInTheDocument();
+  });
+});
+
+describe("mobile popover modal focus and auto-check PUT vs stale GET race", () => {
+  const origWidth = window.innerWidth;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaultApi();
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: origWidth,
+    });
+    vi.useRealTimers();
+  });
+
+  it("traps keyboard Tab focus inside mobile popovers and restores trigger on Escape while keeping desktop nonmodal", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    const mobileView = render(<OperationsPage />);
+    const header = await screen.findByRole("banner", { name: "Operations command bar" });
+    const autoTrigger = await within(header).findByRole("button", { name: "Auto checks · Off" });
+
+    await user.click(autoTrigger);
+    const dialog = screen.getByRole("dialog", { name: "Automatic check controls" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    const switchBtn = within(dialog).getByRole("switch", { name: "Automatic checks" });
+    await waitFor(() => expect(switchBtn).toHaveFocus());
+
+    // Tabbing past the last control inside mobile modal stays contained inside dialog (never moves to Run loop)
+    await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole("button", { name: "Run loop" })).not.toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Automatic check controls" })).not.toBeInTheDocument();
+    expect(autoTrigger).toHaveFocus();
+    mobileView.unmount();
+
+    // Desktop keeps nonmodal dialog semantics
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 1440,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    render(<OperationsPage />);
+    const desktopHeader = await screen.findByRole("banner", { name: "Operations command bar" });
+    await user.click(await within(desktopHeader).findByRole("button", { name: "Auto checks · Off" }));
+    expect(screen.getByRole("dialog", { name: "Automatic check controls" })).toHaveAttribute(
+      "aria-modal",
+      "false",
+    );
+  });
+
+  it("ignores a stale pre-PUT /v1/auto-check GET settling after PUT enables automatic checks", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    let autoCallCount = 0;
+    let resolveStaleGet2: ((v: { data: AutoCheck; error: undefined }) => void) | null = null;
+    let staleGet2Signal: AbortSignal | undefined;
+    let serverEnabled = false;
+
+    const autoPayload = (enabled: boolean): AutoCheck => ({
+      enabled,
+      every_s: 300,
+      next_at: null,
+      last_at: null,
+      last_result: "",
+    });
+
+    GET.mockImplementation((path: string, init?: { signal?: AbortSignal }) => {
+      if (path === "/v1/auto-check") {
+        autoCallCount += 1;
+        if (autoCallCount === 1) {
+          return Promise.resolve({ data: autoPayload(false), error: undefined });
+        }
+        if (autoCallCount === 2) {
+          staleGet2Signal = init?.signal;
+          return new Promise((resolve) => {
+            resolveStaleGet2 = resolve as (v: { data: AutoCheck; error: undefined }) => void;
+          });
+        }
+        return Promise.resolve({ data: autoPayload(serverEnabled), error: undefined });
+      }
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/incidents") return Promise.resolve({ data: fx.summaries, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") return Promise.resolve({ data: fx.resolvedIncident, error: undefined });
+      if (path === "/v1/incidents/{incident_id}/events") return Promise.resolve({ data: fx.events, error: undefined });
+      return Promise.resolve({ data: [], error: undefined });
+    });
+
+    PUT.mockImplementation(() => {
+      serverEnabled = true;
+      return Promise.resolve({ data: autoPayload(true), error: undefined });
+    });
+
+    render(<OperationsPage />);
+    const header = await screen.findByRole("banner", { name: "Operations command bar" });
+    const triggerOff = await within(header).findByRole("button", { name: "Auto checks · Off" });
+    await user.click(triggerOff);
+
+    const dialog = screen.getByRole("dialog", { name: "Automatic check controls" });
+    const switchBtn = within(dialog).getByRole("switch", { name: "Automatic checks" });
+
+    // Trigger 5s interval poll (GET #2) before clicking PUT
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_050);
+    });
+    expect(autoCallCount).toBe(2);
+
+    // Toggle Automatic checks ON via PUT while stale GET #2 is still in flight
+    await user.click(switchBtn);
+    await waitFor(() =>
+      expect(within(header).getByRole("button", { name: "Auto checks · On" })).toBeInTheDocument(),
+    );
+    expect(switchBtn).toHaveAttribute("aria-checked", "true");
+    expect(staleGet2Signal?.aborted).toBe(true);
+
+    // Delayed stale GET #2 finally settles with enabled=false -> must NOT overwrite PUT result
+    await act(async () => {
+      resolveStaleGet2?.({ data: autoPayload(false), error: undefined });
+      await Promise.resolve();
+    });
+
+    expect(within(header).getByRole("button", { name: "Auto checks · On" })).toBeInTheDocument();
+    expect(switchBtn).toHaveAttribute("aria-checked", "true");
+
+    // Next post-PUT scheduled poll runs cleanly and keeps confirmed state
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_050);
+    });
+    expect(autoCallCount).toBeGreaterThanOrEqual(3);
+    expect(within(header).getByRole("button", { name: "Auto checks · On" })).toBeInTheDocument();
+    expect(switchBtn).toHaveAttribute("aria-checked", "true");
   });
 });

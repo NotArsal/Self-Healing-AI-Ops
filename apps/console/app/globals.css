@@ -510,15 +510,42 @@ button:disabled {
   display: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--k-space-3);
-  height: var(--k-topbar-h);
-  padding: 0 var(--k-space-3);
+  flex-wrap: wrap;
+  gap: var(--k-space-2);
+  min-height: var(--k-topbar-h);
+  padding: 6px var(--k-space-3);
   background: var(--k-surface);
   border-bottom: 1px solid var(--k-border);
   position: sticky;
   top: 0;
   z-index: 30;
   flex: 0 0 auto;
+}
+
+.k-mobile-topbar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.k-mobile-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--k-radius-sm);
+  border: 1px solid var(--k-border);
+  background: var(--k-surface-raised);
+  color: var(--k-text-muted);
+  white-space: nowrap;
+}
+
+.k-mobile-mode-chip[data-enforced="true"] {
+  border-color: var(--k-risk-low);
+  color: var(--k-risk-low);
 }
 
 .k-drawer-backdrop {

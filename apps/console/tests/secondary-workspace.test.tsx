@@ -455,4 +455,38 @@ describe("Phase 4B Execution Timeline, Queue, Logs, and Empty states", () => {
     expect(await screen.findByText(/waiting for operator sign-off/)).toBeInTheDocument();
     expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled();
   });
+
+  it("surfaces stored timeline failure and retry action while keeping live rows visible", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const liveRow: LoopEvent = {
+      seq: 21,
+      at: "2026-10-04T10:45:49.000+00:00",
+      incident_id: "INC-LIVE-ERR",
+      stage: "detect",
+      status: "ok",
+      message: "detected F06 retrieval_collapse on backend",
+    };
+
+    render(
+      <Timeline
+        events={[liveRow]}
+        connected={true}
+        socketStatus="connected"
+        scopeLabel="INC-LIVE-ERR"
+        incidentStatus="HEALING"
+        storedLoading={false}
+        storedFailed={true}
+        storedStale={false}
+        onRetryStored={onRetry}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/Stored timeline unavailable for INC-LIVE-ERR/);
+    expect(screen.getByText(/F06 retrieval_collapse on backend/)).toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: "Retry loading" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

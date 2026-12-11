@@ -2,7 +2,7 @@
  * Logs — Operational Log Viewer (ADR 0029 & ADR 0031, Phase 6 Concept C).
  *
  * Separates control-plane global in-process logs (`/v1/logs`) from the
- * configured target application's container log (`/v1/target-logs`) with text
+ * fixed `rag_backend` container log (`/v1/target-logs`) with text
  * search, severity filtering, expandable exception payloads, and copy actions
  * without fake live-streaming or forced auto-scroll.
  */
@@ -306,12 +306,12 @@ export default function LogsPage() {
 
       <Section
         title="Target app log"
-        hint={`Target scope (${system?.project ?? "configured target"} via /v1/target-logs): user prompts and answers are scrubbed before leaving the target, and routine health checks are omitted.`}
+        hint="Container scope (`rag_backend` via `/v1/target-logs`): user prompts and answers are scrubbed before leaving the container, and routine health checks are omitted. Note: this endpoint always reads the default `rag_backend` container regardless of configured target project."
       >
         {targetQuery.stale && targetQuery.data !== null && (
           <RetainedNotice
             ageIso={targetQuery.lastReceivedAt}
-            scope={`newest 300 target app log lines (${targetLines.length} loaded)`}
+            scope={`newest 300 rag_backend container log lines (${targetLines.length} loaded)`}
             detail="Latest `/v1/target-logs` refresh failed."
             onRetry={targetQuery.refresh}
           />
@@ -343,7 +343,7 @@ export default function LogsPage() {
             </div>
             <div className="k-filter-scope-bar k-xs k-muted">
               <span>
-                Target: {system?.project ?? "configured target"} · showing{" "}
+                Source: rag_backend container (/v1/target-logs) · showing{" "}
                 {filteredTargetLines.length} of {targetLines.length} lines
               </span>
             </div>

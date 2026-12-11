@@ -255,4 +255,51 @@ describe("route active indicators across all six pages", () => {
       await Promise.resolve();
     });
   });
+
+  it("renders a read-only operating-mode indicator in the sticky mobile top bar across routes without opening the drawer", async () => {
+    setViewportWidth(390);
+
+    // Enforced vs unenforced mode directly in the sticky mobile topbar
+    const unenforcedShell = render(
+      <AppShell mode="SIMULATION" modeEnforced={false} current="/history">
+        <main>History workspace</main>
+      </AppShell>,
+    );
+    const topbar = document.querySelector(".k-mobile-topbar");
+    expect(topbar).toBeInstanceOf(HTMLElement);
+    const modeChip = within(topbar as HTMLElement).getByTestId("mobile-mode-indicator");
+    expect(modeChip).toHaveTextContent("Simulation · not gated");
+    expect(modeChip).toHaveAttribute(
+      "aria-label",
+      "Operating mode: Simulation. Configured default only; not an enforced safety gate.",
+    );
+    expect(modeChip.closest("button, a, select, input")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Mobile navigation" })).not.toBeInTheDocument();
+    unenforcedShell.unmount();
+
+    const enforcedShell = render(
+      <AppShell mode="APPROVAL" modeEnforced={true} current="/traces">
+        <main>Traces workspace</main>
+      </AppShell>,
+    );
+    const topbarEnforced = document.querySelector(".k-mobile-topbar") as HTMLElement;
+    const enforcedChip = within(topbarEnforced).getByTestId("mobile-mode-indicator");
+    expect(enforcedChip).toHaveTextContent("Approval · gated");
+    expect(enforcedChip).toHaveAttribute(
+      "aria-label",
+      "Operating mode: Approval. Enforced safety gate.",
+    );
+    enforcedShell.unmount();
+
+    // Every secondary page exposes the same topbar mode indicator on mobile
+    for (const PageComp of [HistoryPage, LogsPage, MetricsPage, TracesPage, PreflightPage]) {
+      const pageView = render(<PageComp />);
+      const bar = document.querySelector(".k-mobile-topbar") as HTMLElement;
+      expect(await within(bar).findByTestId("mobile-mode-indicator")).toHaveTextContent(
+        /not gated|gated/i,
+      );
+      expect(screen.queryByRole("dialog", { name: "Mobile navigation" })).not.toBeInTheDocument();
+      pageView.unmount();
+    }
+  });
 });

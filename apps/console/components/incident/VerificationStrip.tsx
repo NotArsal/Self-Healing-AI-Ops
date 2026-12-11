@@ -355,7 +355,9 @@ export function VerificationStrip({
             ? "not fingerprinted yet"
             : incident.corpus_unchanged
               ? `unchanged · ${incident?.corpus_after?.chunks ?? "?"} chunks / ${incident?.corpus_after?.files ?? "?"} files`
-              : "changed, which blocks resolution"}
+              : incident.status === "RESOLVED"
+                ? `before/after readings differ (${incident.corpus_before?.chunks ?? 0} → ${incident.corpus_after?.chunks ?? "?"} chunks); resolved via onboarding baseline check`
+                : "changed, which blocks resolution"}
         </dd>
         {incident?.action?.config_hash_after && (
           <>

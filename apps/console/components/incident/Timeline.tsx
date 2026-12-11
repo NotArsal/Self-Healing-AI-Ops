@@ -437,6 +437,35 @@ export function Timeline({
         </div>
       )}
 
+      {storedFailed && !storedStale && events.length > 0 && (
+        <div
+          role="alert"
+          className="k-xs"
+          style={{
+            padding: "6px 10px",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px solid var(--k-risk-high)",
+            background: "var(--k-risk-high-bg)",
+            color: "var(--k-risk-high)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <span>
+            Stored timeline unavailable for {scopeLabel || "this incident"} · showing {events.length} live{" "}
+            {countUnit}.
+          </span>
+          {onRetryStored && (
+            <Button variant="secondary" onClick={onRetryStored} style={{ minHeight: 30 }}>
+              Retry loading
+            </Button>
+          )}
+        </div>
+      )}
+
       {!isHistorical && !connected && events.length > 0 && (
         <p
           role="status"
