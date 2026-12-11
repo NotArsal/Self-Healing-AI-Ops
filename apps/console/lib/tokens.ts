@@ -53,13 +53,29 @@ export const RADIUS = {
   full: "var(--k-radius-full)",
 } as const;
 
+export const ACCENT_TOKENS = {
+  cyan: "--k-accent-cyan",
+  cyanBg: "--k-accent-cyan-bg",
+  indigo: "--k-accent-indigo",
+  indigoSolid: "--k-accent-indigo-solid",
+  focusRing: "--k-focus-ring",
+} as const;
+
 export const DURATION = {
   fast: "var(--k-dur-fast)",
   base: "var(--k-dur-base)",
   slow: "var(--k-dur-slow)",
 } as const;
 
-export const BREAKPOINTS = { sm: 640, md: 1024, lg: 1280, xl: 1600 } as const;
+export const BREAKPOINTS = {
+  xs: 360,
+  sm: 640,
+  mobileMax: 767,
+  md: 1024,
+  lg: 1280,
+  desktopExpanded: 1360,
+  xl: 1600,
+} as const;
 
 /** The seven Loop Ring stages, in order (§7.1). */
 export const LOOP_STAGES = [

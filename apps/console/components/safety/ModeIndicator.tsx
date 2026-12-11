@@ -20,10 +20,76 @@ import { Icon } from "../ui/Icon";
 export function ModeIndicator({
   mode,
   enforced,
+  variant = "compact",
 }: {
   mode: string;
   enforced: boolean;
+  variant?: "compact" | "expanded";
 }) {
+  const label = mode.charAt(0) + mode.slice(1).toLowerCase();
+  const titleText = enforced
+    ? `Mode ${mode} is enforced by the safety engine.`
+    : `Mode ${mode} is the configured default. It is not yet an enforced gate: the safety engine (permit()) is not implemented, and the loop runs only when an operator asks it to.`;
+  const iconColor = enforced ? "var(--k-risk-low)" : "var(--k-text-muted)";
+
+  if (variant === "expanded") {
+    return (
+      <div
+        title={titleText}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "var(--k-space-2)",
+          width: "100%",
+          padding: "8px 10px",
+          borderRadius: "var(--k-radius-sm)",
+          border: "1px solid var(--k-border)",
+          background: "var(--k-surface-raised)",
+          color: "var(--k-text)",
+          minWidth: 0,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{ display: "inline-flex", flex: "0 0 auto", color: iconColor }}
+        >
+          <Icon name={enforced ? "shield" : "info"} size={15} />
+        </span>
+        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+          <span
+            className="k-xs"
+            style={{
+              color: "var(--k-text)",
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {label}
+          </span>
+          <span
+            aria-hidden="true"
+            className="k-xs"
+            style={{
+              color: enforced ? "var(--k-risk-low)" : "var(--k-text-faint)",
+              fontWeight: 400,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {enforced ? "Enforced gate" : "Not gated · config"}
+          </span>
+        </div>
+        <span className="k-sr-only">
+          Operating mode: {mode}.{" "}
+          {enforced
+            ? "Enforced by the safety engine."
+            : "Configured value only; the safety engine is not implemented, so this does not gate any action."}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
@@ -35,23 +101,19 @@ export function ModeIndicator({
     >
       <span
         className="k-xs"
-        title={
-          enforced
-            ? `Mode ${mode} is enforced by the safety engine.`
-            : `Mode ${mode} is the configured default. It is not yet an enforced gate: the safety engine (permit()) is not implemented, and the loop runs only when an operator asks it to.`
-        }
+        title={titleText}
         style={{
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           gap: 2,
           padding: "6px 2px",
-          width: 58,
+          width: 48,
           textAlign: "center",
           borderRadius: "var(--k-radius-sm)",
           border: "1px solid var(--k-border)",
           background: "var(--k-surface-raised)",
-          color: "var(--k-text-muted)",
+          color: iconColor,
         }}
       >
         <Icon name={enforced ? "shield" : "info"} />
@@ -65,9 +127,10 @@ export function ModeIndicator({
             lineHeight: "12px",
             letterSpacing: "-0.2px",
             whiteSpace: "nowrap",
+            color: "var(--k-text-muted)",
           }}
         >
-          {mode.charAt(0) + mode.slice(1).toLowerCase()}
+          {label}
         </span>
       </span>
       <span className="k-sr-only">

@@ -1,15 +1,14 @@
 /**
- * Observed symptom card grounded in `DetectionOut` (`incident.detection`).
+ * Observed symptom ("What happened") grounded in `DetectionOut` (`incident.detection`).
  *
- * Keeps the top of the inspector concise while ensuring operators always see
- * what broke (verdict, reasons, and raw detection signals), even when RCA was
- * skipped, failed, or returned no diagnosis, and without showing empty noise on
- * NO_FAULT runs.
+ * Leads with the measured symptom narrative, affected service, anomalous signal
+ * callout, and expandable detection evidence without duplicating the primary
+ * fault title already rendered in `HealingEngine`, while preserving clean
+ * conciseness on NO_FAULT runs.
  */
 
 import { Icon } from "../ui/Icon";
 import type { Detection, Incident } from "@/lib/api";
-import { faultName } from "@/lib/faults";
 
 const isRetrievalMetric = (source: string, kind: string): boolean =>
   kind === "metric" && /retrieval|ragapp|similarity|chunk/i.test(source);
@@ -25,12 +24,20 @@ export function SymptomCard({
 
   if (!detection) {
     return (
-      <section aria-labelledby="symptom-heading" className="k-card">
-        <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
-          Observed symptom
-        </p>
-        <h3 id="symptom-heading">Detection pending</h3>
-        <p className="k-sm k-muted" style={{ margin: "6px 0 0" }}>
+      <section aria-labelledby="symptom-heading" className="k-card k-narrative-card">
+        <div className="k-narrative-head">
+          <div>
+            <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+              Observed symptom
+            </p>
+            <h3 id="symptom-heading" className="k-narrative-title">
+              <Icon name="activity" size={15} />
+              <span>Detection pending</span>
+            </h3>
+          </div>
+          <span className="k-xs k-pill-tag">Probing</span>
+        </div>
+        <p className="k-sm k-muted" style={{ margin: 0 }}>
           No detection verdict recorded for {incident.incident_id} yet.
         </p>
       </section>
@@ -38,50 +45,54 @@ export function SymptomCard({
   }
 
   const noFault = incident.status === "NO_FAULT" || detection.verdict === "NO_FAULT";
-  const faultLabel = detection.fault_class
-    ? `${detection.fault_class} ${faultName(detection.fault_class, detection.fault_name)}`
-    : detection.verdict;
+  const insufficient = detection.verdict === "INSUFFICIENT_EVIDENCE";
   const expandSignalsByDefault = !incident.rca;
+  const anomalousSignals = detection.evidence.filter((ev) => ev.supports_fault);
+  const verdictTone = noFault
+    ? "var(--k-risk-low)"
+    : insufficient
+      ? "var(--k-risk-high)"
+      : "var(--k-state-detected)";
 
   return (
     <section
       aria-labelledby="symptom-heading"
-      className="k-card"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "var(--k-space-2)",
-        minWidth: 0,
-      }}
+      className="k-card k-narrative-card"
     >
-      <div>
-        <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
-          Observed symptom
-        </p>
-        <div
+      <div className="k-narrative-head">
+        <div style={{ minWidth: 0 }}>
+          <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+            Observed symptom
+          </p>
+          <h3 id="symptom-heading" className="k-narrative-title">
+            <span style={{ color: verdictTone, display: "inline-flex" }}>
+              <Icon name={noFault ? "check" : insufficient ? "cross" : "activity"} size={15} />
+            </span>
+            <span>What happened</span>
+          </h3>
+        </div>
+        <span
+          className="k-mono-sm k-pill-tag"
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: "var(--k-space-2)",
+            color: verdictTone,
+            borderColor: "var(--k-border-strong)",
           }}
         >
-          <h3 id="symptom-heading" style={{ overflowWrap: "anywhere" }}>
-            {faultLabel}
-          </h3>
-          <span className="k-mono-sm k-faint">{detection.verdict}</span>
-        </div>
-        {(detection.service || detection.concluded_at) && (
-          <p className="k-xs k-muted" style={{ margin: "2px 0 0" }}>
-            {detection.service ? `on ${detection.service}` : ""}
-            {detection.service && detection.concluded_at ? " · " : ""}
-            {detection.concluded_at
-              ? `detected ${detection.concluded_at.slice(11, 19)} UTC`
-              : ""}
-          </p>
-        )}
+          {detection.verdict}
+        </span>
       </div>
+
+      {(detection.service || detection.concluded_at) && (
+        <p className="k-xs k-muted" style={{ margin: 0 }}>
+          Target service <span className="k-mono-sm">{detection.service || "—"}</span>
+          {detection.concluded_at
+            ? ` · detected ${detection.concluded_at.slice(11, 19)} UTC`
+            : ""}
+          {detection.evidence.length > 0
+            ? ` · Measured (${detection.evidence.length} signal${detection.evidence.length === 1 ? "" : "s"})`
+            : " · Measured"}
+        </p>
+      )}
 
       {detection.reasons.length > 0 ? (
         <ul
@@ -100,6 +111,23 @@ export function SymptomCard({
             ? incident.outcome || "All detection checks stayed within healthy bounds."
             : "No detection reason strings recorded."}
         </p>
+      )}
+
+      {!expandSignalsByDefault && anomalousSignals.length > 0 && (
+        <div className="k-sunken k-signal-callout">
+          <span className="k-xs k-faint">Key measured signal</span>
+          {anomalousSignals.slice(0, 2).map((sig, i) => (
+            <div key={`${sig.source}-${i}`} className="k-signal-callout-row">
+              <span className="k-mono-sm" style={{ overflowWrap: "anywhere" }}>
+                {sig.source}
+              </span>
+              <span className="k-mono-sm k-num" style={{ color: "var(--k-state-detected)", fontWeight: 600 }}>
+                {sig.value}
+                {sig.expected ? ` (expected ${sig.expected})` : ""}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
 
       {detection.evidence.length > 0 && (

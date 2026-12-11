@@ -8,7 +8,8 @@
 
 import Link from "next/link";
 
-import { LogEntryTable } from "./LogEntryTable";
+import { LogFeedRow } from "./LogEntryTable";
+import { Icon } from "../ui/Icon";
 import { Empty, RetainedNotice } from "../ui/Page";
 import type { LogLine } from "@/lib/api";
 
@@ -43,25 +44,23 @@ export function RecentLogsPreview({
         style={{
           display: "flex",
           flexWrap: "wrap",
-          alignItems: "baseline",
+          alignItems: "center",
           justifyContent: "space-between",
           gap: "var(--k-space-2)",
         }}
       >
-        <h2 id="recent-logs-heading">Recent operational logs</h2>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "var(--k-space-2)",
-          }}
-        >
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--k-space-2)" }}>
+          <h2 id="recent-logs-heading">Recent operational logs</h2>
           <span className="k-xs k-faint">Global control-plane scope</span>
-          <Link href="/logs" className="k-sm">
-            Open all logs
-          </Link>
         </div>
+        <Link
+          href="/logs"
+          className="k-sm"
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 500 }}
+        >
+          <span>Open all logs</span>
+          <Icon name="chevron-right" size={14} />
+        </Link>
       </div>
 
       {viewingOtherAppLabel && (
@@ -119,11 +118,14 @@ export function RecentLogsPreview({
       ) : rows.length === 0 ? (
         <Empty>No operational logs recorded in the current global control-plane buffer.</Empty>
       ) : (
-        <LogEntryTable
-          entries={rows}
-          caption="Recent global control-plane operational logs, newest first."
-          maxHeight="none"
-        />
+        <ul className="k-log-feed" aria-label="Recent global control-plane log entries">
+          {rows.map((entry, index) => (
+            <LogFeedRow
+              key={`${entry.at || "no-ts"}-${entry.event || index}-${index}`}
+              entry={entry}
+            />
+          ))}
+        </ul>
       )}
     </section>
   );

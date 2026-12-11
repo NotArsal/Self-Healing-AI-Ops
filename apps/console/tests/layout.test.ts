@@ -25,67 +25,50 @@ const css = readFileSync(resolve("app/globals.css"), "utf8");
 const RAIL = 64;
 const SPACE = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32, 7: 48, 8: 64 } as const;
 
-/** Pull `grid-template-columns`, `gap` and `padding` out of a `.k-zones` block. */
-function zones(blockMatcher: RegExp): {
+/** Pull `grid-template-columns` and `gap` out of a grid rule block. */
+function gridRule(blockMatcher: RegExp): {
   columns: string;
   gap: number;
-  padding: number;
 } {
   const block = css.match(blockMatcher);
-  if (!block?.[0]) throw new Error(`no .k-zones block for ${blockMatcher}`);
+  if (!block?.[0]) throw new Error(`no grid block for ${blockMatcher}`);
   const body = block[0];
 
   const columns = /grid-template-columns:\s*([^;]+);/.exec(body)?.[1]?.trim();
   if (!columns) throw new Error("no grid-template-columns");
 
-  const step = (property: string, fallback: number): number => {
-    const found = new RegExp(`${property}:\s*var\(--k-space-(\d)\)`).exec(body);
-    return found?.[1] ? SPACE[Number(found[1]) as keyof typeof SPACE] : fallback;
-  };
+  const foundGap = /gap:\s*var\(--k-space-(\d)\)/.exec(body);
+  const gap = foundGap?.[1] ? SPACE[Number(foundGap[1]) as keyof typeof SPACE] : 16;
 
-  return { columns, gap: step("gap", 16), padding: step("padding", 16) };
+  return { columns, gap };
 }
 
-const px = (value: string): number => Number(/^(\d+)px$/.exec(value.trim())?.[1] ?? 0);
-
 describe("1280x720 projector constraint", () => {
-  it("fits the default three-zone layout inside 1280px", () => {
-    const { columns, gap, padding } = zones(/\.k-zones \{[^}]+\}/);
-    const [left, centre, right] = columns.split(" ").reduce<string[]>(
-      (parts, token) => {
-        // `minmax(0,` and `1fr)` arrive as separate tokens.
-        if (token.startsWith("minmax(")) parts.push("minmax");
-        else if (!token.includes("fr)")) parts.push(token);
-        return parts;
-      },
-      [],
-    );
+  it("fits the asymmetric 7/12 + 5/12 workspace split inside 1280px with ample investigation width", () => {
+    const { columns, gap } = gridRule(/\.k-workspace-split \{[^}]+\}/);
+    expect(columns).toBe("minmax(0, 7fr) minmax(0, 5fr)");
 
-    expect(centre).toBe("minmax");
-    const fixed = px(left ?? "") + px(right ?? "");
-    const required = RAIL + padding * 2 + gap * 2 + fixed;
+    const scrollBlock = css.match(/\.k-ops-scroll \{[^}]+\}/)?.[0] ?? "";
+    const horizontalPadding = scrollBlock.includes("var(--k-space-5)") ? SPACE[5] * 2 : SPACE[4] * 2;
+    const available = 1280 - RAIL - horizontalPadding - gap;
+    const leftWidth = (available * 7) / 12;
+    const rightWidth = (available * 5) / 12;
 
-    // The centre column must still have usable room, not merely not overflow.
-    expect(required).toBeLessThan(1280);
-    expect(1280 - required).toBeGreaterThanOrEqual(480);
+    expect(available).toBeGreaterThan(1000);
+    expect(leftWidth).toBeGreaterThanOrEqual(480);
+    expect(rightWidth).toBeGreaterThanOrEqual(400);
   });
 
-  it("uses minmax(0, 1fr) for the centre, never a px floor", () => {
-    // A `minmax(480px, 1fr)` centre cannot shrink, so an over-wide row
-    // overflows the viewport instead of narrowing. That was the actual bug.
-    expect(css).toMatch(/\.k-zones \{[^}]*minmax\(0,\s*1fr\)/);
+  it("uses minmax(0, ...) for workspace columns, never a px floor", () => {
+    expect(css).toMatch(/\.k-workspace-split \{[^}]*minmax\(0,\s*7fr\)\s+minmax\(0,\s*5fr\)/);
     expect(css).not.toMatch(/grid-template-columns:[^;]*minmax\(\s*\d+px/);
   });
 
-  it("narrows rather than overflows below 1280", () => {
-    const { columns, gap, padding } = zones(
-      /@media \(max-width: 1279px\) \{\s*\.k-zones \{[^}]+\}/,
+  it("stacks below 1024px so mobile and narrow viewports never clip", () => {
+    const { columns } = gridRule(
+      /@media \(max-width: 1023px\) \{[\s\S]*?\.k-workspace-split[^{]*\{[^}]+\}/,
     );
-    const fixed = columns
-      .split(" ")
-      .filter((t) => /^\d+px$/.test(t))
-      .reduce((sum, t) => sum + px(t), 0);
-    expect(RAIL + padding * 2 + gap * 2 + fixed).toBeLessThan(1024);
+    expect(columns).toBe("minmax(0, 1fr)");
   });
 
   it("declares every breakpoint the design system names", () => {

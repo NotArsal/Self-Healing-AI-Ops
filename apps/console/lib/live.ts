@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
+  type AutoCheck,
   type FleetMetrics,
   type Incident,
   type LoopEvent,
@@ -111,25 +112,38 @@ const eventKey = (e: LoopEvent): string => `${e.seq}|${e.at}`;
 const byTime = (a: LoopEvent, b: LoopEvent): number =>
   a.at < b.at ? -1 : a.at > b.at ? 1 : a.seq - b.seq;
 
-export function useEvents(): { events: LoopEvent[]; connected: boolean } {
+export type SocketStatus = "connecting" | "connected" | "reconnecting" | "disconnected";
+
+export function useEvents(): {
+  events: LoopEvent[];
+  connected: boolean;
+  status: SocketStatus;
+} {
   const [events, setEvents] = useState<LoopEvent[]>([]);
   const [connected, setConnected] = useState(false);
+  const [status, setStatus] = useState<SocketStatus>("connecting");
   const seen = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
+    let hadConnection = false;
 
     const connect = (): void => {
       if (closed) return;
       try {
         socket = new WebSocket(wsUrl());
       } catch {
+        setStatus(hadConnection ? "reconnecting" : "disconnected");
         timer = setTimeout(connect, RECONNECT_MS);
         return;
       }
-      socket.onopen = () => setConnected(true);
+      socket.onopen = () => {
+        hadConnection = true;
+        setConnected(true);
+        setStatus("connected");
+      };
       socket.onmessage = (message: MessageEvent<string>) => {
         let event: LoopEvent;
         try {
@@ -144,7 +158,10 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
       };
       socket.onclose = () => {
         setConnected(false);
-        if (!closed) timer = setTimeout(connect, RECONNECT_MS);
+        if (!closed) {
+          setStatus(hadConnection ? "reconnecting" : "disconnected");
+          timer = setTimeout(connect, RECONNECT_MS);
+        }
       };
       socket.onerror = () => socket?.close();
     };
@@ -157,7 +174,7 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
     };
   }, []);
 
-  return { events, connected };
+  return { events, connected, status };
 }
 
 export type PolledState<T> = {
@@ -167,6 +184,7 @@ export type PolledState<T> = {
   stale: boolean;
   lastReceivedAt: string;
   refresh: () => void;
+  commit: (next: T) => void;
 };
 
 /**
@@ -189,6 +207,7 @@ export function usePolled<T>(
   const [failed, setFailed] = useState(false);
   const [lastReceivedAt, setLastReceivedAt] = useState("");
   const runRef = useRef<() => void>(() => {});
+  const commitRef = useRef<(next: T) => void>(() => {});
 
   useEffect(() => {
     let cancelled = false;
@@ -277,6 +296,16 @@ export function usePolled<T>(
       );
     };
     runRef.current = run;
+    commitRef.current = (next: T): void => {
+      if (cancelled) return;
+      clearActive();
+      requestSeq += 1;
+      currentPending = false;
+      setData(next);
+      setLoading(false);
+      setFailed(false);
+      setLastReceivedAt(new Date().toISOString());
+    };
     run();
     const timer = setInterval(() => {
       if (!currentPending) run();
@@ -284,6 +313,7 @@ export function usePolled<T>(
     return () => {
       cancelled = true;
       runRef.current = () => {};
+      commitRef.current = () => {};
       clearInterval(timer);
       clearActive();
     };
@@ -293,6 +323,10 @@ export function usePolled<T>(
     runRef.current();
   }, []);
 
+  const commit = useCallback((next: T) => {
+    commitRef.current(next);
+  }, []);
+
   return {
     data,
     loading,
@@ -300,6 +334,7 @@ export function usePolled<T>(
     stale: Boolean(failed && data !== null),
     lastReceivedAt,
     refresh,
+    commit,
   };
 }
 
@@ -559,6 +594,39 @@ export function useIncidents(selectedId: string): {
   };
 }
 
+export type AutoCheckSharedState = {
+  state: AutoCheck | null;
+  loading: boolean;
+  failed: boolean;
+  stale: boolean;
+  lastReceivedAt: string;
+  refresh: () => void;
+  recordUpdated: (next: AutoCheck) => void;
+};
+
+const loadAutoCheck = (signal?: AbortSignal) => api.GET("/v1/auto-check", { signal });
+
+/**
+ * Single source of truth for `/v1/auto-check` so header summaries and open
+ * disclosures share one polled stream without duplicate network calls.
+ */
+export function useAutoCheckState(): AutoCheckSharedState {
+  const { data, loading, failed, stale, lastReceivedAt, refresh, commit } = usePolled(
+    loadAutoCheck,
+    5_000,
+  );
+
+  return {
+    state: data,
+    loading,
+    failed,
+    stale,
+    lastReceivedAt,
+    refresh,
+    recordUpdated: commit,
+  };
+}
+
 /**
  * Operating mode and fleet metrics.
  *
@@ -568,11 +636,13 @@ export function useIncidents(selectedId: string): {
 export function useSafetyState(): {
   mode: ModeState | null;
   metrics: FleetMetrics | null;
+  metricsFailed: boolean;
   setMode: (next: ModeState) => void;
   refresh: () => void;
 } {
   const [mode, setModeState] = useState<ModeState | null>(null);
   const [metrics, setMetrics] = useState<FleetMetrics | null>(null);
+  const [metricsFailed, setMetricsFailed] = useState(false);
 
   const load = useCallback(async () => {
     let m, f;
@@ -582,10 +652,16 @@ export function useSafetyState(): {
         api.GET("/v1/metrics"),
       ]);
     } catch {
+      setMetricsFailed(true);
       return false;
     }
     if (m.data) setModeState(m.data);
-    if (f.data) setMetrics(f.data);
+    if (f.data) {
+      setMetrics(f.data);
+      setMetricsFailed(false);
+    } else {
+      setMetricsFailed(true);
+    }
     // Both, not either: a half-loaded panel is the state this retry exists
     // to leave behind, and the two come from one API.
     return Boolean(m.data && f.data);
@@ -596,6 +672,7 @@ export function useSafetyState(): {
   return {
     mode,
     metrics,
+    metricsFailed,
     setMode: setModeState,
     refresh: () => void load(),
   };

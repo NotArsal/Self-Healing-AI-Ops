@@ -1,14 +1,10 @@
 /**
- * Evidence items — DESIGN_SYSTEM.md §7.4.
+ * Evidence items — DESIGN_SYSTEM.md §7.4 & Concept C investigation drawer.
  *
- * Collapsed: a one-line summary with a kind icon and a mono source reference.
- * Expanded: the payload in `--k-surface-sunken`, mono, horizontally scrollable,
- * never wrapped.
- *
- * Every item shows its stable `evidence_id`, and a diagnosis citation scrolls to
- * and opens the matching item in place. That link is the whole trust mechanism,
- * so it is visible rather than implied — and it resolves inside the console,
- * never to an external page.
+ * Groups source counts cleanly across metric/config/log/health/baseline items,
+ * highlights diagnosis-cited evidence, shows non-truncated tabular values,
+ * renders supported numeric threshold comparisons only when numbers exist, and
+ * moves focus cleanly when revealed from a diagnosis citation click.
  */
 
 "use client";
@@ -28,80 +24,117 @@ const KIND_ICON: Record<string, IconName> = {
   service: "cpu",
 };
 
+const KIND_LABEL: Record<string, string> = {
+  metric: "Metric",
+  config: "Config",
+  verification: "Verification",
+  health: "Health",
+  log: "Log",
+  baseline: "Baseline",
+  service: "Service",
+};
+
+const parseStrictNumber = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+};
+
+const describeNumericComparison = (
+  valueRaw: string,
+  expectedRaw: string,
+): string | null => {
+  const obs = parseStrictNumber(valueRaw);
+  const exp = parseStrictNumber(expectedRaw);
+  if (obs === null || exp === null) return null;
+  const delta = obs - exp;
+  if (delta === 0) return `matches expected baseline (${exp})`;
+  const sign = delta > 0 ? "+" : "";
+  return `${sign}${Number(delta.toFixed(4))} vs expected ${exp}`;
+};
+
 function Item({
   item,
   cited,
   open,
+  shouldFocus,
   onToggle,
 }: {
   item: EvidenceItem;
   cited: boolean;
   open: boolean;
+  shouldFocus: boolean;
   onToggle: () => void;
 }) {
   const row = useRef<HTMLLIElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (open) row.current?.scrollIntoView({ block: "nearest" });
-  }, [open]);
+    if (open) {
+      row.current?.scrollIntoView({ block: "nearest" });
+      if (shouldFocus) {
+        toggleRef.current?.focus();
+      }
+    }
+  }, [open, shouldFocus]);
+
+  const numericNote =
+    item.expected ? describeNumericComparison(item.value, item.expected) : null;
 
   return (
     <li
       ref={row}
       id={`evidence-${item.eid}`}
-      style={{ borderBottom: "1px solid var(--k-border-subtle)", minWidth: 0 }}
+      className="k-ev-item"
+      data-cited={cited ? "true" : undefined}
+      data-open={open ? "true" : undefined}
     >
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={`evidence-body-${item.eid}`}
-        style={{
-          display: "grid",
-          gridTemplateColumns: "16px 64px minmax(0, 1fr) 14px",
-          gap: "var(--k-space-2)",
-          alignItems: "center",
-          width: "100%",
-          minHeight: 40,
-          padding: "6px 4px",
-          textAlign: "left",
-          background: "none",
-          border: "none",
-          borderLeft: cited
-            ? "2px solid var(--k-state-diagnosing)"
-            : "2px solid transparent",
-        }}
+        className="k-ev-toggle"
       >
-        <span className="k-faint" style={{ display: "flex" }}>
-          <Icon name={KIND_ICON[item.kind] ?? "info"} />
+        <span className="k-faint" style={{ display: "inline-flex" }}>
+          <Icon name={KIND_ICON[item.kind] ?? "info"} size={14} />
         </span>
-        <span className="k-mono-sm" style={{ color: "var(--k-text-muted)" }}>
-          {item.eid}
+        <span className="k-mono-sm k-ev-eid">{item.eid}</span>
+        <span className="k-ev-kind k-xs">
+          {KIND_LABEL[item.kind] ?? item.kind}
         </span>
-        <span className="k-sm" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span className="k-sm k-ev-name">
           {item.name.replace(/_/g, " ")}
-          <span className="k-faint"> · {item.value}</span>
         </span>
-        <span className="k-faint" style={{ display: "flex" }}>
-          <Icon name={open ? "chevron-down" : "chevron-right"} />
+        <span className="k-ev-tail">
+          {cited && (
+            <span className="k-xs k-ev-cited-badge">Cited</span>
+          )}
+          <span className="k-mono-sm k-num k-ev-value" title={item.value}>
+            {item.value}
+          </span>
+          <span className="k-faint" style={{ display: "inline-flex" }}>
+            <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
+          </span>
         </span>
       </button>
 
       {open && (
         <dl
           id={`evidence-body-${item.eid}`}
-          className="k-sunken k-mono"
-          style={{
-            margin: "0 4px 8px 22px",
-            padding: "var(--k-space-3)",
-            display: "grid",
-            gridTemplateColumns: "auto 1fr",
-            gap: "4px var(--k-space-3)",
-            overflowX: "auto",
-          }}
+          className="k-sunken k-mono k-ev-body"
         >
           <dt className="k-faint">value</dt>
-          <dd style={{ margin: 0, whiteSpace: "pre" }}>{item.value}</dd>
+          <dd style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {item.value}
+            {numericNote && (
+              <span className="k-xs k-muted" style={{ marginLeft: 8 }}>
+                ({numericNote})
+              </span>
+            )}
+          </dd>
           <dt className="k-faint">kind</dt>
           <dd style={{ margin: 0 }}>{item.kind}</dd>
           {item.kind === "metric" && (
@@ -117,7 +150,7 @@ function Item({
           {item.expected && (
             <>
               <dt className="k-faint">healthy</dt>
-              <dd style={{ margin: 0, whiteSpace: "pre" }}>{item.expected}</dd>
+              <dd style={{ margin: 0, whiteSpace: "pre-wrap" }}>{item.expected}</dd>
             </>
           )}
           {item.note && (
@@ -137,6 +170,7 @@ export function EvidenceList({
   citedIds,
   openId,
   onOpenChange,
+  citationFocusSeq = 0,
   hasRca = false,
   detectionEvidenceCount = 0,
 }: {
@@ -144,6 +178,7 @@ export function EvidenceList({
   citedIds: string[];
   openId: string;
   onOpenChange: (eid: string) => void;
+  citationFocusSeq?: number;
   hasRca?: boolean;
   detectionEvidenceCount?: number;
 }) {
@@ -151,46 +186,46 @@ export function EvidenceList({
   const cited = new Set(citedIds);
   const shown = filterCited ? items.filter((i) => cited.has(i.eid)) : items;
 
+  const kindCounts = new Map<string, number>();
+  for (const item of items) {
+    kindCounts.set(item.kind, (kindCounts.get(item.kind) ?? 0) + 1);
+  }
+
   return (
-    <section aria-labelledby="evidence-heading" style={{ minWidth: 0 }}>
-      <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
-        Step 2 · Retrieval &amp; system evidence
-      </p>
-      <header
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: "var(--k-space-2)",
-          marginBottom: "var(--k-space-1)",
-        }}
-      >
-        <h3 id="evidence-heading">Evidence ({items.length})</h3>
+    <section aria-labelledby="evidence-heading" className="k-card k-ev-section">
+      <div className="k-ev-header-wrap">
+        <div>
+          <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+            Step 2 · Retrieval &amp; system evidence
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <h3 id="evidence-heading">Evidence ({items.length})</h3>
+            {items.length > 0 && (
+              <div className="k-ev-kind-counts" aria-label="Evidence categories">
+                {Array.from(kindCounts.entries()).map(([kind, count]) => (
+                  <span key={kind} className="k-xs k-pill-tag">
+                    <Icon name={KIND_ICON[kind] ?? "info"} size={11} />
+                    <span>
+                      {count} {kind}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
         {citedIds.length > 0 && (
           <button
             type="button"
             onClick={() => setFilterCited((on) => !on)}
             aria-pressed={filterCited}
-            className="k-xs"
-            style={{
-              padding: "3px 8px",
-              minHeight: 24,
-              borderRadius: "var(--k-radius-sm)",
-              border: "1px solid var(--k-border)",
-              background: filterCited ? "var(--k-surface-raised)" : "transparent",
-              color: "var(--k-text-muted)",
-            }}
+            className="k-xs k-cite-filter-btn"
+            data-active={filterCited ? "true" : undefined}
           >
             {filterCited ? "Showing cited only" : `Cited (${citedIds.length})`}
           </button>
         )}
-      </header>
-      {(items.length > 0 || hasRca) && (
-        <p className="k-xs k-faint" style={{ margin: "0 0 var(--k-space-2)", overflowWrap: "anywhere" }}>
-          Supplied via <span className="k-mono-sm">/v1/incidents</span> telemetry/config/log frames
-          (retrieved passage text is not exposed by the backend API).
-        </p>
-      )}
+      </div>
 
       {items.length === 0 ? (
         <p className="k-sm k-muted" style={{ margin: 0 }}>
@@ -201,20 +236,25 @@ export function EvidenceList({
               : "No evidence collected. The frame is built when RCA runs."}
         </p>
       ) : (
-        <ul
-          className="k-scroll"
-          style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: 320 }}
-        >
+        <ul className="k-scroll k-ev-list">
           {shown.map((item) => (
             <Item
               key={item.eid}
               item={item}
               cited={cited.has(item.eid)}
               open={openId === item.eid}
+              shouldFocus={citationFocusSeq > 0 && openId === item.eid}
               onToggle={() => onOpenChange(openId === item.eid ? "" : item.eid)}
             />
           ))}
         </ul>
+      )}
+
+      {(items.length > 0 || hasRca) && (
+        <p className="k-xs k-faint" style={{ margin: 0, overflowWrap: "anywhere" }}>
+          Supplied via <span className="k-mono-sm">/v1/incidents</span> telemetry/config/log frames
+          (retrieved passage text is not exposed by the backend API).
+        </p>
       )}
     </section>
   );

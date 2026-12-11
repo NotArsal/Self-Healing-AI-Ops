@@ -26,6 +26,7 @@ import {
 
 import { Icon } from "../ui/Icon";
 import { RiskBadge, sentence } from "../ui/pills";
+import { ConfigDiffView } from "../incident/ConfigDiffView";
 import { DecisionFeedback, type DecisionOutcome } from "./DecisionFeedback";
 import { api, type Incident } from "@/lib/api";
 import { faultName } from "@/lib/faults";
@@ -81,6 +82,7 @@ export function ApprovalPanel({
     };
   }, []);
   const [readToEnd, setReadToEnd] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [reason, setReason] = useState("");
   // ONE value for what the operator is doing, not separate flags: prevents
   // concurrent confirmation/submission transitions and keeps `Back` / `Cancel`
@@ -146,18 +148,41 @@ export function ApprovalPanel({
   const planActionLabel =
     action?.action ?? incident.planned_action ?? "planned repair";
   const planDigest = [
+    incident.incident_id,
     incident.fault_class ?? "",
     incident.fault_name ?? "",
     incident.service ?? "",
+    incident.planned_action ?? "",
     action?.action ?? "",
+    action?.risk_tier ?? "",
+    action?.idempotency_key ?? "",
+    action?.config_hash_before ?? "",
+    action?.config_hash_after ?? "",
+    action?.prompts_dir ?? "",
+    JSON.stringify(action?.restored_files ?? null),
     JSON.stringify(action?.inverse_settings ?? null),
     JSON.stringify(action?.requested_settings ?? null),
+    decision?.verdict ?? "",
     (decision?.reasons ?? []).join("\n"),
   ].join("|");
 
   const measurePlan = useCallback((): void => {
-    if (planReachedEnd(plan.current)) setReadToEnd(true);
+    const el = plan.current;
+    if (!el || el.clientHeight <= 0 || el.scrollHeight <= 0) {
+      setScrollProgress(0);
+      return;
+    }
+    if (planReachedEnd(el)) {
+      setReadToEnd(true);
+      setScrollProgress(100);
+      return;
+    }
+    const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+    const pct = Math.round((el.scrollTop / maxScroll) * 100);
+    setScrollProgress(Math.min(99, Math.max(0, pct)));
   }, []);
+
+  const prevPlanDigestRef = useRef(planDigest);
 
   // Connect ResizeObserver and window resize once per mounted panel instance so
   // ordinary polling that creates new `action`/`decision` objects does not tear
@@ -178,10 +203,27 @@ export function ApprovalPanel({
     };
   }, [measurePlan]);
 
-  // Re-measure if rendered plan content itself changes without resizing `el`.
+  // If safety-critical plan fields change while reviewing, invalidate any prior
+  // reading unlock and confirmation step cleanly rather than carrying over consent.
   useEffect(() => {
+    if (prevPlanDigestRef.current !== planDigest) {
+      prevPlanDigestRef.current = planDigest;
+      if (plan.current) {
+        plan.current.scrollTop = 0;
+      }
+      setReadToEnd(false);
+      setScrollProgress(0);
+      if (phase === "confirm-approve") {
+        setPhase("idle");
+        setNotice({
+          message:
+            "The proposed repair plan changed while under review. Review the updated plan to its end before approving.",
+          canCheck: false,
+        });
+      }
+    }
     measurePlan();
-  }, [measurePlan, planDigest]);
+  }, [measurePlan, planDigest, phase]);
 
   useEffect(() => {
     if (phase === "confirm-approve") {
@@ -533,7 +575,7 @@ export function ApprovalPanel({
     <section
       data-approval-panel-for={incident.incident_id}
       aria-labelledby="approval-heading"
-      className="k-card"
+      className="k-card k-approval-card"
       onKeyDown={(e) => {
         if (e.key === "Escape" && phase === "confirm-approve") {
           e.preventDefault();
@@ -548,21 +590,24 @@ export function ApprovalPanel({
         minWidth: 0,
       }}
     >
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <h3
-          id="approval-heading"
-          style={{ display: "flex", gap: 8, alignItems: "center" }}
-        >
-          <Icon name="shield-alert" />
-          Approval required
-        </h3>
+      <header className="k-approval-head">
+        <div style={{ minWidth: 0 }}>
+          <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+            Human approval required
+          </p>
+          <h3
+            id="approval-heading"
+            style={{ display: "flex", gap: 8, alignItems: "center" }}
+          >
+            <Icon name="shield-alert" />
+            Approval required
+          </h3>
+          <p className="k-mono-sm k-faint k-approval-context">
+            {incident.incident_id}
+            {incident.service ? ` · ${incident.service}` : ""}
+            {` · ${planActionLabel}`}
+          </p>
+        </div>
         {decision && <RiskBadge tier={decision.risk_tier} />}
       </header>
 
@@ -571,9 +616,9 @@ export function ApprovalPanel({
         onScroll={measurePlan}
         tabIndex={0}
         aria-label="Proposed plan. Scroll to the end to enable approval."
-        className="k-scroll"
+        className="k-scroll k-approval-plan"
         style={{
-          maxHeight: 220,
+          maxHeight: "clamp(165px, 23vh, 225px)",
           padding: "var(--k-space-3)",
           background: "var(--k-surface-sunken)",
           borderRadius: "var(--k-radius-sm)",
@@ -598,12 +643,17 @@ export function ApprovalPanel({
         </div>
 
         <div style={{ minWidth: 0 }}>
-          <h4 className="k-xs k-faint" style={{ margin: 0, fontWeight: 500 }}>
+          <h4 className="k-xs k-faint" style={{ margin: "0 0 4px", fontWeight: 500 }}>
             Proposed change
           </h4>
+          <ConfigDiffView
+            action={action ?? null}
+            plannedAction={incident.planned_action ?? null}
+            compact
+          />
           <p
-            className="k-mono-sm"
-            style={{ margin: "2px 0 0", overflowWrap: "anywhere" }}
+            className="k-mono-sm k-faint"
+            style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}
           >
             {!action
               ? "none"
@@ -641,6 +691,13 @@ export function ApprovalPanel({
               </li>
             ))}
           </ul>
+          {decision && decision.checks.length > 0 && (
+            <p className="k-xs k-faint" style={{ margin: "4px 0 0" }}>
+              Safety checks recorded:{" "}
+              {decision.checks.filter((c) => c.passed).length}/
+              {decision.checks.length} passed
+            </p>
+          )}
         </div>
 
         <div style={{ minWidth: 0 }}>
@@ -662,11 +719,28 @@ export function ApprovalPanel({
         </p>
       </div>
 
-      {!readToEnd && (
-        <p className="k-xs" style={{ margin: 0, color: "var(--k-risk-med)" }}>
-          Scroll the plan to its end before approving.
-        </p>
-      )}
+      <div className="k-approval-progress-wrap">
+        <div aria-hidden="true" className="k-approval-progress-track">
+          <div
+            className="k-approval-progress-fill"
+            style={{
+              width: `${readToEnd ? 100 : scrollProgress}%`,
+              background: readToEnd
+                ? "var(--k-risk-low)"
+                : "var(--k-state-awaiting)",
+            }}
+          />
+        </div>
+        {!readToEnd ? (
+          <p className="k-xs" style={{ margin: 0, color: "var(--k-risk-med)" }}>
+            Scroll the plan to its end before approving.
+          </p>
+        ) : (
+          <p className="k-xs" style={{ margin: 0, color: "var(--k-risk-low)" }}>
+            Plan reviewed — ready for decision
+          </p>
+        )}
+      </div>
 
       {(failed || (effectivePlanUnavailable && !terminalResolved)) && (
         <div

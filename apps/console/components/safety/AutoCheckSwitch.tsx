@@ -12,26 +12,22 @@
 import { useState } from "react";
 
 import { formatSnapshotAge } from "../ui/Page";
-import { api, type AutoCheck, type Mode } from "@/lib/api";
-import { usePolled } from "@/lib/live";
+import { api, type Mode } from "@/lib/api";
+import { useAutoCheckState, type AutoCheckSharedState } from "@/lib/live";
 
-const load = () => api.GET("/v1/auto-check");
-
-export function AutoCheckSwitch({
+function AutoCheckPanel({
+  shared,
   mode,
   targetProject,
 }: {
+  shared: AutoCheckSharedState;
   mode: Mode;
   targetProject?: string;
 }) {
-  const { data, loading, failed, stale, lastReceivedAt, refresh } = usePolled(load, 5_000);
-  // The reply to a switch is shown until the next poll replaces it: the
-  // poll is the truth, the reply is just newer for the next few seconds.
-  const [fresh, setFresh] = useState<{ value: AutoCheck; over: AutoCheck | null } | null>(null);
+  const { state, loading, failed, stale, lastReceivedAt, refresh, recordUpdated } = shared;
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
 
-  const state = fresh && fresh.over === data ? fresh.value : data;
   const minutes = Math.round((state?.every_s ?? 300) / 60);
 
   const flip = async (): Promise<void> => {
@@ -46,7 +42,7 @@ export function AutoCheckSwitch({
         setRefused("The control plane refused the change.");
         return;
       }
-      setFresh({ value: next, over: data });
+      recordUpdated(next);
     } catch {
       setRefused("Cannot reach the Kavach control plane.");
     } finally {
@@ -149,4 +145,30 @@ export function AutoCheckSwitch({
       )}
     </section>
   );
+}
+
+function StandaloneAutoCheckSwitch({
+  mode,
+  targetProject,
+}: {
+  mode: Mode;
+  targetProject?: string;
+}) {
+  const shared = useAutoCheckState();
+  return <AutoCheckPanel shared={shared} mode={mode} targetProject={targetProject} />;
+}
+
+export function AutoCheckSwitch({
+  mode,
+  targetProject,
+  shared,
+}: {
+  mode: Mode;
+  targetProject?: string;
+  shared?: AutoCheckSharedState;
+}) {
+  if (shared) {
+    return <AutoCheckPanel shared={shared} mode={mode} targetProject={targetProject} />;
+  }
+  return <StandaloneAutoCheckSwitch mode={mode} targetProject={targetProject} />;
 }
