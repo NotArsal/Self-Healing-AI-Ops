@@ -1,0 +1,22 @@
+[2026-12-07T17:17:44Z] keep-awake helper started
+[2026-12-07T17:17:44Z] pre-check: corpus 30/2, baseline baseline-simple-rag-20261017T163257+0000.json
+[2026-12-07T17:17:44Z] B. 6 F02 runs, approval after 45 s
+[2026-12-07T19:45:02Z]    B exit 0
+[2026-12-07T19:45:02Z] C. 6 x 5 bench for the comparison's run-2 frames
+[2026-12-07T19:50:52Z] keep-awake helper started
+[2026-12-07T19:50:52Z] pre-check: corpus 30/2, baseline baseline-simple-rag-20261017T163257+0000.json
+[2026-12-07T19:50:53Z] B. already done (bench-f02-second-read-2.json exists); skipped
+[2026-12-07T19:50:53Z] C. 6 x 5 bench for the comparison's run-2 frames
+[2026-12-08T10:20:18Z]    C exit 0
+[2026-12-08T10:20:18Z] after: corpus 30/2
+  F01  clear
+  F02  clear
+  F06  clear
+  F07  clear
+  F08  clear
+[2026-12-08T10:20:21Z] make check
+[2m Test Files [22m [1m[32m12 passed[39m[22m[90m (12)[39m
+[2m      Tests [22m [1m[32m191 passed[39m[22m[90m (191)[39m
+check: OK
+[2026-12-08T10:24:31Z] FINISHED: B=0 C=0 make_check=0 corpus=30/2
+[2026-12-08T10:24:35Z] scheduled task deleted

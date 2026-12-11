@@ -82,6 +82,7 @@ CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
 from harness.evidence_closure import DISCRIMINATING  # noqa: E402
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from harness.kavach_baseline import (  # noqa: E402
     FAST_SET,
     PROM,
@@ -660,6 +661,7 @@ def one_incident(
 
 
 def main() -> int:
+    refuse_unless_simple_rag("closure_ablation.py")
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--classes", default="F01,F06,F07,F08")
     ap.add_argument("--incidents", type=int, default=15,

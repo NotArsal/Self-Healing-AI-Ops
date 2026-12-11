@@ -1,0 +1,1867 @@
+started 2026-12-09T18:50:09+05:30
+30 frames read from model-comparison-run2.frames-content.json; the incident store is not used
+== cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+== cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F01 approved=False
+   INC-20261207-193314 truth=F02 got=F01 approved=False
+   INC-20261207-195944 truth=F02 got=F01 approved=False
+   INC-20261208-040753 truth=F02 got=F01 approved=False
+   INC-20261208-061826 truth=F02 got=F01 approved=False
+   INC-20261208-091449 truth=F02 got=F01 approved=False
+   INC-20261207-205401 truth=F06 got=F08 approved=False
+   INC-20261207-230453 truth=F06 got=F08 approved=False
+   INC-20261208-020123 truth=F06 got=F08 approved=False
+   INC-20261208-041221 truth=F06 got=F08 approved=False
+   INC-20261208-070854 truth=F06 got=F08 approved=False
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+== openrouter:nvidia/nemotron-3-ultra-550b-a55b:free: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+{
+  "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.7
+  },
+  "cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 19,
+    "wrong": 11,
+    "no_answer": 0,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 11,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "0/6",
+      "F06": "1/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.54
+  },
+  "ollama:gemma4:e4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 29,
+    "wrong": 1,
+    "no_answer": 0,
+    "approved": 29,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 1,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "5/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.52
+  },
+  "ollama:llama3.2": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 14,
+    "wrong": 16,
+    "no_answer": 0,
+    "approved": 12,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 16,
+    "right_but_refused": 2,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "2/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.04
+  },
+  "ollama:qwen2.5:7b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "3/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 9.92
+  },
+  "ollama:qwen3.5:0.8b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 6,
+    "wrong": 24,
+    "no_answer": 0,
+    "approved": 6,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 24,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "5/6",
+      "F07": "1/6",
+      "F08": "0/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.46
+  },
+  "ollama:qwen3.5:2b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 7,
+    "wrong": 23,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 23,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "1/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.72
+  },
+  "ollama:qwen3.5:4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.99
+  },
+  "ollama:qwen3.5:9b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 28,
+    "wrong": 2,
+    "no_answer": 0,
+    "approved": 28,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 2,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.57
+  },
+  "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 60.83
+  }
+}
+exit 0 2026-12-09T19:34:59+05:30
+=== groq start 2026-12-10T11:44:35+05:30 (after Omen bench interruption)
+30 frames read from model-comparison-run2.frames-content.json; the incident store is not used
+== groq:openai/gpt-oss-120b: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+== groq:openai/gpt-oss-20b: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261208-021015 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261208-050640 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261208-071733 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261208-101356 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261207-215423 truth=F08 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261208-000511 truth=F08 got=None approved=False  ERR LLM call failed: groq returned HTTP 413: {"error":{"message"
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+== groq:qwen/qwen3.8-27b: 30 to run
+   INC-20261207-195228 truth=F01 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-031052 truth=F01 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261207-195944 truth=F02 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-040753 truth=F02 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-061826 truth=F02 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-051259 truth=F08 got=None approved=False  ERR LLM call failed: groq returned HTTP 400: {"error":{"message"
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+{
+  "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.7
+  },
+  "cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 19,
+    "wrong": 11,
+    "no_answer": 0,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 11,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "0/6",
+      "F06": "1/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.54
+  },
+  "groq:openai/gpt-oss-120b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "29/29",
+    "median_latency_s": 3.6
+  },
+  "groq:openai/gpt-oss-20b": {
+    "frames": 30,
+    "answered": 23,
+    "correct": 23,
+    "wrong": 0,
+    "no_answer": 7,
+    "approved": 23,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.75
+  },
+  "groq:qwen/qwen3.8-27b": {
+    "frames": 30,
+    "answered": 19,
+    "correct": 19,
+    "wrong": 0,
+    "no_answer": 11,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "3/6",
+      "F02": "2/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 1.79
+  },
+  "ollama:gemma4:e4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 29,
+    "wrong": 1,
+    "no_answer": 0,
+    "approved": 29,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 1,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "5/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.52
+  },
+  "ollama:llama3.2": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 14,
+    "wrong": 16,
+    "no_answer": 0,
+    "approved": 12,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 16,
+    "right_but_refused": 2,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "2/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.04
+  },
+  "ollama:qwen2.5:7b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "3/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 9.92
+  },
+  "ollama:qwen3.5:0.8b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 6,
+    "wrong": 24,
+    "no_answer": 0,
+    "approved": 6,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 24,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "5/6",
+      "F07": "1/6",
+      "F08": "0/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.46
+  },
+  "ollama:qwen3.5:2b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 7,
+    "wrong": 23,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 23,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "1/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.72
+  },
+  "ollama:qwen3.5:4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.99
+  },
+  "ollama:qwen3.5:9b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 28,
+    "wrong": 2,
+    "no_answer": 0,
+    "approved": 28,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 2,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.57
+  },
+  "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 60.83
+  }
+}
+exit 0 [groq] 2026-12-10T11:55:19+05:30
+=== start [gemini:gemini-3.6-flash,gemini:gemma-4-31b-it,gemini:gemma-4-26b-a4b-it] 2026-12-10T11:56:34+05:30
+30 frames read from model-comparison-run2.frames-content.json; the incident store is not used
+== gemini:gemini-3.6-flash: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+== gemini:gemma-4-31b-it: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-080919 truth=F08 got=None approved=False  ERR LLM call failed: gemini call failed: Remote end closed conne
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+== gemini:gemma-4-26b-a4b-it: 30 to run
+   INC-20261207-195228 truth=F01 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261207-215948 truth=F01 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-010007 truth=F01 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-031052 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-060734 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261207-193314 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-195944 not recorded, provider unavailable: LLM call failed: gemini call failed: The read operation time
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-091449 truth=F02 got=None approved=False  ERR diagnosis failed schema validation: 1 error(s)
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-020123 not recorded, provider unavailable: LLM call failed: gemini call failed: The read operation time
+   INC-20261208-041221 truth=F06 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-070854 truth=F06 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-091918 truth=F06 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261207-205902 truth=F07 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261207-235928 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-021015 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-050640 truth=F07 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-071733 not recorded, provider unavailable: LLM call failed: gemini call failed: The read operation time
+   INC-20261208-101356 truth=F07 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261207-215423 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-000511 truth=F08 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-030201 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-051259 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-080919 truth=F08 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-101936 truth=F08 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+{
+  "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.7
+  },
+  "cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 19,
+    "wrong": 11,
+    "no_answer": 0,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 11,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "0/6",
+      "F06": "1/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.54
+  },
+  "gemini:gemini-3.6-flash": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.8
+  },
+  "gemini:gemma-4-26b-a4b-it": {
+    "frames": 18,
+    "answered": 3,
+    "correct": 3,
+    "wrong": 0,
+    "no_answer": 15,
+    "approved": 3,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "1/4",
+      "F02": "1/4",
+      "F06": "1/4",
+      "F07": "0/3",
+      "F08": "0/3"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 175.36
+  },
+  "gemini:gemma-4-31b-it": {
+    "frames": 24,
+    "answered": 23,
+    "correct": 23,
+    "wrong": 0,
+    "no_answer": 1,
+    "approved": 23,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "5/5",
+      "F06": "4/4",
+      "F07": "4/4",
+      "F08": "4/5"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 43.39
+  },
+  "groq:openai/gpt-oss-120b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "29/29",
+    "median_latency_s": 3.6
+  },
+  "groq:openai/gpt-oss-20b": {
+    "frames": 30,
+    "answered": 23,
+    "correct": 23,
+    "wrong": 0,
+    "no_answer": 7,
+    "approved": 23,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.75
+  },
+  "groq:qwen/qwen3.8-27b": {
+    "frames": 30,
+    "answered": 19,
+    "correct": 19,
+    "wrong": 0,
+    "no_answer": 11,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "3/6",
+      "F02": "2/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 1.79
+  },
+  "ollama:gemma4:e4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 29,
+    "wrong": 1,
+    "no_answer": 0,
+    "approved": 29,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 1,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "5/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.52
+  },
+  "ollama:llama3.2": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 14,
+    "wrong": 16,
+    "no_answer": 0,
+    "approved": 12,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 16,
+    "right_but_refused": 2,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "2/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.04
+  },
+  "ollama:qwen2.5:7b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "3/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 9.92
+  },
+  "ollama:qwen3.5:0.8b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 6,
+    "wrong": 24,
+    "no_answer": 0,
+    "approved": 6,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 24,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "5/6",
+      "F07": "1/6",
+      "F08": "0/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.46
+  },
+  "ollama:qwen3.5:2b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 7,
+    "wrong": 23,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 23,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "1/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.72
+  },
+  "ollama:qwen3.5:4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.99
+  },
+  "ollama:qwen3.5:9b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 28,
+    "wrong": 2,
+    "no_answer": 0,
+    "approved": 28,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 2,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.57
+  },
+  "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 60.83
+  }
+}
+exit 0 [gemini:gemini-3.6-flash,gemini:gemma-4-31b-it,gemini:gemma-4-26b-a4b-it] 2026-12-10T14:44:54+05:30
+=== start [cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct] 2026-12-10T14:44:54+05:30
+30 frames read from model-comparison-run2.frames-content.json; the incident store is not used
+== cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct: 30 to run
+   INC-20261207-195228 truth=F01 got=F01 approved=True
+   INC-20261207-215948 truth=F01 got=F01 approved=True
+   INC-20261208-010007 truth=F01 got=F01 approved=True
+   INC-20261208-031052 truth=F01 got=F01 approved=True
+   INC-20261208-060734 truth=F01 got=F01 approved=True
+   INC-20261208-081812 truth=F01 got=F01 approved=True
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-193314 truth=F02 got=F02 approved=True
+   INC-20261207-195944 truth=F02 got=F02 approved=True
+   INC-20261208-040753 truth=F02 got=F02 approved=True
+   INC-20261208-061826 truth=F02 got=F02 approved=True
+   INC-20261208-091449 truth=F02 got=F02 approved=True
+   INC-20261207-205401 truth=F06 got=F06 approved=True
+   INC-20261207-230453 truth=F06 got=F06 approved=True
+   INC-20261208-020123 truth=F06 got=F06 approved=True
+   INC-20261208-041221 truth=F06 got=F06 approved=True
+   INC-20261208-070854 truth=F06 got=F06 approved=True
+   INC-20261208-091918 truth=F06 got=F06 approved=True
+   INC-20261207-205902 truth=F07 got=F07 approved=True
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+   INC-20261208-030201 truth=F08 got=F08 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+   INC-20261208-080919 truth=F08 got=F08 approved=True
+   INC-20261208-101936 truth=F08 got=F08 approved=True
+{
+  "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.7
+  },
+  "cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 19,
+    "wrong": 11,
+    "no_answer": 0,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 11,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "0/6",
+      "F06": "1/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.54
+  },
+  "cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.83
+  },
+  "gemini:gemini-3.6-flash": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.8
+  },
+  "gemini:gemma-4-26b-a4b-it": {
+    "frames": 18,
+    "answered": 3,
+    "correct": 3,
+    "wrong": 0,
+    "no_answer": 15,
+    "approved": 3,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "1/4",
+      "F02": "1/4",
+      "F06": "1/4",
+      "F07": "0/3",
+      "F08": "0/3"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 175.36
+  },
+  "gemini:gemma-4-31b-it": {
+    "frames": 24,
+    "answered": 23,
+    "correct": 23,
+    "wrong": 0,
+    "no_answer": 1,
+    "approved": 23,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "5/5",
+      "F06": "4/4",
+      "F07": "4/4",
+      "F08": "4/5"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 43.39
+  },
+  "groq:openai/gpt-oss-120b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "29/29",
+    "median_latency_s": 3.6
+  },
+  "groq:openai/gpt-oss-20b": {
+    "frames": 30,
+    "answered": 23,
+    "correct": 23,
+    "wrong": 0,
+    "no_answer": 7,
+    "approved": 23,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.75
+  },
+  "groq:qwen/qwen3.8-27b": {
+    "frames": 30,
+    "answered": 19,
+    "correct": 19,
+    "wrong": 0,
+    "no_answer": 11,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "3/6",
+      "F02": "2/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 1.79
+  },
+  "ollama:gemma4:e4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 29,
+    "wrong": 1,
+    "no_answer": 0,
+    "approved": 29,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 1,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "5/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.52
+  },
+  "ollama:llama3.2": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 14,
+    "wrong": 16,
+    "no_answer": 0,
+    "approved": 12,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 16,
+    "right_but_refused": 2,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "2/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.04
+  },
+  "ollama:qwen2.5:7b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "3/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 9.92
+  },
+  "ollama:qwen3.5:0.8b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 6,
+    "wrong": 24,
+    "no_answer": 0,
+    "approved": 6,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 24,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "5/6",
+      "F07": "1/6",
+      "F08": "0/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.46
+  },
+  "ollama:qwen3.5:2b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 7,
+    "wrong": 23,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 23,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "1/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.72
+  },
+  "ollama:qwen3.5:4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.99
+  },
+  "ollama:qwen3.5:9b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 28,
+    "wrong": 2,
+    "no_answer": 0,
+    "approved": 28,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 2,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.57
+  },
+  "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 60.83
+  }
+}
+exit 0 [cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct] 2026-12-10T14:49:18+05:30
+=== retry of not-recorded (transient) gemini frames 2026-12-10T14:52:18+05:30
+30 frames read from model-comparison-run2.frames-content.json; the incident store is not used
+== gemini:gemma-4-31b-it: 6 to run
+   INC-20261207-183831 truth=F02 got=F02 approved=True
+   INC-20261207-205401 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-041221 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261208-051259 truth=F08 got=F08 approved=True
+== gemini:gemma-4-26b-a4b-it: 12 to run
+   INC-20261208-031052 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-060734 truth=F01 got=None approved=False  ERR LLM call failed: unexpected gemini response shape: {'choices
+   INC-20261207-193314 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-195944 not recorded, provider unavailable: LLM call failed: gemini call failed: The read operation time
+   INC-20261207-230453 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-020123 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-235928 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-021015 truth=F07 got=None approved=False  ERR model returned text that is not JSON despite a schema constr
+   INC-20261208-071733 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261207-215423 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-030201 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+   INC-20261208-051259 not recorded, provider unavailable: LLM call failed: gemini returned HTTP 503: [{
+  "error": {
+ 
+{
+  "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.7
+  },
+  "cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 19,
+    "wrong": 11,
+    "no_answer": 0,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 11,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "0/6",
+      "F06": "1/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.54
+  },
+  "cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.83
+  },
+  "gemini:gemini-3.6-flash": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 10.8
+  },
+  "gemini:gemma-4-26b-a4b-it": {
+    "frames": 20,
+    "answered": 3,
+    "correct": 3,
+    "wrong": 0,
+    "no_answer": 17,
+    "approved": 3,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "1/5",
+      "F02": "1/4",
+      "F06": "1/4",
+      "F07": "0/4",
+      "F08": "0/3"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 175.36
+  },
+  "gemini:gemma-4-31b-it": {
+    "frames": 28,
+    "answered": 27,
+    "correct": 27,
+    "wrong": 0,
+    "no_answer": 1,
+    "approved": 27,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "4/4",
+      "F07": "6/6",
+      "F08": "5/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 41.48
+  },
+  "groq:openai/gpt-oss-120b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "29/29",
+    "median_latency_s": 3.6
+  },
+  "groq:openai/gpt-oss-20b": {
+    "frames": 30,
+    "answered": 23,
+    "correct": 23,
+    "wrong": 0,
+    "no_answer": 7,
+    "approved": 23,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.75
+  },
+  "groq:qwen/qwen3.8-27b": {
+    "frames": 30,
+    "answered": 19,
+    "correct": 19,
+    "wrong": 0,
+    "no_answer": 11,
+    "approved": 19,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "3/6",
+      "F02": "2/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "4/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 1.79
+  },
+  "ollama:gemma4:e4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 29,
+    "wrong": 1,
+    "no_answer": 0,
+    "approved": 29,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 1,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "5/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.52
+  },
+  "ollama:llama3.2": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 14,
+    "wrong": 16,
+    "no_answer": 0,
+    "approved": 12,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 16,
+    "right_but_refused": 2,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "2/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.04
+  },
+  "ollama:qwen2.5:7b-instruct": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "3/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 9.92
+  },
+  "ollama:qwen3.5:0.8b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 6,
+    "wrong": 24,
+    "no_answer": 0,
+    "approved": 6,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 24,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "5/6",
+      "F07": "1/6",
+      "F08": "0/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.46
+  },
+  "ollama:qwen3.5:2b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 7,
+    "wrong": 23,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 23,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/6",
+      "F02": "0/6",
+      "F06": "6/6",
+      "F07": "0/6",
+      "F08": "1/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 4.72
+  },
+  "ollama:qwen3.5:4b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 25,
+    "wrong": 5,
+    "no_answer": 0,
+    "approved": 25,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 5,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "1/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 7.99
+  },
+  "ollama:qwen3.5:9b": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 28,
+    "wrong": 2,
+    "no_answer": 0,
+    "approved": 28,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 2,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "4/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 14.57
+  },
+  "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
+    "frames": 30,
+    "answered": 30,
+    "correct": 30,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 30,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "6/6",
+      "F02": "6/6",
+      "F06": "6/6",
+      "F07": "6/6",
+      "F08": "6/6"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 60.83
+  }
+}
+exit 0 [gemini retry] 2026-12-10T15:38:57+05:30

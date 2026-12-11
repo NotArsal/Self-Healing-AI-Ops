@@ -81,3 +81,5 @@ harness/reports/bench.json
 # failed I001 on the same commit. Ignored so it can never be committed, and
 # `known-first-party` in pyproject.toml now makes its presence irrelevant.
 /apps/control-plane/harness/
+
+strix_runs/

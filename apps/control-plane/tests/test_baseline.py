@@ -5,6 +5,8 @@ healthy is the worst outcome in this module: every later comparison would
 inherit the fault as normal, so the guards get the tests.
 """
 
+from pathlib import Path
+
 from kavach.onboarding.baseline import Baseline, CaseMeasurement, compare
 
 
@@ -109,3 +111,23 @@ def test_an_unmeasured_system_is_not_saved_as_healthy() -> None:
     blind = {"chunks": None, "files": None}
     assert not _healthy(True, {"p95": True}, blind, dict(blind))
     assert not _healthy(True, {"p95": False}, corpus, dict(corpus))
+
+
+def test_baseline_scores_with_the_sets_own_markers(tmp_path: Path) -> None:
+    """LightRAG cites with "### References" and refuses with "does not
+    contain". Scored with simple-rag's constants, a healthy LightRAG answer
+    was ungrounded and a refusal passed (ADR 0039)."""
+    from kavach.onboarding.baseline import _score
+    from kavach.verification.fast import load_markers
+
+    s = tmp_path / "fast_set.yaml"
+    s.write_text('refusal_markers: ["does not contain"]\n'
+                 'sources_marker: "### References"\n', encoding="utf-8")
+    markers = load_markers(s)
+    case = {"id": "fv-01", "question": "q", "expected_keyword": "ALLOW_AUTO"}
+
+    ok = _score(case, "It returns ALLOW_AUTO.\n\n### References\n- [1] x", 1.0, markers)
+    assert ok.passed
+
+    refusal = _score(case, "The context does not contain ALLOW_AUTO.\n### References", 1.0, markers)
+    assert not refusal.non_refusal and not refusal.passed

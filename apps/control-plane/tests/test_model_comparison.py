@@ -136,3 +136,9 @@ def test_a_retry_asks_only_frames_whose_latest_real_answer_was_none() -> None:
         line("C", True), line("C", False, "groq returned HTTP 503: busy"),
         line("D", False, "gemini returned HTTP 503: overloaded"),
     ]) == {("groq:m", "A")}
+
+
+def test_the_median_of_an_even_count_is_the_mean_of_the_middle_two() -> None:
+    """Review of PR 9: it took the upper middle value."""
+    rows = [{**row("F08", "F08", True), "latency_s": t} for t in (1.0, 2.0, 4.0, 9.0)]
+    assert score(rows)["median_latency_s"] == 3.0

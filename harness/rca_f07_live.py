@@ -60,6 +60,7 @@ from harness.faults.f07_prompt_regression import (  # noqa: E402
     PROMPT_FILE,
     F07PromptRegression,
 )
+from harness.inject import refuse_unless_simple_rag  # noqa: E402
 from kavach.api.runner import newest_baseline_doc  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
 from kavach.detection import base as det  # noqa: E402
@@ -98,6 +99,7 @@ def corpus() -> dict[str, float | None]:
 
 
 def main() -> int:
+    refuse_unless_simple_rag("rca_f07_live.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("--ollama", default="http://127.0.0.1:11434")
     ap.add_argument("--model", default="llama3.2")

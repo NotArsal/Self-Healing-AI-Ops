@@ -359,6 +359,7 @@ describe("TelemetryOverview & Phase 4A operations hierarchy", () => {
         config_hash_after: "dd33ee44",
         prompts_dir: "",
         executed: true,
+        mutated: false,
         reverted: false,
         prepared_at: "2026-10-04T09:12:20+00:00",
         executed_at: "2026-10-04T09:12:24+00:00",

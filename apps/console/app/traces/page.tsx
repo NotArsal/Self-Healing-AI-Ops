@@ -27,7 +27,14 @@ import { BAR_CELLS, bar, seconds } from "@/lib/ascii";
 import { projectLabelFor } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import { usePolled, useStoredEventsState, useSystem } from "@/lib/live";
-import { runSeconds, stageTimings } from "@/lib/stats";
+import {
+  approvedFrom,
+  duration,
+  runSeconds,
+  runSummary,
+  stageTimings,
+  tookLabel,
+} from "@/lib/stats";
 
 const JAEGER_BASE = process.env.NEXT_PUBLIC_KAVACH_JAEGER ?? "http://localhost:16686";
 
@@ -55,6 +62,8 @@ export default function TracesPage() {
   const eventsState = useStoredEventsState(id);
   const stages = stageTimings(eventsState.events);
   const total = runSeconds(eventsState.events);
+  const summary = runSummary(eventsState.events);
+  const parent = approvedFrom(eventsState.events);
 
   const firstFail =
     (runs.failed && runs.data === null) ||
@@ -137,7 +146,7 @@ export default function TracesPage() {
 
         <Section
           title={id ? `Stages of ${id}` : "Stages"}
-          hint="Each stage spans its first to last recorded event line; single-event stages report 0.0s."
+          hint="Each stage spans its first to last recorded event line; single-event stages report — because duration is unmeasured. Bars scale to the whole run."
           right={
             id ? (
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--k-space-2)" }}>
@@ -191,6 +200,31 @@ export default function TracesPage() {
             </Empty>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+              {parent && (
+                <div className="k-card" style={{ padding: "var(--k-space-2) var(--k-space-3)" }}>
+                  <p className="k-sm" style={{ margin: 0 }}>
+                    Carries out the repair approved on{" "}
+                    <button
+                      type="button"
+                      onClick={() => setPicked(parent)}
+                      className="k-mono-sm"
+                      style={{
+                        background: "none",
+                        border: 0,
+                        padding: 0,
+                        minHeight: 40,
+                        color: "var(--k-accent-cyan)",
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {parent}
+                    </button>
+                    , which made the diagnosis.
+                  </p>
+                </div>
+              )}
+
               <ExecutionWaterfall
                 stages={stages}
                 events={eventsState.events}
@@ -227,7 +261,7 @@ export default function TracesPage() {
                             <span aria-hidden="true" className="k-muted k-ascii-bar">
                               {bar(s.tookS, total ?? 0)}
                             </span>{" "}
-                            {s.tookS.toFixed(1)}s
+                            {tookLabel(s)}
                           </td>
                           <td style={{ whiteSpace: "nowrap" }}>
                             <span style={{ color: look.colour, display: "inline-flex", gap: 6, alignItems: "center" }}>
@@ -245,6 +279,18 @@ export default function TracesPage() {
               {total !== null && total > 0 && (
                 <p className="k-xs k-faint" style={{ margin: 0 }}>
                   Whole run {total.toFixed(1)}s. One cell is {(total / BAR_CELLS).toFixed(1)}s.
+                </p>
+              )}
+
+              {(summary.decisionS !== null || summary.llmS !== null || summary.appS !== null) && (
+                <p className="k-sm k-num k-muted" style={{ margin: 0 }}>
+                  {[
+                    summary.decisionS !== null && `Diagnosis to safety-gate decision: ${duration(summary.decisionS)}`,
+                    summary.llmS !== null && `RCA (evidence + LLM): ${duration(summary.llmS)}`,
+                    summary.appS !== null && `Asking the app (detect + verify): ${duration(summary.appS)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               )}
 

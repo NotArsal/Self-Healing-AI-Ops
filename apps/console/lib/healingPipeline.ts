@@ -702,7 +702,17 @@ export function deriveHealingStages({
     repairStatus = "completed";
     repairStatusLabel = "Executed";
     repairSummary = `${act.action} executed`;
-    repairExplanation = `Executed ${act.action} cleanly with pre-state inverse recorded.`;
+    repairExplanation =
+      act.action === "restart_container"
+        ? "Executed restart_container (a container restart has no inverse)."
+        : `Executed ${act.action} cleanly with pre-state inverse recorded.`;
+  } else if (act?.mutated) {
+    repairStatus = "failed";
+    repairStatusLabel = "Partial";
+    repairSummary = `${act.action} mutated · failed`;
+    repairExplanation =
+      act.error ||
+      "Execution failed after modifying the target; state is unverified.";
   } else if (
     repairEv?.status === "failed" ||
     Boolean(act?.error && !act.executed)

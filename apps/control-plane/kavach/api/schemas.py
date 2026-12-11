@@ -261,6 +261,9 @@ class ActionOut(BaseModel):
     bytes_written: dict[str, int] = Field(default_factory=dict)
     prompts_dir: str = ""
     executed: bool = False
+    # restart_container: True when Docker was changed even though execution
+    # failed (an unpause, or a restart request that may have stopped it).
+    mutated: bool = False
     reverted: bool = False
     prepared_at: str = ""
     executed_at: str = ""
@@ -445,6 +448,40 @@ class RejectRequest(BaseModel):
     # Required, and non-empty: a rejection without a reason teaches nobody
     # anything, and the knowledge base is built from exactly these.
     reason: str = Field(min_length=3, max_length=2000)
+
+
+class EpisodeRequest(BaseModel):
+    """What a human did about an escalated incident (ADR 0041 phase 2)."""
+
+    action_taken: str = Field(min_length=3, max_length=2000)
+    worked: bool
+    note: str = Field(default="", max_length=2000)
+
+
+class EpisodeOut(BaseModel):
+    incident_id: str
+    fingerprint: list[str]
+    action_taken: str
+    worked: bool
+    note: str = ""
+
+
+class PromoteRequest(BaseModel):
+    """Promote a resolved episode to a runbook (ADR 0041 phase 4)."""
+
+    action: str = Field(min_length=3, max_length=64)
+    params: dict[str, Any] = Field(default_factory=dict)
+    service: str = Field(min_length=1, max_length=64)
+
+
+class RunbookOut(BaseModel):
+    id: int
+    incident_id: str
+    fingerprint: list[str]
+    action: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    service: str = ""
+    active: bool = True
 
 
 class FleetMetrics(BaseModel):

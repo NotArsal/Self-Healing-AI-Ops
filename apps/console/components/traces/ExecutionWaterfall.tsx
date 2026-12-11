@@ -13,7 +13,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { sentence } from "../ui/pills";
 import { buildExecutionWaterfall } from "@/lib/metricsView";
 import type { LoopEvent } from "@/lib/api";
-import type { StageTiming } from "@/lib/stats";
+import { duration, type StageTiming } from "@/lib/stats";
 
 const RESULT_LOOK: Record<string, { icon: IconName; color: string }> = {
   ok: { icon: "check", color: "var(--k-risk-low)" },
@@ -119,7 +119,7 @@ export function ExecutionWaterfall({
                   </div>
 
                   <div className="k-waterfall-timing k-mono-sm k-num">
-                    <span>{row.tookS.toFixed(1)}s</span>
+                    <span>{row.lines > 1 ? duration(row.tookS) : "—"}</span>
                     <span className="k-faint">@{row.offsetS.toFixed(1)}s</span>
                   </div>
                 </div>

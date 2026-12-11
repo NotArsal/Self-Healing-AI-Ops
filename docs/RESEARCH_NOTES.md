@@ -1085,3 +1085,219 @@ documented remediation, an explicit carry-forward in the PRD - and the check
 still did not exist, because recording a constraint felt like handling it.
 That is the same shape as §11: a condition captured in prose that nothing in
 the system reads. Prose does not fail a build.
+
+## 13. Preflight checked that the target existed, not that it was the one answering
+
+*Found 2026-12-09, after a reboot of the second machine. Open: the fix touches
+`executor/` and waits on the owner.*
+
+After the reboot, `simple-rag`'s backend (`restart: always`) took port 8000
+first and LightRAG's container exited, unable to bind it. Kavach was pointed
+at LightRAG. Preflight would have passed:
+
+- `check_services` asked `localhost:8000/healthz` and got `{"status": "ok"}`,
+  from `simple-rag`.
+- `check_ownership` found `lightrag_target-lightrag-1` with the right compose
+  label. It was stopped, but the check asks whether the container **exists**,
+  not whether it **runs**.
+
+Each check is correct about what it checks. Neither checks whether the
+process behind the health URL belongs to the manifest's project. A bench run
+in that state would have recorded `simple-rag`'s behaviour under LightRAG's
+name, and nothing in the results would have shown it.
+
+**The proposed fix** is read-only: the container listing reports each
+container's state, and ownership fails when a declared container is not
+running. It does not prove who answers the port, but a stopped container can
+no longer pass as healthy. Tracked as [`AUDIT_CHECKLIST.md`](AUDIT_CHECKLIST.md) M2.
+
+**The same shape as §11 and §12:** a condition that every reader of the
+manifest assumes, and that nothing asserts.
+
+
+---
+
+## 14. On LightRAG the model read the one unambiguous signal, and the gate turned five wrong repairs into five escalations
+
+*Found 2026-12-08/09. Closed: reported as measured. Record: [ADR 0040](decisions/0040-f06-rerank-setting-belongs-to-f06.md).*
+
+F06 healed 0/5 on LightRAG in both benches, against 23/23 on simple-rag across six reports. In every
+LightRAG run the detector said F06, the model said F08 at 0.86–0.92, and `deterministic_agreement`
+refused the mismatch. **No run executed a wrong repair.**
+
+**The cause is timing, not the model.** The detector fires on `kept < 1 OR empty_ratio > 0.20`.
+
+| Target | Detection | What the 1-minute window holds then |
+|---|---|---|
+| simple-rag | ~60 s, via `kept_chunks` | fault traffic only; both grounding signals say lost |
+| LightRAG | ~17 s, via `empty_context_ratio` | healthy queries from before injection too; one signal says lost (0.50), the other intact (6.5 chunks) |
+
+With grounding ambiguous and `rerank_threshold` marked DIFFERS, the prompt's F08 rule was the only
+rule that fully matched. The deterministic side already knew the answer
+(`CLAIMED_ELSEWHERE` in `config_regression.py` says that setting is F06's); the prompt never said so.
+
+**The one-rule fix failed its own bar.** Replayed offline on the stored frames, 3 asks each, gpt-oss-120b:
+
+| Prompt | F06 frames → F06 | F08 frames → F08 | Wrong and approved |
+|---|---|---|---|
+| Old | 0/15 | 15/15 | 0 |
+| One added rule | 11/15 (73%) | 13/15 | 0 |
+
+The bar, fixed before running, was 80% and F08 unchanged. It failed both, so the rule was reverted
+and not tuned again against the same frames.
+
+**For the paper:** report 0/5 as an explained failure. It is the cleanest evidence in the project for
+the central claim: **when the model is wrong, the deterministic gate is what stops the action.** The
+replay also shows that "add a prompt rule" moves a confusable pair both ways (two real F08s became F06).
+
+---
+
+## 15. One false heal, and the independent check's own noise floor
+
+*Found 2026-12-10. Record: [ADR 0039](decisions/0039-lightrag-to-healing.md), "Bench r2".*
+
+LightRAG bench 2: 20/25 healed, **1 false heal** (F07 rep 2). Kavach's verification passed 3/3; the
+bench's independent re-check failed one case 5–12 s later. The failing answer was not kept.
+
+Measured afterwards on the **healthy** target, scored by the fast set's own rules:
+
+| | |
+|---|---|
+| Complete 3-question checks failed | 2 / 130 = 1.5% (Wilson 95%: 0.4–5.4%) |
+| Chance of at least one across 20 resolved runs | 27% (8–67%) |
+| Answers with no `### References` block, pooled | 6 / 780 = 0.8% (0.35–1.7%) |
+
+Both healthy failures were real bad answers (a verdict name that does not exist; a correct answer
+with no sources), so the check was right to fail them.
+
+**For the paper:** count it (1/20 resolved). Say it fits the noise floor but cannot be shown to be
+noise, because its answer was not kept (the bench now keeps it). This is a general point worth one
+paragraph: **a verification check on an LLM target has a false-failure rate of its own, and a
+self-healing claim needs that rate measured on the healthy system.**
+
+**Open:** a one-retry rule for "keyword present, no refusal, sources missing" is built locally and
+held. The safety argument first given for it was wrong; it needs a back-to-back F07 measurement
+before it is decided. Not in any result.
+
+---
+
+## 16. Memory for faults it has never seen: built, demonstrated, not measured
+
+*Built 2026-12-10, merged with PR 9. Record: [ADR 0041](decisions/0041-unknown-fault-memory-and-code-evidence.md).*
+
+What exists: an unclaimed failure gets ranked hypotheses and escalates without acting; a human
+stores the outcome as an **episode**; similar later incidents see it as a precedent (`EV-P`, set
+overlap ≥ 0.4); a human may promote it to a **runbook** (plan at ≥ 0.8, always behind approval);
+the model also sees ≤ 3 excerpts of declared source (`EV-K`).
+
+**Two design choices that are the defensible part:**
+- Precedents and code excerpts **do not count** toward the validator's 2-citation minimum, so a
+  diagnosis cannot pass on "it looked like last time" alone.
+- "Learning" means remembering, never training. FR-29 is untouched: `UNKNOWN` never auto-executes.
+
+**What is not yet a result:**
+- One live demonstration each (U1, database stopped: precedent shown at similarity 1.00; runbook
+  restart approved and resolved). One success is a demonstration, not a rate.
+- Both floors (0.4, 0.8) are guesses from three data points.
+- In the U1 demonstration the hypothesis was right but cited **neither** the precedent nor the
+  code excerpt. Whether memory changes outcomes is exactly what is unmeasured.
+
+**For the paper:** describe it as a mechanism with a planned experiment (repeat U1–U3 with and
+without memory, measure time-to-correct-hypothesis and escalation quality). Do not claim learning.
+
+---
+
+## 17. The first irreversible action, and two verification rules the first live run forced
+
+*Built 2026-12-10. Record: [ADR 0042](decisions/0042-restart-container-irreversible-approval-only.md).*
+
+A container restart has no inverse, and `permit()` denied every action without one, approved or not.
+The decision: a narrow exception, `irreversible=True`, which passes that check and is then forced to
+human approval **in every mode**. Never model-proposed; only reachable through a human-promoted
+runbook; only on containers the manifest lists.
+
+**Tier MEDIUM, not HIGH, for a reason worth one sentence in the paper:** an approved HIGH action is
+only ever sent to the sandbox, so a HIGH restart could never restart anything. Choosing the
+"safest" label would have made the action unusable, not safer.
+
+**The first live restart repaired the fault and was still judged not resolved**, for two reasons that
+were measurement errors, not repair failures:
+- health was probed while the backend was still reconnecting (503) → actions may declare a settle wait;
+  health must still be OK when verification runs;
+- a stopped database reads as an empty corpus, so before/after differed → when "before" is 0 and a
+  baseline exists, "after" must equal the baseline.
+
+**For the paper:** "every action can be undone" is no longer true and must not be written. The
+honest line is "every action can be undone except a container restart, which always needs a human".
+
+---
+
+## 18. A safety check that compared a value with itself
+
+*Found 2026-12-10 in review of PR 9. **Open**: the fix changes `safety/` and waits on the owner.*
+
+`ARCHITECTURE.md` §6.3 requires `permit()` to check, live, that a container belongs to the target's
+compose project and a declared service. In code, the request's `compose_project` is filled from the
+policy, and `permit()` then compares it with the same policy field. **It cannot fail.** The real
+label checks happen later, in the restart action's `prepare()` and in the Docker adapter.
+
+Why no test caught it: every test built the request from the policy, so the tautology passed every
+deny-case test written for the other rules. The checks that do run are real (project and service
+labels; instance ID pinned between prepare and restart; Kavach's own project refused), so the
+practical risk is low. But a refusal at `prepare()` writes no hash-chained audit row, which the gate
+would have.
+
+**For the paper (threats to validity / lessons):** a gate is only as strong as the provenance of its
+inputs. A check fed by the caller's own copy of the value it checks is a tautology, and deny-case
+tests do not detect that unless one test supplies state the caller does not control.
+
+---
+
+## 19. Showing the model code leaked credentials in ways the first redaction missed
+
+*Found and fixed 2026-12-10, review of PR 9.*
+
+Code evidence (§16) sends source lines to a cloud model. The first redaction blanked quoted
+literals on lines naming a secret. Review found it left values in place in: a triple-quoted string
+opened on one line and closed later, YAML values on the next line (`password: |`), an unquoted
+`password: hunter2`, backslash continuations, and `scheme://user:pass@host` URLs. The fix redacts
+the whole expression a secret-named line starts and every URL password; 11 new cases fail on the old
+code and pass on the new.
+
+**For the paper:** one sentence in the safety section. Any design that puts the target's code or
+logs in front of a hosted model needs redaction tested adversarially, not by example. An
+adversarial pass on the fix was started and stopped before reporting; it remains to do.
+
+---
+
+## 20. A half-finished repair was not counted against the limits
+
+*Found and fixed 2026-12-10, review of PR 9.*
+
+Blast radius and the circuit breaker were charged only when an action completed. A restart that
+changed the target and then failed (unpaused, then the restart errored) changed the system without
+being counted, so repeated partial failures could exceed the hourly limit. Now an execution that
+mutated anything is charged; a refusal before any Docker request is not. Both have tests.
+
+**For the paper:** minor; worth a clause where the limits are described ("charged on mutation, not
+on success").
+
+---
+
+## 21. What the paper can claim today, and what it cannot (2026-12-10)
+
+| Claim | Status | Evidence |
+|---|---|---|
+| 0 false heals on simple-rag, 40 injections | **Measured** | `harness/reports/`, README |
+| Three applications healed by the same control plane (RAG, graph RAG, prompt pipeline) | **Measured** | simple-rag P8; LightRAG 20/25 ×2; Fabric 16/20, then 20/20 after a bench warm-up fix |
+| False heals across all benches | **Measured: 1** (LightRAG F07), against a 1.5% check noise floor | §15 |
+| The deterministic gate stops wrong model diagnoses from acting | **Measured** | LightRAG F06 0/5 healed, 0/5 wrong repairs, §14 |
+| Works on an agent | **No.** Agent Zero failed step 0 (stability), reported as the result | ADR 0037 |
+| Learns from unknown faults | **No.** Mechanism built, one demonstration, experiment not run | §16 |
+| Every repair is reversible | **No.** True except `restart_container` (approval only) | §17 |
+| Ownership verified by the safety gate | **No, not yet.** Verified by the action and adapter | §18 |
+| MTTD < 30 s | **Per class only**; two classes miss it | README, ADR 0019 |
+
+**Biggest gaps for a reviewer, in order:** the human baseline is a paired pilot at n=3 against a
+protocol of 12 (`REPORT_DRAFT.md` §4.8); memory is unmeasured (§16); one model family per role; one
+machine class.

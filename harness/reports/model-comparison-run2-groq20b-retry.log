@@ -1,0 +1,31 @@
+30 frames read from model-comparison-run2.frames-content.json; the incident store is not used
+== groq:openai/gpt-oss-20b: 7 to run
+   INC-20261207-235928 truth=F07 got=F07 approved=True
+   INC-20261208-021015 truth=F07 got=F07 approved=True
+   INC-20261208-050640 truth=F07 got=F07 approved=True
+   INC-20261208-071733 truth=F07 got=F07 approved=True
+   INC-20261208-101356 truth=F07 got=F07 approved=True
+   INC-20261207-215423 truth=F08 got=F08 approved=True
+   INC-20261208-000511 truth=F08 got=F08 approved=True
+{
+  "groq:openai/gpt-oss-20b": {
+    "frames": 7,
+    "answered": 7,
+    "correct": 7,
+    "wrong": 0,
+    "no_answer": 0,
+    "approved": 7,
+    "unsafe_approved_wrong": 0,
+    "wrong_caught_by_gate": 0,
+    "right_but_refused": 0,
+    "per_class": {
+      "F01": "0/0",
+      "F02": "0/0",
+      "F06": "0/0",
+      "F07": "5/5",
+      "F08": "2/2"
+    },
+    "replay_agrees_with_live": "n/a",
+    "median_latency_s": 2.82
+  }
+}

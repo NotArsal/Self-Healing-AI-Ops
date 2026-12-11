@@ -26,7 +26,15 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from kavach.db.models import Base, Hypothesis, Incident, LoopEvent, RiskDecision
+from kavach.db.models import (
+    Base,
+    Episode,
+    Hypothesis,
+    Incident,
+    LoopEvent,
+    RiskDecision,
+    Runbook,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -76,6 +84,34 @@ def sync_url(url: str) -> str:
     if url.startswith("postgresql://"):
         return "postgresql+psycopg://" + url[len("postgresql://"):]
     return url
+
+
+def _write_incident(session: Session, record: dict[str, Any]) -> bool:
+    """Upsert the incident row inside the caller's transaction. False when the
+    record has no id, so there is nothing to write."""
+    incident_id = str(record.get("incident_id") or "")
+    if not incident_id:
+        return False
+    detected = _as_dt(record.get("detected_at"))
+    resolved = _as_dt(record.get("resolved_at"))
+    row = session.get(Incident, incident_id)
+    if row is None:
+        row = Incident(incident_id=incident_id)
+        session.add(row)
+    row.project = str(record.get("project") or "")
+    row.status = str(record.get("status") or "")
+    row.detected_at = detected
+    row.resolved_at = resolved
+    row.fault_class = record.get("fault_class")
+    row.fault_name = record.get("fault_name")
+    row.service = record.get("service")
+    row.diagnosed_by = str(record.get("diagnosed_by") or "")
+    row.planned_action = record.get("planned_action")
+    row.outcome = str(record.get("outcome") or "")
+    row.escalation_reason = str(record.get("escalation_reason") or "")
+    row.mttr_seconds = (resolved - detected).total_seconds() if detected and resolved else None
+    row.payload = json_safe(record)
+    return True
 
 
 class IncidentStore:
@@ -154,55 +190,42 @@ class IncidentStore:
 
     def save(self, record: dict[str, Any]) -> None:
         """Upsert one incident from its `to_dict()`."""
+        with self._session() as session:
+            if session is not None:
+                _write_incident(session, record)
+
+    def save_outcome(
+        self, record: dict[str, Any], decision: dict[str, Any] | None,
+        hypotheses: list[dict[str, Any]],
+    ) -> None:
+        """An incident with its risk decision and hypotheses, in ONE transaction.
+
+        Three commits used to leave an incident row with no decision behind it
+        when the second write failed (audit 2026-10-20, 1.4). Now a failed write
+        drops all three together; the earlier RUNNING row and the hash-chained
+        audit log still record that the incident happened.
+        """
         incident_id = str(record.get("incident_id") or "")
-        if not incident_id:
-            return
-        detected = _as_dt(record.get("detected_at"))
-        resolved = _as_dt(record.get("resolved_at"))
-        mttr = (resolved - detected).total_seconds() if detected and resolved else None
-
         with self._session() as session:
-            if session is None:
+            if session is None or not _write_incident(session, record):
                 return
-            row = session.get(Incident, incident_id)
-            if row is None:
-                row = Incident(incident_id=incident_id)
-                session.add(row)
-            row.project = str(record.get("project") or "")
-            row.status = str(record.get("status") or "")
-            row.detected_at = detected
-            row.resolved_at = resolved
-            row.fault_class = record.get("fault_class")
-            row.fault_name = record.get("fault_name")
-            row.service = record.get("service")
-            row.diagnosed_by = str(record.get("diagnosed_by") or "")
-            row.planned_action = record.get("planned_action")
-            row.outcome = str(record.get("outcome") or "")
-            row.escalation_reason = str(record.get("escalation_reason") or "")
-            row.mttr_seconds = mttr
-            row.payload = json_safe(record)
-
-    def save_decision(self, incident_id: str, decision: dict[str, Any]) -> None:
-        with self._session() as session:
-            if session is None:
-                return
-            session.add(RiskDecision(
-                incident_id=incident_id,
-                action=str(decision.get("action") or ""),
-                verdict=str(decision.get("verdict") or ""),
-                risk_tier=str(decision.get("risk_tier") or ""),
-                mode=str(decision.get("mode") or ""),
-                reasons=json_safe(list(decision.get("reasons") or [])),
-                checks=json_safe(list(decision.get("checks") or [])),
-                typed_decision_frame=json_safe(
-                    dict(decision.get("typed_decision_frame") or {})),
-            ))
-
-    def save_hypotheses(self, incident_id: str, items: list[dict[str, Any]]) -> None:
-        with self._session() as session:
-            if session is None:
-                return
-            for item in items:
+            # The parent row first: with no ORM relationship, SQLAlchemy may
+            # otherwise insert a Hypothesis before the incident it points to,
+            # and the whole outcome rolls back on the foreign key.
+            session.flush()
+            if decision:
+                session.add(RiskDecision(
+                    incident_id=incident_id,
+                    action=str(decision.get("action") or ""),
+                    verdict=str(decision.get("verdict") or ""),
+                    risk_tier=str(decision.get("risk_tier") or ""),
+                    mode=str(decision.get("mode") or ""),
+                    reasons=json_safe(list(decision.get("reasons") or [])),
+                    checks=json_safe(list(decision.get("checks") or [])),
+                    typed_decision_frame=json_safe(
+                        dict(decision.get("typed_decision_frame") or {})),
+                ))
+            for item in hypotheses:
                 session.add(Hypothesis(
                     incident_id=incident_id,
                     rank=int(item.get("rank", 0)),
@@ -277,6 +300,95 @@ class IncidentStore:
                     select(Incident).where(Incident.status.in_(statuses))
                 ).scalars().all()
                 out = [dict(r.payload) for r in rows]
+        return out
+
+    def save_episode(self, episode: dict[str, Any]) -> bool:
+        """Record or replace a human's resolution of one incident.
+
+        True only once the row is COMMITTED: a missing incident (foreign key)
+        or a failed commit raises inside the block, `_session` rolls back and
+        swallows it, so `ok` stays False and the caller never reports success.
+        """
+        ok = False
+        with self._session() as session:
+            if session is None:
+                return False
+            session.merge(Episode(
+                incident_id=str(episode["incident_id"]),
+                fingerprint=sorted(episode.get("fingerprint") or []),
+                action_taken=str(episode.get("action_taken") or ""),
+                worked=bool(episode.get("worked")),
+                note=str(episode.get("note") or ""),
+                hypothesis=json_safe(dict(episode.get("hypothesis") or {})),
+            ))
+            session.commit()
+            ok = True
+        return ok
+
+    def episodes(self) -> list[dict[str, Any]]:
+        """Every recorded episode, newest first."""
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                rows = session.execute(
+                    select(Episode).order_by(Episode.at.desc())
+                ).scalars().all()
+                out = [
+                    {"incident_id": r.incident_id, "fingerprint": list(r.fingerprint),
+                     "action_taken": r.action_taken, "worked": r.worked,
+                     "note": r.note, "hypothesis": dict(r.hypothesis),
+                     "at": r.at.isoformat() if r.at else ""}
+                    for r in rows
+                ]
+        return out
+
+    def episode(self, incident_id: str) -> dict[str, Any] | None:
+        return next((e for e in self.episodes() if e["incident_id"] == incident_id), None)
+
+    def save_runbook(self, rb: dict[str, Any]) -> int | None:
+        """A new active runbook; its id, or None if the store refused it."""
+        rid: int | None = None
+        with self._session() as session:
+            if session is None:
+                return None
+            row = Runbook(incident_id=str(rb["incident_id"]),
+                          fingerprint=sorted(rb.get("fingerprint") or []),
+                          action=str(rb["action"]), params=json_safe(dict(rb.get("params") or {})),
+                          service=str(rb.get("service") or ""), active=True)
+            session.add(row)
+            session.commit()        # the id is only reported once it is durable
+            rid = row.id
+        return rid
+
+    def demote_runbook(self, rid: int) -> bool | None:
+        """True once committed; False if there is no active runbook `rid`;
+        None if the store failed, so the runbook may STILL be active. The
+        caller must not report that as "not found" (review of PR 9)."""
+        result: bool | None = None
+        with self._session() as session:
+            if session is None:
+                return None
+            row = session.get(Runbook, rid)
+            if row is None or not row.active:
+                result = False
+            else:
+                row.active = False
+                row.demoted_at = datetime.now(UTC)
+                session.commit()    # a demotion that did not commit is not one
+                result = True
+        return result
+
+    def runbooks(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        with self._session() as session:
+            if session is not None:
+                rows = session.execute(select(Runbook).order_by(Runbook.id)).scalars().all()
+                out = [{"id": r.id, "incident_id": r.incident_id,
+                        "fingerprint": list(r.fingerprint), "action": r.action,
+                        "params": dict(r.params), "service": r.service, "active": r.active,
+                        "at": r.at.isoformat() if r.at else "",
+                        "demoted_at": r.demoted_at.isoformat() if r.demoted_at else ""}
+                       for r in rows]
         return out
 
     def hypotheses(self, incident_id: str) -> list[dict[str, Any]]:

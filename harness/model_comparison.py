@@ -36,6 +36,7 @@ import argparse
 import json
 import random
 import re
+import statistics
 import sys
 import time
 from collections import defaultdict
@@ -51,7 +52,7 @@ from kavach.config import get_settings  # noqa: E402
 from kavach.db.store import IncidentStore  # noqa: E402
 from kavach.detection import base as det  # noqa: E402
 from kavach.llm import providers  # noqa: E402
-from kavach.llm.client import LlmClient  # noqa: E402
+from kavach.llm.client import LlmClient, OllamaClient  # noqa: E402
 from kavach.rca.engine import RcaResult, diagnose  # noqa: E402
 from kavach.rca.evidence import EvidenceFrame, EvidenceItem  # noqa: E402
 
@@ -161,6 +162,10 @@ def sample(frames: dict[str, str], per_class: int) -> list[str]:
 # --- one call ----------------------------------------------------------------
 
 
+# What rca/evidence.py writes into EV-S02 for a target without a spec.
+LEGACY_S02 = "backend, db, frontend, toxiproxy, prometheus"
+
+
 def transient(error: str) -> bool:
     """A busy provider or a dropped network, not an answer from the model.
     HTTP 400 (e.g. Groq's `json_validate_failed`) is the model's own output
@@ -179,11 +184,13 @@ def no_answer_frames(lines: list[str]) -> set[tuple[str, str]]:
     return {k for k, r in latest.items() if not r["answered"]}
 
 
-def client_for(spec: str) -> tuple[str, str, LlmClient]:
+def client_for(spec: str, think_off: bool = False) -> tuple[str, str, LlmClient]:
     provider, _, model = spec.partition(":")
     if provider == "ollama":
-        return provider, model, providers.build(
-            "ollama", model, ollama_base_url="http://localhost:11434")
+        client = providers.build("ollama", model, ollama_base_url="http://localhost:11434")
+        if think_off and isinstance(client, OllamaClient):
+            client.think = False
+        return provider, model, client
     return provider, model, providers.build(provider, model)
 
 
@@ -231,7 +238,8 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "per_class": per_class,
         "replay_agrees_with_live": (f"{sum(r['class'] == r['live_class'] for r in same_model)}"
                                     f"/{len(same_model)}" if same_model else "n/a"),
-        "median_latency_s": (sorted(r["latency_s"] for r in rows)[n // 2] if n else None),
+        "median_latency_s": (round(statistics.median(r["latency_s"] for r in rows), 3)
+                             if n else None),
     }
 
 
@@ -250,6 +258,12 @@ def main() -> int:
     ap.add_argument("--retry-no-answer-from", default="",
                     help="an earlier run's JSONL: ask only the frames each model gave "
                          "no answer on there, using that run's pinned frames")
+    # THINKING MODELS (owner, 2026-12-09, decided before any result). qwen3.5
+    # and deepseek-r1 spend Kavach's whole 8192-token window reasoning and
+    # return an empty answer. With this flag the run's Ollama models answer
+    # in non-thinking mode, and each of their rows carries "think_off": true.
+    ap.add_argument("--think-off", action="store_true",
+                    help="ask this run's Ollama models to answer without thinking")
     args = ap.parse_args()
 
     settings = get_settings()
@@ -310,12 +324,18 @@ def main() -> int:
     if out.exists():
         for line in out.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
+            # Resuming with a different thinking setting would mix two
+            # configurations under one model in the summary.
+            if r["provider"] == "ollama" and bool(r.get("think_off")) != args.think_off:
+                print(f"refused: {out.name} holds rows with think_off="
+                      f"{bool(r.get('think_off'))}; use a separate --out for this setting")
+                return 2
             if not transient(r["error"]):
                 done.add((f"{r['provider']}:{r['model']}", r["incident_id"]))
 
     services = set(settings.target_services())
     for spec in [s.strip() for s in args.models.split(",") if s.strip()]:
-        provider, model, llm = client_for(spec)
+        provider, model, llm = client_for(spec, args.think_off)
         if args.max_output_tokens and isinstance(llm, providers.OpenAiCompatClient):
             llm.provider = replace(llm.provider, max_output_tokens=args.max_output_tokens)
         todo = [i for i in frames if (spec, i) not in done
@@ -325,17 +345,29 @@ def main() -> int:
             rec = stored[iid]
             frame = frame_of(rec["rca"]["evidence"])
             detection = detection_of(rec["rca"]["deterministic"])
+            # ADR 0038: a target's frame names its own services in EV-S02, and
+            # the live run's schema used exactly that list. simple-rag frames
+            # carry the setting's list there, so this is the same for them.
+            s02 = next((i.value for i in frame.items if i.eid == "EV-S02"), "")
+            frame_services = {s.strip() for s in s02.split(",") if s.strip()} or services
+            # A spec-less frame shows the model evidence.py's fixed five-name
+            # list, but the live run validated against the configured services
+            # (review of PR 9), so replay keeps that narrower live constraint.
+            if s02 == LEGACY_S02:
+                frame_services = services
             # A rate limit, an overloaded model or the laptop's Wi-Fi dropping
             # (seen 3 times in the night bench, ~1 s each) is not the model's
             # answer: retry after 30 s and 60 s. Still failing, the frame is left
             # unrecorded (below) for the next run to ask again.
             for attempt in range(3):
                 result = diagnose(frame, detection, settings.confidence_threshold,
-                                  llm=llm, declared_services=services)
+                                  llm=llm, declared_services=frame_services)
                 if not transient(result.error or "") or attempt == 2:
                     break
                 time.sleep(30 * 2 ** attempt)
             row = record(result, iid, truth[iid]["injected"], rec["rca"], provider, model)
+            if args.think_off and provider == "ollama":
+                row["think_off"] = True
             if args.max_output_tokens:
                 row["max_output_tokens"] = args.max_output_tokens
             if transient(row["error"]):

@@ -34,7 +34,7 @@ PYTEST_ARGS ?=
 .DEFAULT_GOAL := help
 .PHONY: postmortem help setup up down ps logs dev-api dev-console lint format types test offline \
         socket-test test-integration check migrate migration gen-client \
-        target-up target-down onboard inject scenario bench
+        target target-up target-down onboard inject scenario bench
 
 help:
 	@echo Kavach - control plane. See AGENTS.md for the full list.
@@ -59,6 +59,7 @@ help:
 	@echo   figures           report figures from harness/reports
 	@echo   diagnoses         freeze the in-memory diagnoses to an artifact
 	@echo.
+	@echo   target T=name     point Kavach at simple-rag, lightrag or fabric
 	@echo   target-up         start the system under management (P1)
 
 # --- Setup -------------------------------------------------------------------
@@ -88,6 +89,12 @@ ps:
 
 logs:
 	$(COMPOSE) logs -f $(SERVICE)
+
+# Rewrites the three .env keys that differ between targets, then recreates the
+# API so it mounts the new manifest (harness/switch_target.py says why).
+target:
+	$(UV) run python ../../harness/switch_target.py $(T)
+	$(COMPOSE) up -d api
 
 target-up:
 	@echo Not implemented until P1.

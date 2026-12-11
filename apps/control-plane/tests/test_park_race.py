@@ -49,11 +49,11 @@ async def test_awaiting_is_shown_only_once_it_can_be_approved(
     seen: list[tuple[bool, str]] = []
     remember = runner._remember
 
-    def watch(inc: loop.Incident) -> None:
+    def watch(inc: loop.Incident, persist: bool = True) -> None:
         if inc.status is loop.IncidentStatus.AWAITING:
             # What an approve arriving at exactly this moment would meet.
             seen.append((inc.incident_id in runner._awaiting, runner._running))
-        remember(inc)
+        remember(inc, persist)
 
     monkeypatch.setattr(runner, "_remember", watch)
     await runner.start(use_rca=False)
@@ -75,10 +75,10 @@ async def test_a_run_never_frees_a_slot_another_run_now_holds(
     stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.NO_FAULT)
     remember = runner._remember
 
-    def take_slot(inc: loop.Incident) -> None:
+    def take_slot(inc: loop.Incident, persist: bool = True) -> None:
         if inc.status is loop.IncidentStatus.NO_FAULT:
             runner._running = "INC-NEWER"   # a new run started in the gap
-        remember(inc)
+        remember(inc, persist)
 
     monkeypatch.setattr(runner, "_remember", take_slot)
     await runner.start(use_rca=False)
