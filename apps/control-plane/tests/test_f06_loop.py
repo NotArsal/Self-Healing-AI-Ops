@@ -870,6 +870,8 @@ def test_a_partial_restart_is_never_reported_as_left_as_found(
                        "service": "db", "allowed": ["rag_db"]}}
     gate = _gate(tmp_path)
     gate["policy"].allowed_actions = frozenset({"restart_container"})
+    # The gate reads the same (fake) Docker state as the action (ADR 0043).
+    gate["safety"].container_lookup = lambda _n: dict(state)
     t = FakeTarget(BAD_THRESHOLD)
     parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
                       incident_id="INC-P", rca=_rca_stage(_RCA_OK),
@@ -908,6 +910,8 @@ def test_a_restart_refused_before_any_request_is_not_charged(
                        "service": "db", "allowed": ["rag_db"]}}
     gate = _gate(tmp_path)
     gate["policy"].allowed_actions = frozenset({"restart_container"})
+    # The gate reads the same (fake) Docker state as the action (ADR 0043).
+    gate["safety"].container_lookup = lambda _n: dict(state)
     t = FakeTarget(BAD_THRESHOLD)
     parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
                       incident_id="INC-P", rca=_rca_stage(_RCA_OK),

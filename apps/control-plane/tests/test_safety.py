@@ -163,6 +163,69 @@ def test_deny_service_the_manifest_does_not_declare() -> None:
     assert failed(d, "project_ownership")
 
 
+def live(labels: dict[str, str] | Exception) -> Any:
+    """A container lookup returning Docker state the caller does not control."""
+    def lookup(name: str) -> dict[str, str]:
+        if isinstance(labels, Exception):
+            raise labels
+        return labels
+    return lookup
+
+
+def restart_request(**kw: Any) -> ActionRequest:
+    return a_request(action="restart_container", container="rag_db", service="db",
+                     has_inverse=False, **kw)
+
+
+def test_container_in_another_project_is_denied_although_the_plan_claims_ours() -> None:
+    """The tautology test (RESEARCH_NOTES.md §18): the request carries the
+    manifest's project, exactly as the loop fills it, and only Docker's own
+    label says otherwise. The old step 1 allowed this."""
+    gate = SafetyEngine(a_registry(), container_lookup=live(
+        {"project": "someone-else", "service": "db"}))
+    d = gate.permit(restart_request(), a_policy())
+    assert d.denied
+    assert failed(d, "project_ownership")
+    assert "someone-else" in " ".join(d.reasons)
+
+
+def test_container_running_an_undeclared_service_is_denied() -> None:
+    gate = SafetyEngine(a_registry(), container_lookup=live(
+        {"project": "target_rag-app", "service": "redis"}))
+    d = gate.permit(restart_request(), a_policy())
+    assert failed(d, "project_ownership")
+
+
+def test_container_running_a_different_service_than_planned_is_denied() -> None:
+    gate = SafetyEngine(a_registry(), container_lookup=live(
+        {"project": "target_rag-app", "service": "backend"}))
+    d = gate.permit(restart_request(), a_policy())
+    assert failed(d, "project_ownership")
+    assert "not the plan's 'db'" in " ".join(d.reasons)
+
+
+def test_unreadable_docker_denies() -> None:
+    gate = SafetyEngine(a_registry(), container_lookup=live(RuntimeError("socket gone")))
+    d = gate.permit(restart_request(), a_policy())
+    assert failed(d, "project_ownership")
+    assert "socket gone" in " ".join(d.reasons)
+
+
+def test_no_lookup_wired_denies_a_container_plan() -> None:
+    """Fail closed: a gate built without Docker access cannot vouch for a container."""
+    d = engine().permit(restart_request(), a_policy())
+    assert failed(d, "project_ownership")
+    assert "no live Docker lookup" in " ".join(d.reasons)
+
+
+def test_live_ownership_passes_on_the_right_labels_and_the_other_rules_still_run() -> None:
+    gate = SafetyEngine(a_registry(), container_lookup=live(
+        {"project": "target_rag-app", "service": "db"}))
+    d = gate.permit(restart_request(), a_policy())
+    assert not failed(d, "project_ownership")
+    assert len(d.checks) > 1
+
+
 def test_ownership_is_checked_before_everything_else() -> None:
     """A wrong answer here is unbounded, so it must short-circuit first."""
     d = engine().permit(
