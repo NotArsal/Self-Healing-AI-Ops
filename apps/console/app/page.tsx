@@ -175,6 +175,10 @@ export default function OperationsPage() {
     }
     if (running && running !== followed.current) {
       followed.current = running;
+      // Never move the operator off a plan they are deciding on; the new run shows in the list.
+      const deciding =
+        incidents.find((i) => i.incident_id === selectedId)?.status === "AWAITING_APPROVAL";
+      if (deciding) return;
       const matchesFilter =
         appFilter === ALL_APPS ||
         !system?.project ||
@@ -193,6 +197,7 @@ export default function OperationsPage() {
     appFilter,
     orderedFiltered,
     selectedId,
+    incidents,
   ]);
 
   const changeAppFilter = useCallback(
