@@ -10,8 +10,9 @@
 import { Icon } from "./Icon";
 import { Rail } from "./Rail";
 import type { System } from "@/lib/api";
+import { istClock } from "@/lib/time";
 
-/** Human-readable snapshot age + UTC clock for retained/live readings. */
+/** Human-readable snapshot age + IST clock for retained/live readings. */
 export function formatSnapshotAge(iso: string, nowMs = Date.now()): string {
   if (!iso) return "capture time unknown";
   const parsed = new Date(iso);
@@ -25,7 +26,7 @@ export function formatSnapshotAge(iso: string, nowMs = Date.now()): string {
         : elapsedS < 3600
           ? `${Math.floor(elapsedS / 60)}m ago`
           : `${Math.floor(elapsedS / 3600)}h ago`;
-  return `${rel} (${iso.slice(11, 19)} UTC)`;
+  return `${rel} (${istClock(iso)} IST)`;
 }
 
 export function Page({

@@ -130,7 +130,7 @@ describe("live health signals and telemetry freshness", () => {
     expect(screen.getByText("Stale")).toBeInTheDocument();
     expect(screen.getByText("Healing")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/Telemetry stale/);
-    expect(screen.getAllByText(/Last received: 11:02:03 UTC/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Last received: 16:32:03 IST/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Live health and controls belong to/)).toHaveTextContent("simple-rag");
     expect(screen.getByText("Target probes · simple-rag")).toBeInTheDocument();
     expect(screen.getByText("Control plane & store")).toBeInTheDocument();
