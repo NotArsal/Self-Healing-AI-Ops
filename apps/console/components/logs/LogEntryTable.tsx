@@ -6,6 +6,7 @@
  */
 
 import type { LogLine } from "@/lib/api";
+import { istClock } from "@/lib/time";
 
 export const LOG_LEVEL_COLOR: Record<string, string> = {
   critical: "var(--k-state-escalated)",
@@ -38,7 +39,9 @@ export function LogEntryTable({
         <tbody>
           {entries.map((entry, index) => {
             const levelKey = entry.level ? entry.level.toLowerCase() : "";
-            const timestamp = entry.at ? entry.at.slice(11, 23) || entry.at : null;
+            const timestamp = istClock(entry.at)
+              ? istClock(entry.at) + (/\.\d{3}/.exec(entry.at)?.[0] ?? "")
+              : entry.at;
             const hasMessage = Boolean(entry.event || entry.incident_id || entry.detail);
             return (
               <tr

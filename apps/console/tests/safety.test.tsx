@@ -90,7 +90,7 @@ describe("automatic checks switch", () => {
       error: undefined,
     });
     render(<AutoCheckSwitch mode="AUTONOMOUS" />);
-    expect(await screen.findByText(/Last: skipped: 1 plan\(s\) waiting/)).toHaveTextContent("at 10:05 UTC");
+    expect(await screen.findByText(/Last: skipped: 1 plan\(s\) waiting/)).toHaveTextContent("at 15:35 IST");
     expect(screen.getByText(/low-risk repair it finds runs without asking/)).toBeInTheDocument();
   });
 });

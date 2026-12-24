@@ -130,7 +130,7 @@ describe("live health signals and telemetry freshness", () => {
     expect(screen.getByText("Stale")).toBeInTheDocument();
     expect(screen.getByText("Healing")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/Telemetry stale/);
-    expect(screen.getAllByText(/Last received: 11:02:03 UTC/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Last received: 16:32:03 IST/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Live health and controls belong to/)).toHaveTextContent("simple-rag");
     expect(screen.getByText("Target probes · simple-rag")).toBeInTheDocument();
     expect(screen.getByText("Control plane & store")).toBeInTheDocument();
@@ -535,7 +535,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
       await act(async () => {
         resolvePendingLogs({ data: sampleLogs, error: undefined });
       });
-      expect(await within(logsSection).findByText("11:02:15.123")).toBeInTheDocument();
+      expect(await within(logsSection).findByText("16:32:15.123")).toBeInTheDocument();
       expect(within(logsSection).getByText("warning")).toBeInTheDocument();
       expect(within(logsSection).getByText(/approval_requested/)).toBeInTheDocument();
 
@@ -551,7 +551,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
         await vi.advanceTimersByTimeAsync(5_100);
       });
       expect(await within(logsSection).findByText(/Retained reading · captured/)).toBeInTheDocument();
-      expect(within(logsSection).getByText("11:02:15.123")).toBeInTheDocument();
+      expect(within(logsSection).getByText("16:32:15.123")).toBeInTheDocument();
 
       // Empty log buffer recovers cleanly via Retry now
       logMode = "empty";
@@ -687,6 +687,49 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
         await vi.advanceTimersByTimeAsync(5_100);
       });
       expect(await screen.findByTitle(/INC-RUN-D/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Memory experiment, Phase C run 2: a run started while the operator was reading an awaiting
+  // plan; the page jumped to it, both had the same title, and the approval went to the new one.
+  it("stays on an incident awaiting approval when a new run starts", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const waiting = makeDetail("INC-WAIT-A", "simple-rag", "AWAITING_APPROVAL");
+      const fresh = makeDetail("INC-NEW-B", "simple-rag", "RUNNING");
+      const rows = [
+        makeSummary("INC-WAIT-A", "simple-rag", "AWAITING_APPROVAL"),
+        makeSummary("INC-NEW-B", "simple-rag", "RUNNING"),
+      ];
+      let sysRunningId = "";
+      GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+        if (path === "/v1/system") {
+          return Promise.resolve({
+            data: { ...fx.system, loop_running: Boolean(sysRunningId), running_incident_id: sysRunningId },
+            error: undefined,
+          });
+        }
+        if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+        if (path === "/v1/incidents") return Promise.resolve({ data: rows, error: undefined });
+        if (path === "/v1/incidents/{incident_id}") {
+          const id = init?.params?.path?.incident_id;
+          return Promise.resolve({ data: id === "INC-NEW-B" ? fresh : waiting, error: undefined });
+        }
+        return Promise.resolve({ data: undefined, error: undefined });
+      });
+
+      render(<OperationsPage />);
+      expect(await screen.findByTitle(/INC-WAIT-A/)).toBeInTheDocument();
+      expect(await screen.findByText("for INC-WAIT-A")).toBeInTheDocument();
+
+      sysRunningId = "INC-NEW-B";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(screen.getByTitle(/INC-WAIT-A/)).toBeInTheDocument();
+      expect(screen.queryByTitle(/INC-NEW-B/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

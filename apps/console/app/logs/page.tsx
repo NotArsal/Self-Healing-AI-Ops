@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/Page";
 import { api, type LogLine } from "@/lib/api";
 import { usePolled, useSystem } from "@/lib/live";
+import { istStamp } from "@/lib/time";
 
 const loadLogs = () => api.GET("/v1/logs", { params: { query: { limit: 300 } } });
 const loadTargetLogs = () =>
@@ -93,7 +94,7 @@ export default function LogsPage() {
                 }}
               >
                 <div className="k-mono k-sm" style={{ overflowWrap: "anywhere" }}>
-                  <span className="k-muted">{r.at}</span> {r.event}
+                  <span className="k-muted">{istStamp(r.at)}</span> {r.event}
                   {r.incident_id && <span className="k-muted"> · {r.incident_id}</span>}
                 </div>
                 {r.detail && (

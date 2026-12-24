@@ -10,6 +10,7 @@
 import { Icon } from "../ui/Icon";
 import type { Detection, Incident } from "@/lib/api";
 import { faultName } from "@/lib/faults";
+import { istClock } from "@/lib/time";
 
 const isRetrievalMetric = (source: string, kind: string): boolean =>
   kind === "metric" && /retrieval|ragapp|similarity|chunk/i.test(source);
@@ -77,7 +78,7 @@ export function SymptomCard({
             {detection.service ? `on ${detection.service}` : ""}
             {detection.service && detection.concluded_at ? " · " : ""}
             {detection.concluded_at
-              ? `detected ${detection.concluded_at.slice(11, 19)} UTC`
+              ? `detected ${istClock(detection.concluded_at)} IST`
               : ""}
           </p>
         )}
