@@ -32,6 +32,8 @@ The honest version, because the report's argument depends on it. This table is `
 | Auto-resolution | 75% run A, 70% run B |
 | MTTR median | 124.4s / 114.9s, against a < 180s target |
 
+**All 40 runs had one fault at a time.** On 2026-12-24 two settings were made wrong at once on `simple-rag`, and Kavach reported `RESOLVED` in 3 of 3 valid runs while the second was still wrong. The app then answered 10 of 20 of our own questions, against 19 of 20 when healthy. Since [ADR 0044](docs/decisions/0044-resolved-needs-every-setting-back.md) the same case escalated and named the setting, and a single-fault run still resolved: one valid run of each, not a rate.
+
 **The four classes not implemented are reported with the reason, not omitted.** `F05` was dropped at the week-10 checkpoint. `F02` was dropped then too, and restored later as the second confusable pair with `F01` ([`docs/decisions/0023`](docs/decisions/0023-f02-is-restored-because-it-is-the-second-confusable-pair.md)). `F03`'s injector is deferred because the target sets `restart: always` — making it injectable would mean deliberately weakening the target's own resilience to manufacture a fault, which is forbidden. `F09` was **closed on measurement**: three mechanisms were tried and published (1.20×, 0.87–1.17×, and `max_tokens` is a ceiling), none of which moves tokens-per-request enough to inject honestly.
 
 **MTTD is reported per class, never as one number.** The twenty samples are bimodal with nothing between 20.5s and 36.5s: the two classes whose detectors read no PromQL land at 18.5s and 20.1s, the two that wait on a `rate()` window at 60.8s and 71.2s. The aggregate median clears the `< 30s` target and saying only that would be misleading, so the target was left exactly as written and the two classes that miss it are reported as missing it. See [`docs/decisions/0019`](docs/decisions/0019-mttd-is-measured-and-the-target-stays-but-per-class.md).
@@ -79,7 +81,7 @@ It rewrites the three `.env` lines that differ between targets and recreates the
 4. [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) — visual rules for `apps/console/` **only**
 5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order and per-phase acceptance criteria
 
-**Results:** [`docs/REPORT_DRAFT.md`](docs/REPORT_DRAFT.md) · **Second target:** [`docs/SECOND_TARGET.md`](docs/SECOND_TARGET.md) · **Open findings:** [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md) · **Audit checklist:** [`docs/AUDIT_CHECKLIST.md`](docs/AUDIT_CHECKLIST.md) · **Decisions:** [`docs/decisions/`](docs/decisions/) — 40 records, one per scope change or reversal.
+**Results:** [`docs/REPORT_DRAFT.md`](docs/REPORT_DRAFT.md) · **Second target:** [`docs/SECOND_TARGET.md`](docs/SECOND_TARGET.md) · **Open findings:** [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md) · **Audit checklist:** [`docs/AUDIT_CHECKLIST.md`](docs/AUDIT_CHECKLIST.md) · **Decisions:** [`docs/decisions/`](docs/decisions/) — 44 records, one per scope change or reversal.
 
 ## Quick start
 
@@ -97,6 +99,8 @@ open http://localhost:3001       # console
 ```
 
 Open the console as **`localhost`**, not `127.0.0.1`. The API's CORS rule allows only `http://localhost:3001`, so from `127.0.0.1:3001` every call is blocked and the console reports that it cannot reach the control plane.
+
+The console shows times in IST. The API, the database and the audit log use UTC, so a console time is 5 h 30 min ahead of the same event there.
 
 Then, in rough order of what is worth seeing:
 
@@ -140,7 +144,7 @@ Kavach's own RCA calls go **directly** to Ollama, never through the Toxiproxy pa
 
 `infra/docker-compose.yml` mounts `/var/run/docker.sock` into the `api` service. This is the executor's only route to the target and the most dangerous privilege in the system.
 
-It is reached through exactly one module, `executor/adapters/docker.py`, and project ownership is verified before **every** mutation — a container without the expected project label is refused, not skipped. `make socket-test` proves access against a throwaway container it creates and removes itself.
+It is reached through exactly one module, `executor/adapters/docker.py`, and project ownership is verified before **every** mutation — a container without the expected project label is refused, not skipped. `permit()` also reads the container's project and service labels from Docker itself and denies a mismatch or a failed read (ADR 0043). Most wrong containers are refused earlier, while the plan is being prepared, and that refusal escalates without a `permit` row in the audit log. `make socket-test` proves access against a throwaway container it creates and removes itself.
 
 ## Safety properties
 
@@ -149,11 +153,12 @@ These are requirements, not aspirations. `docs/AGENTS.md` § Security and safety
 - Default mode is **`SIMULATION`** — zero writes. Moving a project out of it is explicit (ADR 0006)
 - The action allow-list defaults to **empty**, and a **deny-list runs before it**. `EMBED_MODEL` is denied permanently — changing it makes the target drop its own corpus
 - `permit()` runs **ten checks and then routes on mode** — mode is last because it routes rather than decides — returning one of `ALLOW_AUTO`, `REQUIRE_SANDBOX`, `REQUIRE_APPROVAL`, `DENY`
-- **Blast radius: 5 incident starts per sliding hour**, where an approved heal costs 2. The system halts rather than widening — this is why `make bench` takes eight hours
+- **Blast radius: 5 incident starts per sliding hour**, where an approved heal costs 1, counted when the repair executes. The system halts rather than widening, so a full `make bench` is mostly waiting
 - Every repair declares an **inverse** and captures a pre-state witness **before** executing. An action with no inverse cannot be registered: `register()` raises at import time. **One exception:** `restart_container` is registered `irreversible`, runs only after a human approves it in every mode, is never proposed by the model, and acts only on containers the manifest lists (ADR 0042)
 - **A runbook plan always needs a human approval**, whatever its tier and the mode (ADR 0041)
 - Verification failure **unwinds the stack**, and the unwind is checked against the witness
-- An **UNKNOWN diagnosis never executes.** A model answer the deterministic validator cannot corroborate is refused — measured at 0 false heals in 40 injections
+- **`RESOLVED` also needs every other setting in the baseline to be at its known-good value** (ADR 0044). If one is still wrong, or the settings cannot be read, the incident is `ESCALATED` and the repair is kept. After a deliberate setting change, capture a new baseline with `make onboard`, or later heals will escalate. A second fault that changes no setting can still be missed
+- An **UNKNOWN diagnosis never executes.** A model answer the deterministic validator cannot corroborate is refused — measured at 0 false heals in 40 single-fault injections on `simple-rag`
 - The audit log is **hash-chained and append-only**; `make postmortem` verifies the chain while rendering
 - Kavach **never** pushes to the target's remote, never writes to its `main` or working branch, and is the only self-healing writer (ADR 0003)
 - **No arbitrary shell execution, ever** (FR-27)

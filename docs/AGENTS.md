@@ -109,7 +109,7 @@ If a task conflicts with any of those documents, **stop and say so**. Do not res
 
 1. **RAG concepts live at the SUM/adapter boundary.** `rerank_threshold`, retrieval similarity, empty context, embedding model, pgvector behaviour, corpus counts and the grounding check are *workload* vocabulary. They must not become assumptions in the generic core — `rca/schema.py`, `llm/`, `api/events.py`, the safety engine, or the loop's control flow.
 2. **A new workload extends interfaces; it never forks the control plane.** Adding one means supplying a detector, an evidence query set, a repair action with an inverse, and a verification probe. If the core has to change to support it, the seam is in the wrong place and **the seam is what gets fixed**.
-3. **Do not describe the implementation as multi-workload.** One workload is onboarded, one fault class implemented, one action exists. Other workload types are architectural scope. Never write a capability claim for a workload that has never been onboarded.
+3. **Do not describe the implementation as multi-workload.** Only one target is active at a time. Three applications have been healed in benches (`simple-rag`, LightRAG, Fabric); five fault classes have injectors and five actions are registered. Other workload types are architectural scope. Never write a capability claim for a workload that has never been onboarded.
 4. **Do not "make it generic" by adding abstraction with one implementation.** The goal is a generic core with real adapters, not a framework. `ARCHITECTURE.md` §1.4 lists the places the implementation is still RAG-coupled, with the phase that closes each — extend that list rather than inventing a layer.
 
 **`apply_patch` exists, and it is the one action whose payload a model authors.** Accepted 2026-10-15. It is HIGH-risk by definition, sandbox-mandatory, git-revertible, restricted to manifest-declared `versioned_paths`, diff-budgeted, and **never autonomous**. The full contract is `ARCHITECTURE.md` §6.2.1 and every constraint there is a deterministic check. Two things to hold on to: the model emits **diff text**, never a command — `FR-27` is unchanged and there is still no shell, no `exec` adapter and no arbitrary command string anywhere; and the action is scheduled in P7 **because it cannot be built before the safety engine (P5) and the sandbox (P6)**. A session that implements it earlier has removed the thing that makes it defensible.
@@ -228,7 +228,9 @@ make check                 # lint + types + test. The gate.
 make gen-client            # OpenAPI → typed TS client
 
 # Demo and measurement
-make onboard               # preflight + baseline for the onboarded target
+make onboard               # capture a known-good baseline from a healthy target. Rerun after a
+                           # deliberate setting change, or heals will escalate (ADR 0044).
+                           # Never while failed over to the backup endpoint
 make inject FAULT=F06      # single injection
 make scenario NAME=demo-full
 make bench                 # 7 injectable faults × 5 reps → 35 injections

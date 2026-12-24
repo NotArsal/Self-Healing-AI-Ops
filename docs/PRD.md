@@ -29,7 +29,7 @@ side of the contract, not the product.
 | **Kavach** | The general control plane: detect, collect evidence, diagnose, validate, decide, execute under a risk gate, verify, roll back |
 | **`Simple_RAG-Pipeline`** | The first reference workload / validation target |
 | **Architectural scope** | RAG applications, LLM applications, AI agents, multimodal systems, CV inference services, ML inference APIs, other containerised AI workloads |
-| **Implemented and validated today** | **One** workload, **one** fault class (`F06`), **one** repair action |
+| **Implemented and validated today** | **Three** applications healed in benches, one at a time (`simple-rag`, LightRAG, Fabric); **five** fault classes with injectors (`F01`, `F02`, `F06`, `F07`, `F08`); **five** registered actions. The benches inject one fault at a time |
 
 `ARCHITECTURE.md` §1.5 draws the **north-star lifecycle** — sandbox, canary,
 learning and a knowledge base — with every unbuilt stage labelled as unbuilt.
@@ -356,22 +356,22 @@ Two orthogonal axes, deliberately separated because conflating them caused the L
 | `F-SLO` | SLO contract declaration as PromQL expressions — the machine-checkable definition of "healthy" | P0 | P1 ✅ |
 | `F-TEL` | Telemetry ingestion: OTLP traces/metrics/logs + Prometheus query | P0 | P1 → P6. *Prometheus query is live; the OTLP receiver inside Kavach is not built and nothing in the loop reads a trace* |
 | `F-VER-FAST` | **Fast verification**: health probe + short SLO window + 3 deterministic quality checks | P0 | P2 → P6. *Health and the 3 quality checks are live; the SLO-window probe is not* |
-| `F-DET` | Detection layer: SLO breach + statistical anomaly detection | P0 | P2 → P5. *`F06` detection is live; anomaly detection and the other fault classes are not* |
-| `F-SAFE` | Safety / decision engine: risk tiering, allow-list, blast radius, circuit breaker | P0 | P6. *Not started — see the head note on `ARCHITECTURE.md` §6* |
-| `F-HEAL` | Executor with an undo stack and a recorded inverse for every repair | P0 | P2 → P6. *One action with a recorded, verified inverse is live; the undo **stack** and the writer lock are not* |
+| `F-DET` | Detection layer: SLO breach + statistical anomaly detection | P0 | P2 → P5. *Detection for `F01`, `F02`, `F06`, `F07` and `F08` is live; statistical anomaly detection is not* |
+| `F-SAFE` | Safety / decision engine: risk tiering, allow-list, blast radius, circuit breaker | P0 | P6 ✅. *`permit()` runs before every repair. For a container it also reads the project and service labels from Docker itself (ADR 0043)* |
+| `F-HEAL` | Executor with an undo stack and a recorded inverse for every repair | P0 | P2 → P6. *The undo stack and a process-local writer lock are live. Five actions are registered; `restart_container` is the only one with no inverse, and it always needs a human approval (ADR 0042)* |
 | `F-VER` | Three-probe verification + automatic rollback on failure | P0 | P2 → P6. *Two of three probes; escalation on verification failure is live, the severity early abort is not* |
-| `F-AUD` | Immutable, hash-chained audit trail of every autonomous action | P0 | P6. *Not started. Incidents live in memory and the console's history empties on restart; the harness still writes JSON under `harness/reports/`* |
-| `F-INJ` | Fault injection harness for the eight catalogue entries | P0 | P2 → P5. *`F06` live and 20/20 stable; seven remain* |
+| `F-AUD` | Immutable, hash-chained audit trail of every autonomous action | P0 | P6. *Live: the log is hash-chained and append-only, and incidents are stored in Postgres. One limit: a wrong container refused while the plan is being prepared escalates without a `permit` audit row (ADR 0043)* |
+| `F-INJ` | Fault injection harness for the eight catalogue entries | P0 | P2 → P5. *Five injectors are live: `F01`, `F02`, `F06`, `F07`, `F08`* |
 | `F-RCA` | Evidence-grounded RCA with cited evidence and calibrated confidence | P0 | P3 ✅ for `F06`. **Confidence is *not* calibrated** — it is raw model output; calibration is P7 (`ARCHITECTURE.md` §6.4) |
-| `F-UI` | Live operations console | P0 | P4 ✅. *Three zones, live loop over WebSocket, generated API client. No approval dialog, audit table or mode switch — those need P6* |
-| `F-MODE` | Three operating modes: `SIMULATION` / `APPROVAL` / `AUTONOMOUS` (§5.4) | P0 | P6. *Not started — see the corrected note below* |
+| `F-UI` | Live operations console | P0 | P4 ✅. *Three zones, live loop over WebSocket, generated API client. The approval panel and the mode switch were added in P6; there is still no audit table* |
+| `F-MODE` | Three operating modes: `SIMULATION` / `APPROVAL` / `AUTONOMOUS` (§5.4) | P0 | P6 ✅. *All three modes are live and `SIMULATION` is the default. The 2026-10-04 note below describes the state before P6* |
 | `F-GIT` | Git isolation: `kavach/ops` branch off `modernize-stack`, commits for every config/prompt change | P0 | P7. *The branch discipline is honoured by hand today; the adapter is not built, and no action has written a versioned file yet* |
-| `F-UNK` | Unknown-failure flow — evidence → hypotheses → risk → escalate (never auto-execute) | P1 | P6. *The `UNKNOWN` **gate** is already live in the RCA validator; the hypothesis flow is not* |
+| `F-UNK` | Unknown-failure flow — evidence → hypotheses → risk → escalate (never auto-execute) | P1 | P6. *The `UNKNOWN` **gate** is already live in the RCA validator, and the hypothesis flow is built (ADR 0041): hypotheses are recorded and nothing executes* |
 | `F-EVAL-FULL` | Full offline evaluation runner for research measurement | P1 | P7 |
 | `F-MEM` | Incident knowledge base with similarity retrieval over past incidents | P1 | P7 |
 | `F-DEC` | ~~Pluggable decision model — rule engine is authority, Laya adapter in shadow~~ (§7.1) | **P1** | ❌ **CUT** (`ADR 0009`). Shadow-only by design, so this removes a comparison, not a capability. The rule engine was always the permanent v1 authority |
-| `F-SBX` | ~~Sandbox: clone the stack, apply the repair there first~~ | P1 | ❌ **CUT** (`ADR 0009`), together with `F-CODE` — `ROADMAP.md`'s P6 cut line makes them one decision. The approval path is proven live without it |
-| `F-CODE` | ~~**Generated repair — `apply_patch`**: an LLM-authored diff to a declared file, HIGH risk, sandbox-gated, git-revertible~~ | P2 | ❌ **CUT** (`ADR 0009`). Never registered, so `permit()` could never authorise it. The six constraints in `ARCHITECTURE.md` §6.2.1 remain specified and unbuilt |
+| `F-SBX` | ~~Sandbox: clone the stack, apply the repair there first~~ | P1 | ❌ **CUT** (`ADR 0009`), together with `F-CODE` — `ROADMAP.md`'s P6 cut line makes them one decision. The approval path is proven live without it. **Restored 2026-10-18 (`ADR 0011`)** |
+| `F-CODE` | ~~**Generated repair — `apply_patch`**: an LLM-authored diff to a declared file, HIGH risk, sandbox-gated, git-revertible~~ | P2 | ❌ **CUT** (`ADR 0009`). Never registered, so `permit()` could never authorise it. The six constraints in `ARCHITECTURE.md` §6.2.1 remained specified and unbuilt. **Restored 2026-10-18 (`ADR 0011`)** and registered: HIGH risk, sandbox first, never autonomous |
 | `F-BENCH` | AIOpsLab / RCAEval harness adapter | P2 | — |
 
 **`F-MODE` note, corrected 2026-10-04.** The earlier draft said `SIMULATION` is the default from the first line of code written. **It is not, because there is no mode plumbing yet** — the P2/P3 loop has no mode parameter to default. What makes that tolerable for now is narrower and should be stated as such: the loop is invoked explicitly by a harness, never on a timer, so it cannot act unattended. **The mode check must land with the safety engine in P6, before anything invokes the loop automatically.** P6 then adds `APPROVAL`'s interrupt/resume flow and the full `AUTONOMOUS` tier routing.
@@ -523,7 +523,7 @@ Project is in `AUTONOMOUS`. Fault `F01` is injected. The console shows, in seque
 5. **Risk: LOW** — allow-listed, project ownership verified, blast radius OK, circuit breaker OK → auto-execute.
 6. **Executing** — live action log, under the writer lock.
 7. **Verifying** — fast verification: health probe, 120s SLO window, 3 deterministic quality checks. All three green.
-8. **Resolved** — MTTD 14s, MTTR 96s. Audit entry written, new baseline captured.
+8. **Resolved** — MTTD 14s, MTTR 96s. Audit entry written. *(As built, no new baseline is captured; see `FR-04`.)*
 
 ### 8.3 Medium-risk approval heal
 
@@ -578,7 +578,7 @@ Steps 4 and 5 exist to produce evidence and a decision corpus, not to unlock exe
 - `FR-01` The system shall refuse to enable self-healing on a project failing any preflight check.
 - `FR-02` The system shall require a declared SLO contract before enabling.
 - `FR-03` The system shall require an explicit action allow-list; the default allow-list is empty.
-- `FR-04` The system shall capture a last-known-good baseline at enablement and after each verified heal.
+- `FR-04` The system shall capture a last-known-good baseline at enablement and after each verified heal. *As built, a baseline is captured only by `make onboard`, never after a heal. Do not capture one while the target is failed over to its backup endpoint (ADR 0044).*
 - `FR-05` The system shall create and use a dedicated `kavach/ops` git branch, **branched from the declared base branch (`modernize-stack`)**, for any change it makes to project files. It shall never commit to `main`, never commit to the user's working branch, and **never push to any remote**.
 - `FR-26` **Project ownership.** Before any Docker mutation, the system shall verify that the target container belongs to the onboarded compose project, by compose-project label and service name. A container that does not match is not actionable, regardless of allow-list or risk tier.
 - `FR-27` **No arbitrary execution.** The system shall expose no interface that runs a shell command, a script, or an operator-supplied string against the target. Every action is a named, registered adapter with a typed parameter model.
@@ -624,6 +624,7 @@ Steps 4 and 5 exist to produce evidence and a decision corpus, not to unlock exe
 - `FR-20` **Fast verification** shall require all three probes to pass: health endpoint, SLO window, and the deterministic quality subset (`FR-07`). Failure of any one triggers rollback. The **full** evaluator (`FR-07a`) is never a gate on a live recovery.
 - `FR-21` Verification failure shall trigger the undo stack automatically.
 - `FR-22` The system shall verify that the unwind itself succeeded against the recorded pre-state witnesses, and escalate loudly if it did not.
+- `FR-22a` After a repair passes verification, the system shall compare every setting in the baseline that the target still reports with its live value. If any other setting differs, or the settings cannot be read, the incident shall be `ESCALATED`, not `RESOLVED`, and the repair shall be kept. What this repair set and the declared backup endpoint may differ. With no settings snapshot in the baseline, nothing is compared and the record says so (ADR 0044).
 
 **Audit & learning**
 - `FR-23` Every autonomous action shall produce an immutable audit record: incident ID, diagnosis, confidence, proposed action, risk, approver (engine or human), execution timestamp, verification result, outcome.
@@ -734,7 +735,7 @@ Explicitly not built. Listing these protects the schedule.
 | **Confabulated RCA.** An LLM will produce a fluent root-cause narrative whether or not the evidence supports one. | A confident wrong diagnosis drives a wrong repair | Evidence citation required; `INSUFFICIENT_EVIDENCE` is a valid output; confidence threshold gates action; the eight-class output space is closed, not free-text |
 | **Scope creep back toward the synopsis.** The synopsis targets all AI systems, nine layers, multi-cloud, Kubernetes. | Nothing ships | §11 is binding; widening needs a decision record. The synopsis is archived reference material only |
 | **Scope creep back toward the target's own ADRs.** `ADR-002` in the target declares Kubernetes mandatory for self-healing. | A reviewer reads it as Kavach's position | §5.3 states the resolution explicitly and is the document to cite |
-| **Verification theatre.** "Metrics look fine now" passing as proof. | False-healing, the worst failure mode | Three independent probes, one of which measures output quality, not system health |
+| **Verification theatre.** "Metrics look fine now" passing as proof. | False-healing, the worst failure mode | Two probes are live: health, and three fixed questions that check answer quality. The SLO-window probe is not built. **Passing them is not proof on its own:** on 2026-12-24 they passed with a second setting still wrong, in 3 of 3 valid runs. Since ADR 0044, `RESOLVED` also needs every other baseline setting to be at its captured value. **Still open:** a second fault that changes no setting can be missed |
 | **The demo depends on a local model being good enough for RCA.** | Weak RCA on stage | Eight-class classification with structured evidence is well within a small local model; the prompt is a classification task, not open reasoning. Have an API key path as fallback |
 | **Shared Ollama couples the control plane to the target.** | Breaking the target's LLM path blinds the diagnostician | `F01`/`F02` fault only the primary Toxiproxy listener; Kavach's own calls go direct (§6.3). This is a design requirement, not a convention |
 | **The target's jitter middleware contaminates every latency baseline.** 10–150ms random on every request. | ~7% noise on a 2s p95; spurious `F02` detections | `CHAOS_ENABLED=false` by default (§5.2 item 7). Fault injection enables what it needs explicitly |

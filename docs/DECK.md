@@ -105,8 +105,8 @@ faults it was written for, **and would score zero on a fifth.**
 > - **diagnose** — the LLM. `qwen2.5:7b-instruct`, local, constrained output.
 > - **validate** — does the model agree with the detector? Is this repair legal for this class?
 > - **permit** — ten checks, then mode routing.
-> - **verify** — an *independent* fast set, not the repair's own opinion.
-> - **unwind** — every repair declares its inverse before it runs.
+> - **verify** — health and three known questions, then the settings against the baseline; not the repair's own opinion.
+> - **unwind** — every repair declares its inverse before it runs, except a container restart, which always needs a human.
 
 **Notes.** The one structural point: **the LLM sits in the middle, never at the
 edges.** It cannot detect and it cannot execute. It proposes, and two
@@ -171,6 +171,12 @@ that is in `PRD.md` §6 and the decision records.
 false healing is checked by an **independent** fast-set run after the loop
 declares `RESOLVED`, not by the loop's own verification — because a bug in the
 verification would otherwise hide inside the number meant to detect it.
+
+Say the limit too: these are **single-fault** runs, and the second check asks the
+same three questions. On 2026-12-24, with two settings wrong at once, Kavach
+repaired one and said RESOLVED with the other still wrong, in 3 of 3 valid runs.
+It now compares the settings with the baseline first (ADR 0044), and the same
+case escalated: one valid run, not a rate.
 
 ---
 
@@ -377,11 +383,11 @@ resets if the control plane restarts. Persisting it is recorded and not built.
 
 ## 16 — What Kavach is not
 
-> - **Not** general-purpose — 4 fault classes, one application, one host
+> - **Not** general-purpose — 5 injectable fault classes, three applications benched one at a time, one host
 > - **Not** a production system — no HA, no multi-tenancy, in-memory limiter
 > - **Not** "self-healing RAG" in the usual sense — that term means query-time
 >   self-correction *inside* the model; this is **external operational remediation**
-> - **Not** autonomous end-to-end — detection is triggered, not continuous
+> - **Not** autonomous by default — automatic checks exist but are off unless an operator turns them on
 >
 > *Every one of these is in the report. None was found by a reviewer first.*
 
@@ -390,9 +396,9 @@ literature search for "self-healing RAG" returns papers about a model
 correcting its own retrievals. We are doing something different and we say so
 in §1 of the report rather than letting a reviewer think we misread the field.
 
-The last bullet is the one to volunteer rather than defend — Kavach has no
-detection tick and no Alertmanager path; incidents start when something starts
-them. It is recorded in `RESEARCH_NOTES` §11 and deliberately not built.
+The last bullet is the one to volunteer rather than defend — Kavach can check
+on a timer, but that is off by default (ADR 0032), so an incident starts when an
+operator starts a run unless they turn it on. There is no Alertmanager path.
 
 ---
 
@@ -403,14 +409,14 @@ them. It is recorded in `RESEARCH_NOTES` §11 and deliberately not built.
 > 1. **Inject F01** — endpoint outage. Watch detect → diagnose → gate → approve → heal.
 > 2. **Inject F07** — the one it loses. Watch it **escalate instead of guessing.**
 > 3. **Show the audit chain** — `make postmortem`, hash-chained, append-only.
-> 4. **Hit the blast radius** — try a third heal, watch it refuse.
+> 4. **Hit the blast radius** — with five heals already counted this hour, try another and watch it refuse.
 
 **Notes.** Act 2 is the demo. Everyone demos the success case; demoing the
 failure case and showing the system decline to act is the entire thesis in
 90 seconds.
 
 Act 4 only works if the hour window has already been spent — sequence the
-acts so it does, or it will quietly allow the third heal and the point is lost.
+acts so it does, or it will quietly allow another heal and the point is lost.
 
 Pre-flight, every time: `make up`, confirm 8/8 dependencies green, target
 `RestartCount=0`, corpus 30 chunks / 2 files. The two failures that have cost

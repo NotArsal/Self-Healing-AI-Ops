@@ -1474,10 +1474,12 @@ P0–P8 numbers above are unchanged by it.
 | F06 on LightRAG: tell the model who owns `rerank_threshold` | ✅ Closed | The prompt rule failed its replay bar and was reverted; F06 0/5 on LightRAG is reported as an explained finding | ADR 0040 |
 | Unknown-fault flow, episodes, code evidence, runbooks | ✅ Built | Demonstrated live once each; **the experiment in ADR 0041 has not been run** | ADR 0041 |
 | `restart_container`, approval only | ✅ Built | One live restart of `rag_db`, resolved after two verification fixes | ADR 0042 |
+| `RESOLVED` needs every baseline setting back at its known-good value | ✅ Built 2026-12-24 | simple-rag only. Two settings wrong: the old code ended RESOLVED in 3 of 3 valid runs with one still wrong; with the check, the one valid run escalated and named it. One valid single-fault run still resolved. Not a rate | ADR 0044 |
 
 **Open, in order:**
 1. ~~Live ownership check in `permit()`~~ **Built 2026-12-12** (ADR 0043, `safety/ownership.py`).
 2. The ADR 0041 experiment: does a precedent or a runbook change the outcome on a repeated unknown fault?
+3. Before the next LightRAG or Fabric bench, compare each target's live settings with its baseline. A difference would make heals there end ESCALATED until the setting is restored or the baseline is recaptured (ADR 0044).
 
 ---
 

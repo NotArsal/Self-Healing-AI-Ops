@@ -1284,20 +1284,59 @@ on success").
 
 ---
 
-## 21. What the paper can claim today, and what it cannot (2026-12-10)
+## 21. What the paper can claim today, and what it cannot (2026-12-10, updated 2026-12-24)
 
 | Claim | Status | Evidence |
 |---|---|---|
 | 0 false heals on simple-rag, 40 injections | **Measured** | `harness/reports/`, README |
 | Three applications healed by the same control plane (RAG, graph RAG, prompt pipeline) | **Measured** | simple-rag P8; LightRAG 20/25 ×2; Fabric 16/20, then 20/20 after a bench warm-up fix |
-| False heals across all benches | **Measured: 1** (LightRAG F07), against a 1.5% check noise floor | §15 |
+| False heals across all benches | **Measured: 1** (LightRAG F07), against a 1.5% check noise floor. One fault at a time, judged by the same three questions the loop asks | §15, §22 |
+| RESOLVED is right when two settings are wrong at once | **Not before 2026-12-24:** 3 of 3 valid runs ended RESOLVED with the second setting still wrong. Since ADR 0044 that case escalates (1 of 1 valid run, not a rate). A second fault that changes no setting can still be missed | §22 |
 | The deterministic gate stops wrong model diagnoses from acting | **Measured** | LightRAG F06 0/5 healed, 0/5 wrong repairs, §14 |
 | Works on an agent | **No.** Agent Zero failed step 0 (stability), reported as the result | ADR 0037 |
 | Learns from unknown faults | **No.** Mechanism built, one demonstration, experiment not run | §16 |
 | Every repair is reversible | **No.** True except `restart_container` (approval only) | §17 |
-| Ownership verified by the safety gate | **No, not yet.** Verified by the action and adapter | §18 |
+| Ownership verified by the safety gate | **Yes, since 2026-12-12:** `permit()` reads the container's labels from Docker. Not every refusal is audited by the gate, because `prepare()` runs first and usually refuses a wrong container | §18, ADR 0043 |
 | MTTD < 30 s | **Per class only**; two classes miss it | README, ADR 0019 |
 
 **Biggest gaps for a reviewer, in order:** the human baseline is a paired pilot at n=3 against a
 protocol of 12 (`REPORT_DRAFT.md` §4.8); memory is unmeasured (§16); one model family per role; one
 machine class.
+
+---
+
+## 22. Two wrong settings, one repair, and a RESOLVED that was not true
+
+*Found and fixed 2026-12-24. Record: [ADR 0044](decisions/0044-resolved-needs-every-setting-back.md). Rules were written before the runs.*
+
+Two settings were set wrong by hand on simple-rag: `max_tokens` 0 -> 2 and `rerank_threshold` 0.35 -> 0.97.
+Then one normal loop ran with LLM diagnosis, approved in the console.
+
+| Code | Wrong settings | Valid runs | Ended | `rerank_threshold` afterwards | Our 20 questions |
+|---|---|---|---|---|---|
+| before ADR 0044 | both | 3 | **RESOLVED, 3 of 3** | **0.97, still wrong** | 10/20 each time |
+| with ADR 0044 | both | 1 | ESCALATED, names `rerank_threshold`; the `max_tokens` repair is kept | 0.97, reported, not written | not asked |
+| with ADR 0044 | `max_tokens` only | 1 | RESOLVED | 0.35 | 19/20 |
+
+The healthy target scored 19/20. Two more runs, one before and one after the fix, were invalid because
+nobody approved them in time.
+
+**Why it happened.** F08 leaves `rerank_threshold` to F06 (`CLAIMED_ELSEWHERE`), and F06 did not claim
+it: the empty-context ratio was 0. The scope check compares with the moment before the repair, so a
+setting that was already wrong passes it. The three fast-set questions passed 3/3 with 0.97 live.
+
+**The fix.** After a repair passes verification, every baseline setting the target reports is compared
+with its live value. If another one differs, or the settings cannot be read, the incident is ESCALATED
+and the repair is kept.
+
+**What it still cannot see:** a second fault that changes no setting, or a changed prompt file. If the
+baseline has no settings snapshot, nothing is compared and the record says so.
+
+**For the paper:**
+- The false-heal counts are single-fault results. They do not change, and they say nothing about two
+  faults at once.
+- The bench's re-check is a separate run of the **same three questions**. It guards against a bug in the
+  loop's own check, not against a fault those questions miss. Call it "repeated", not "independent".
+- Three near-identical runs of one constructed case show that the wrong RESOLVED was possible, not how
+  often it happens. One valid run of each case with the fix is not a rate either.
+- LightRAG and Fabric were not re-run with the new check.

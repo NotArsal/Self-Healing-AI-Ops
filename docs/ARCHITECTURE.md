@@ -7,7 +7,7 @@
 
 ---
 
-## 0. Current state, 2026-12-10
+## 0. Current state, 2026-12-24
 
 Much of this document was written phase by phase, and some older status notes
 describe the system as it was then. **Where an older note conflicts with this
@@ -26,7 +26,8 @@ holds the detail.
 | Code evidence | The model is shown up to 3 excerpts (±8 lines) from the target's declared `source_files:` (`EV-K..`). Read-only; secrets are redacted. Precedents and excerpts do not count toward the validator's 2-citation minimum | ADR 0041 §3 |
 | Runbooks | A human may promote an episode whose fix worked to a **runbook**: one catalogue action. A matching later incident gets it as a `RUNBOOK:<id>` plan, which **always needs a human approval** | ADR 0041 §4 |
 | Actions | Five registered: `rollback_config`, `switch_llm_endpoint`, `rollback_prompt` (MEDIUM/LOW, reversible), `apply_patch` (HIGH, fixed, sandbox first), `restart_container` (MEDIUM, **irreversible, approval only**, never proposed by the model) | §6.2, ADR 0042 |
-| Container ownership | `permit()` step 1 reads a container's compose labels from Docker at decision time (`safety/ownership.py`, ADR 0043). `restart_container.prepare()` and the Docker adapter check again, and pin the instance between prepare and restart | §6.3 |
+| Container ownership | `permit()` step 1 reads a container's compose labels from Docker at decision time (`safety/ownership.py`, ADR 0043). `restart_container.prepare()` checks the labels before the gate does, and a refusal there writes no `permit` audit row. The Docker adapter checks them again at the restart and refuses a container that is no longer the instance `prepare()` saw | §6.3 |
+| What `RESOLVED` means | Verification passed, the repair applied, nothing outside its scope changed, the corpus is unchanged, and every other setting in the baseline is at its known-good value. If only the settings check fails, the incident is `ESCALATED` and the repair is kept | §4.2, ADR 0044 |
 
 ---
 
@@ -773,14 +774,14 @@ Detection tick (every 15s)
                      probe 2: SLO expressions satisfied over a 120s window
                      probe 3: 3 deterministic quality checks (serial)
      │
-     ├─ all pass ──▶ learn ──▶ resolved, new baseline captured, lock released
+     ├─ all pass, and every other baseline setting matches (ADR 0044) ──▶ resolved, lock released
      └─ any fail ──▶ unwind undo stack in reverse ──▶ verify unwind against
                      pre-state witnesses ──▶ escalate
 ```
 
 The severity early-abort edge is drawn explicitly because it is the mechanism `FR-15c` and the whole TNR claim rest on, and it was absent from the previous draft's diagram.
 
-**What runs today (P2/P3, `F06` only).** The path above is the design. The implemented loop is:
+**What ran at P2/P3 (`F06` only), kept as a record.** This block and the next paragraph describe that slice; §0 is current. The path above is the design. The loop implemented then was:
 
 ```
 harness invokes run_once()
@@ -795,7 +796,7 @@ harness invokes run_once()
 
 There is no 15s detection tick, no `permit()`, no risk gate, no mode routing, no sandbox, no approval interrupt and no `learn` step. **The severity early-abort edge is not implemented either** — the F06 slice reaches verification and escalates on failure, which is the correct outcome but not the fast one `FR-15c` requires. Scheduled in P6. Without the mode plumbing, the loop cannot act unattended: it only runs when a harness calls it.
 
-`RESOLVED` requires **all** of: verification passed, the repair proved applied, nothing outside the repair's scope changed, the corpus fingerprint unchanged across the whole incident, and no other setting left away from its captured baseline (ADR 0044, 2026-12-24). Anything else escalates. A loop that reports success on a failed verification is a false-healing machine, which is the worst outcome in the design.
+`RESOLVED` requires **all** of: verification passed, the repair proved applied, nothing outside the repair's scope changed, the corpus fingerprint unchanged across the whole incident, and no other setting left away from its captured baseline (ADR 0044, 2026-12-24). Anything else escalates. If only the settings comparison fails, or the settings cannot be read for it, the repair is kept, not undone, and the audit log gets a `not_resolved` row with the reason. The declared backup endpoint is allowed, and a baseline with no settings snapshot is not compared. After a deliberate setting change, capture a new baseline (`make onboard`), or later heals will escalate. A changed prompt file is not compared, and a second fault that changes no setting can still be missed. A loop that reports success on a failed verification is a false-healing machine, which is the worst outcome in the design.
 
 ### 4.3 Live console path
 
@@ -826,6 +827,14 @@ The health zone is the exception and polls at 5s. Those are independent cheap
 probes with no event source behind them, and inventing a change-detection tick
 to feed a socket would be more moving parts for a readout.
 
+**Times.** The API stores and sends UTC. The console shows IST
+(`apps/console/lib/time.ts`), so a console time is 5 h 30 min ahead of the same
+event in the API or the audit log.
+
+**A plan being decided stays on screen.** When a new run starts, the console
+does not move off a selected incident that is awaiting approval, and the
+approval panel shows that incident's ID.
+
 **One process, so no Redis.** This section previously specified Redis pub/sub,
 and that is the right answer the moment a second control-plane replica exists.
 There is one. Everything that would change is behind `publish` and `subscribe`
@@ -848,10 +857,12 @@ the Docker socket, or name anything `permit()` will have to authorise.
 
 Two consequences recorded on the wire rather than left to the client:
 `RcaOut.confidence_is_calibrated` is always `false`, and
-`SystemOut.mode_is_enforced` is always `false`. A second client cannot read the
-confidence as a probability, or the mode as a gate, by mistake.
+`SystemOut.mode_is_enforced` is `true` only when the safety policy loaded. A second client cannot read the
+confidence as a probability, or assume the mode is enforced when it is not.
 
 #### No timer, and that is load-bearing
+
+> **Update.** `permit()` now exists, and automatic checks can start a run on a timer. They are off by default (`docs/decisions/0032`), skip while a run is in progress or a plan waits for approval, and go through the same gate and mode as any other run. The text below is the P4 position, kept as a record.
 
 **Nothing invokes the loop on a schedule.** A background detection tick that
 healed unattended would need the mode check, and `permit()` does not exist
@@ -1010,7 +1021,7 @@ def permit(action: Action, project: Project, incident: Incident) -> Verdict
 
 `Verdict` is `ALLOW_AUTO | REQUIRE_SANDBOX | REQUIRE_APPROVAL | DENY`, always with a list of reasons.
 
-Evaluation order — **every check must pass; the first failure short-circuits to DENY or escalation.** Steps 1-4 and 6-10 are implemented in `safety/engine.py` as of P5; step 5 (`F-UNK`) is P6. See the note at the head of §6. *Update, 2026-12-10: step 5 is built (an `UNKNOWN` or `INSUFFICIENT_EVIDENCE` diagnosis never executes). Step 1 checks the plan against the manifest, not live Docker state; see the status note at the end of §6.3.*
+Evaluation order — **every check must pass; the first failure short-circuits to DENY or escalation.** Steps 1-4 and 6-10 are implemented in `safety/engine.py` as of P5; step 5 (`F-UNK`) is P6. See the note at the head of §6. *Update, 2026-12-10: step 5 is built (an `UNKNOWN` or `INSUFFICIENT_EVIDENCE` diagnosis never executes). Since 2026-12-12 step 1 also reads a container's compose labels live from Docker (ADR 0043); see the end of §6.3.*
 
 
 1. **Project ownership.** Does the action's target resolve to a container belonging to this project's compose project and to a declared service? No → `DENY`. See §6.3. This check runs first because it is the one that prevents Kavach touching something it was never onboarded against.
@@ -1115,7 +1126,7 @@ Two supporting rules:
 - **`executor/adapters/docker.py` is the only module in the repository that imports the docker SDK.** Enforced by a lint rule, not by convention.
 - **No arbitrary execution, ever** (`FR-27`). There is no `exec` adapter, no shell adapter, no "run this command" parameter on any action. Every action is a named, registered adapter with a typed Pydantic parameter model. If a repair cannot be expressed as one, it is not in the catalogue.
 
-**Status, 2026-12-10: the rule above is not yet met, and this is an open gap.**
+**Status, 2026-12-10: the rule above was not yet met. The gap was closed on 2026-12-12; see the end of this section.**
 `restart_container` (ADR 0042) is the first action that touches a container.
 What protects it today:
 
@@ -1135,7 +1146,9 @@ Docker itself, at decision time, through a lookup wired in once (the adapter's
 `target_container_state`). It denies a wrong compose project, an undeclared
 service, a service other than the plan's, a container that cannot be read,
 and any container plan when no lookup is wired. The checks in `prepare()` and
-the adapter stay, as a second layer.
+the adapter stay. `prepare()` runs before `permit()`, so most wrong containers
+are still refused there: the incident escalates, but no `permit` audit row is
+written (ADR 0043, Consequences).
 
 ---
 
@@ -1540,7 +1553,7 @@ make up          # control plane: api, console, postgres+pgvector,
                  #                prometheus, otel-collector
                  # NOTE: no Ollama here, and no second Prometheus (§2.4).
                  # Redis joins this list in P4 — see §5.
-make onboard     # preflight + baseline capture against the target
+make onboard     # baseline capture from the healthy target
 make demo        # scripted injection sequence
 ```
 

@@ -75,3 +75,12 @@ Nothing compared the target as a whole with its captured baseline.
 
 `tests/test_f08_config.py` section 4 and two cases in `tests/test_f01_loop.py`. The first reproduces the
 2026-12-24 runs, and it returned RESOLVED before the check was connected.
+
+## Live check after the change (2026-12-24, simple-rag)
+
+- Both settings wrong: ESCALATED, naming `rerank_threshold` 0.97 against 0.35, with the `max_tokens`
+  repair kept (INC-20261224-114901).
+- Only `max_tokens` wrong: RESOLVED (INC-20261224-134624). An earlier attempt was invalid because
+  nobody approved it in time.
+
+One valid run of each, so this is not a rate. Other fault classes were not run live with the check.
