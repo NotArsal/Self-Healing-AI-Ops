@@ -196,6 +196,15 @@ def test_container_running_an_undeclared_service_is_denied() -> None:
     assert failed(d, "project_ownership")
 
 
+def test_no_declared_services_permits_no_container() -> None:
+    """An empty `services:` declares nothing; it must not switch the check off."""
+    gate = SafetyEngine(a_registry(), container_lookup=live(
+        {"project": "target_rag-app", "service": "db"}))
+    d = gate.permit(restart_request(), a_policy(services=frozenset()))
+    assert failed(d, "project_ownership")
+    assert "not a declared service" in " ".join(d.reasons)
+
+
 def test_container_running_a_different_service_than_planned_is_denied() -> None:
     gate = SafetyEngine(a_registry(), container_lookup=live(
         {"project": "target_rag-app", "service": "backend"}))

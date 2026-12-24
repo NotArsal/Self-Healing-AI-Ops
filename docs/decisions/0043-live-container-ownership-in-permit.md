@@ -21,7 +21,8 @@ the only thing between a typo and a wrong container.
 1. **New `safety/ownership.py`.** `live_ownership_problem()` reads the container by name through a
    lookup and returns why it may not be touched, or nothing. It denies, in §6.3's order:
    - a compose-project label other than the target's (step 1);
-   - a compose-service label that is not declared, or is not the plan's service (step 2);
+   - a compose-service label that is not declared, or is not the plan's service (step 2). A manifest
+     that declares no services permits no container;
    - a container that cannot be read now (step 4: re-resolved at decision time, not cached).
 2. **Fail closed.** A plan that names a container is denied when no lookup is wired, and when Docker
    cannot be read. A check skipped when it cannot run is not a check.
@@ -35,7 +36,7 @@ the only thing between a typo and a wrong container.
 
 ## Tests
 
-Six deny-and-pass cases in `tests/test_safety.py`. The important one gives the gate a request
+Seven deny-and-pass cases in `tests/test_safety.py`. The important one gives the gate a request
 carrying the manifest's own project, exactly as the loop fills it, and a lookup that reports another
 project. The old step 1 allowed it; the new one denies it. That is the test the tautology passed:
 one that supplies state the caller does not control.

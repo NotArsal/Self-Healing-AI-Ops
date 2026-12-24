@@ -56,7 +56,7 @@ def live_ownership_problem(
                 f"Docker, not {compose_project!r}. Kavach does not touch what it was "
                 f"not onboarded against")
     service = str(live.get("service") or "")
-    if services and service not in services:
+    if service not in services:  # an empty declaration permits none
         return (f"{container!r} runs compose service {service or '(none)'!r}, which is "
                 f"not a declared service: {sorted(services)}")
     if plan_service and service != plan_service:
