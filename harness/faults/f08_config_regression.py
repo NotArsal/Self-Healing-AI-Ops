@@ -107,6 +107,7 @@ class F08ConfigRegression(Fault):
             raise RuntimeError(
                 f"target does not expose {SETTING!r}; cannot inject F08"
             )
+        self._refuse_if_active()
 
         # Capture everything first. revert() restores from this, not a constant.
         self.record.pre_state = {

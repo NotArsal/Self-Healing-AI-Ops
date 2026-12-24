@@ -24,7 +24,8 @@ it possible to demonstrate a heal that never happened.
     uv run --project apps/control-plane python -I harness/inject.py revert F01
     uv run --project apps/control-plane python -I harness/inject.py revert --all
 
-`KAVACH_TARGET_ADMIN_TOKEN` must be set for anything that writes config.
+`KAVACH_TARGET_ADMIN_TOKEN` must be set, in the environment or in `.env`, for
+anything that writes config.
 """
 
 from __future__ import annotations
@@ -88,7 +89,8 @@ def prompts_dir() -> Path:
     target = Path(get_settings().target_path)
     declared = load(target / "kavach.yaml").versioned_paths.get("prompts")
     if not declared:
-        raise SystemExit(
+        # Not SystemExit: `revert --all` must go on to the next class.
+        raise RuntimeError(
             "the target manifest declares no `versioned_paths.prompts`, so "
             "there is nowhere to inject a prompt regression"
         )
@@ -172,7 +174,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         say(f"  {name}  {'ACTIVE' if active else 'clear'}")
     if any_active:
         say("")
-        say("  Something is injected. `revert --all` puts the target back.")
+        say("  Something is injected. `revert --all` puts the target back, except")
+        say("  F07: restore its prompt from the newest file in harness/baselines/.")
     return 0
 
 
@@ -249,8 +252,8 @@ def cmd_revert(args: argparse.Namespace) -> int:
     names = sorted(FAULTS) if args.all else [args.fault]
     worst = 0
     for name in names:
-        fault = build(name, client, args.prometheus)
         try:
+            fault = build(name, client, args.prometheus)
             if not fault.is_active():
                 say(f"{name}  clear already")
                 continue
@@ -303,13 +306,15 @@ def _assumed_pre_state(name: str, fault: Fault) -> dict[str, Any]:
         # has a documented healthy CONSTANT; F07's healthy state is the text
         # of a file, which is recorded in the baseline capture and nowhere
         # else. Inventing one would write a prompt nobody ever ran.
-        raise SystemExit(
+        # RuntimeError, not SystemExit: that is not an Exception, so it ended
+        # `revert --all` here and an active F08 was never reverted.
+        raise RuntimeError(
             "F07 has no documented healthy constant: the known-good prompt is "
             "the text `make onboard` captured, not a value that can be stated "
             "here. Revert it in the process that injected it, or restore "
             "`prompt_contents` from the newest baseline under harness/baselines/"
         )
-    raise SystemExit(f"no documented healthy state for {name}")
+    raise RuntimeError(f"no documented healthy state for {name}")
 
 
 def _describe(name: str, fault: Fault) -> str:
@@ -336,6 +341,8 @@ def _describe(name: str, fault: Fault) -> str:
 
 
 def main() -> int:
+    from kavach.config import get_settings
+
     ap = argparse.ArgumentParser(description=__doc__ and __doc__.splitlines()[0])
     ap.add_argument("--prometheus", default=DEFAULT_PROM)
     ap.add_argument("--admin-token",
@@ -354,6 +361,8 @@ def main() -> int:
                           help="revert every known fault class")
 
     args = ap.parse_args()
+    # The environment first, then `.env`, as report.py and scenario.py do.
+    args.admin_token = args.admin_token or get_settings().target_admin_token
     if args.cmd == "list":
         return cmd_list()
     if args.cmd == "status":

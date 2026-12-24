@@ -88,10 +88,12 @@ It rewrites the three `.env` lines that differ between targets and recreates the
 Requires Docker Desktop, [uv](https://docs.astral.sh/uv/), Node 20+, pnpm, and a local Ollama.
 
 ```bash
-cp .env.example .env
+cp .env.example .env   # then set KAVACH_TARGET_ADMIN_TOKEN: the same value as the target's KAVACH_ADMIN_TOKEN
 
 make setup        # uv sync + pnpm install
+make target-up    # simple-rag, from ../Target_RAG-App. Its documents must already be uploaded
 make up           # 7 containers: postgres, prometheus, otel-collector, jaeger, grafana, api, console
+make onboard      # capture the known-good baseline. Without one, every run is refused
 make check        # ruff + mypy --strict + pytest + vitest. THE GATE.
 
 curl localhost:8080/healthz      # API

@@ -66,6 +66,8 @@ say() { printf '%s\n' "$*"; }
 die() { say "FAILED: $*"; exit 1; }
 
 restore() {
+  # A second Ctrl-C must not stop the restore half way, keys still blanked.
+  trap '' INT TERM
   say ""
   say "--- restoring the normal configuration ---"
   # UNSET FIRST. These are still exported empty in this shell, and compose
@@ -149,7 +151,12 @@ say "--- recreating the API with every cloud key empty ---"
 # recreate a container it never touched - which, with the compose file
 # having changed this morning, is a real restart of a healthy API in the
 # middle of whatever else is running.
-trap restore EXIT INT TERM
+#
+# INT and TERM must EXIT, which then runs restore once. Bash carries on after a
+# trap that only returns, so Ctrl-C used to put the cloud keys back and go on
+# to run the demo under the "no cloud key" claim proven earlier.
+trap restore EXIT
+trap 'exit 130' INT TERM
 for k in "${CLOUD_KEYS[@]}"; do export "$k="; done
 "${COMPOSE[@]}" up -d --no-build --force-recreate api >/dev/null 2>&1 \
   || die "could not recreate the API"

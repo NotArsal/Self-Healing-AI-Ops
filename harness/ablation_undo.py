@@ -64,6 +64,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
+from harness.faults.base import run_all_steps  # noqa: E402
 from harness.faults.f01_endpoint_outage import (  # noqa: E402
     BACKUP,
     F01EndpointOutage,
@@ -204,13 +205,24 @@ def run_arm(undo_enabled: bool, client: TargetClient) -> Arm:
         except Exception as exc:
             arm.error = (arm.error + f" | read-back failed: {exc}").strip(" |")
         # Now put everything back, whatever happened.
-        try:
-            fault.revert()
-            proxy(BACKUP, True)
-            client.apply_settings({"llm_base_url": arm.endpoint_before})
-        except Exception as exc:
-            arm.error = (arm.error + f" | restore failed: {exc}").strip(" |")
+        failed = run_all_steps(
+            fault.revert,
+            lambda: proxy(BACKUP, True),
+            lambda: client.apply_settings({"llm_base_url": arm.endpoint_before}))
+        if failed:
+            arm.error = (arm.error + f" | restore failed: {failed}").strip(" |")
     return arm
+
+
+def invalid_arms(arms: list[Arm]) -> list[str]:
+    """Why the arms cannot be compared; empty when they can.
+
+    An arm that never executed a repair leaves the endpoint untouched, which
+    reads as "restored", so either verdict below could be printed for nothing.
+    """
+    return [f"{'WITH' if a.undo_enabled else 'WITHOUT'} undo: "
+            f"{a.error or 'the repair was never executed'}"
+            for a in arms if a.error or not a.executed]
 
 
 def main() -> int:
@@ -267,6 +279,15 @@ def main() -> int:
     say(f"  {'target as found':<22} {with_undo.restored_to_pre_state!s:<28} "
         f"{without.restored_to_pre_state!s:<28}")
     say("")
+
+    invalid = invalid_arms(arms)
+    if invalid:
+        say("  INVALID: the arms cannot be compared, so there is no result.")
+        for why in invalid:
+            say(f"    {why}")
+        say("  No artifact written; an earlier one is left as it was.")
+        say(f"  final proxies {proxy_state()}")
+        return 1
 
     difference = with_undo.restored_to_pre_state and not without.restored_to_pre_state
     if difference:

@@ -78,6 +78,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
+from harness.faults.base import run_all_steps  # noqa: E402
 from harness.faults.f01_endpoint_outage import (  # noqa: E402
     BACKUP,
     F01EndpointOutage,
@@ -196,11 +197,11 @@ def act1_autonomous(client: TargetClient) -> Act:
     except Exception as exc:
         a.detail = f"{type(exc).__name__}: {exc}"
     finally:
-        try:
-            fault.revert()
-            client.apply_settings({"llm_base_url": pre})
-        except Exception as exc:
-            a.detail += f" | restore failed: {exc}"
+        failed = run_all_steps(
+            fault.revert,
+            lambda: client.apply_settings({"llm_base_url": pre}))
+        if failed:
+            a.detail += f" | restore failed: {failed}"
         set_mode("APPROVAL")
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -280,12 +281,12 @@ def act3_rollback(client: TargetClient) -> Act:
     except Exception as exc:
         a.detail = f"{type(exc).__name__}: {exc}"
     finally:
-        try:
-            fault.revert()
-            proxy(BACKUP, True)
-            client.apply_settings({"llm_base_url": pre})
-        except Exception as exc:
-            a.detail += f" | restore failed: {exc}"
+        failed = run_all_steps(
+            fault.revert,
+            lambda: proxy(BACKUP, True),
+            lambda: client.apply_settings({"llm_base_url": pre}))
+        if failed:
+            a.detail += f" | restore failed: {failed}"
         set_mode("APPROVAL")
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -377,6 +378,14 @@ def main() -> int:
     if isinstance(mode, dict):
         start_mode = str(mode.get("mode"))
     say(f"  mode at start      {start_mode} (restored at the end)")
+    if start_mode == "AUTONOMOUS":
+        # Acts 1 and 3 set it and put it back in a `finally`, which a killed
+        # run never reaches. Restoring it "as found" would keep it that way.
+        say("  REFUSING: the API is already in AUTONOMOUS, most likely left there")
+        say("  by a run that was killed. LOW repairs would run with nobody asked,")
+        say("  and this script would put that mode back at the end. Set APPROVAL")
+        say("  in the console, then start again.")
+        return 1
     live = corpus()
     say(f"  corpus             {live}")
     if live != EXPECTED_CORPUS:
@@ -452,7 +461,10 @@ def main() -> int:
             acts.append(act4_unknown(client))
             say(f"    {acts[-1].detail}")
     finally:
-        set_mode(start_mode)
+        mode_back = set_mode(start_mode) == start_mode
+        if not mode_back:
+            say(f"  WARNING: the mode was NOT put back to {start_mode}. Check it "
+                f"in the console: it may still be AUTONOMOUS.")
 
     say("")
     say("=" * 78)
@@ -471,7 +483,7 @@ def main() -> int:
     post = corpus()
     healthy = client.is_healthy()
     say(f"  corpus {live} -> {post}   target healthy: {healthy}")
-    good = all(a.passed for a in acts) and post == live and healthy
+    good = all(a.passed for a in acts) and post == live and healthy and mode_back
     say("")
     say(f"  {args.name}: {'CLEAN' if good else 'NOT CLEAN'}")
     if good:

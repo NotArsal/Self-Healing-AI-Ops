@@ -66,6 +66,7 @@ from harness.faults.f01_endpoint_outage import F01EndpointOutage  # noqa: E402
 from harness.faults.f06_retrieval_collapse import F06RetrievalCollapse  # noqa: E402
 from harness.faults.f07_prompt_regression import F07PromptRegression  # noqa: E402
 from harness.faults.f08_config_regression import F08ConfigRegression  # noqa: E402
+from harness.kavach_baseline import wait_terminal  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
 from kavach.onboarding.manifest import load as load_manifest  # noqa: E402
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
@@ -169,6 +170,33 @@ def ask(prompt: str) -> str:
         ) from None
 
 
+def score_kavach(run: Run) -> None:
+    """Kavach's verdict on this incident, once it has one.
+
+    It was read once with no wait, so a person who finished first had an
+    unfinished run saved as `kavach_correct: false`. Unfinished stays None.
+    """
+    say("  waiting for Kavach's own cycle to finish...")
+    try:
+        inc = wait_terminal(run.kavach_incident_id)
+    except TimeoutError as exc:
+        run.kavach_status = "UNFINISHED"
+        say(f"  kavach not scored: {exc}")
+        return
+    run.kavach_status = str(inc.get("status", ""))
+    run.kavach_fault_class = str(inc.get("fault_class") or "")
+    run.kavach_correct = run.kavach_fault_class == run.fault_class
+    diag = ((inc.get("rca") or {}).get("diagnosis") or {})
+    conf = diag.get("confidence")
+    run.kavach_confidence = float(conf) if conf is not None else None
+
+
+def kavach_verdict(run: Run) -> str:
+    if run.kavach_correct is None:
+        return "not scored"
+    return "correct" if run.kavach_correct else "wrong"
+
+
 def one_run(client: TargetClient, operator: str, rng: random.Random) -> Run:
     catalogue = build_catalogue(client)
     fault_class = rng.choice(sorted(catalogue))
@@ -239,6 +267,10 @@ def one_run(client: TargetClient, operator: str, rng: random.Random) -> Run:
                     say(f"          {c.case_id} "
                         f"{'PASS' if c.passed else 'FAIL'} "
                         f"keyword={c.keyword_present} grounded={c.sources_block}")
+        # Before the revert, so an operator who gave up does not have the
+        # fault removed from under Kavach's diagnosis.
+        if run.kavach_incident_id:
+            score_kavach(run)
     finally:
         say("")
         say(f"  the fault was {fault_class}. Reverting whatever is left.")
@@ -250,19 +282,9 @@ def one_run(client: TargetClient, operator: str, rng: random.Random) -> Run:
         run.corpus_after = corpus()
 
     if run.kavach_incident_id:
-        code, inc = api("/v1/incidents/" + run.kavach_incident_id)
-        if code == 200 and isinstance(inc, dict):
-            run.kavach_status = str(inc.get("status", ""))
-            run.kavach_fault_class = str(inc.get("fault_class") or "")
-            run.kavach_correct = run.kavach_fault_class == fault_class
-            diag = ((inc.get("rca") or {}).get("diagnosis") or {})
-            conf = diag.get("confidence")
-            run.kavach_confidence = float(conf) if conf is not None else None
-            say(f"  kavach (SIMULATION) said {run.kavach_fault_class or 'nothing'} "
-                f"/ {run.kavach_status}, confidence {run.kavach_confidence}  "
-                f"{'CORRECT' if run.kavach_correct else 'wrong'}")
-        else:
-            say(f"  kavach verdict unreadable ({code})")
+        say(f"  kavach (SIMULATION) said {run.kavach_fault_class or 'nothing'} "
+            f"/ {run.kavach_status}, confidence {run.kavach_confidence}  "
+            f"{kavach_verdict(run)}")
 
     verdict = ask(f"  was '{run.operator_diagnosis}' the right cause "
                   f"for {fault_class}? [y/n/skip]> ").lower()
@@ -347,7 +369,7 @@ def main() -> int:
         say(f"  {r.fault_class}  MTTD {r.mttd_s}s  diagnosis {r.diagnosis_s}s  "
             f"MTTR {mttr}  human_correct={r.diagnosis_correct}  "
             f"kavach={r.kavach_fault_class or '-'} "
-            f"({'correct' if r.kavach_correct else 'wrong'})")
+            f"({kavach_verdict(r)})")
     resolved = [r for r in runs if r.verified]
     say("")
     say(f"  verified resolutions {len(resolved)}/{len(runs)}")

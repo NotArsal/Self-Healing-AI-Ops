@@ -28,6 +28,7 @@ $compose = @("compose", "--env-file", (Join-Path $root ".env"),
 
 function Invoke-Step([string]$Label, [scriptblock]$Block) {
     Write-Host "==> $Label" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 1   # a tool that is not installed never sets it
     & $Block
     if ($LASTEXITCODE -ne 0) {
         Write-Host "$Label FAILED (exit $LASTEXITCODE)" -ForegroundColor Red
@@ -37,6 +38,7 @@ function Invoke-Step([string]$Label, [scriptblock]$Block) {
 
 function Invoke-InConsole([string]$Label, [string[]]$PnpmArgs) {
     Write-Host "==> $Label" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 1
     Push-Location $console
     try { pnpm @PnpmArgs } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) {
@@ -102,10 +104,11 @@ switch ($Target) {
 
     "check" {
         # gen-client first, so types checks the console against a fresh client.
-        & $PSCommandPath gen-client
-        & $PSCommandPath lint
-        & $PSCommandPath types
-        & $PSCommandPath test
+        # An `exit` in a child script ends only that child, so each is checked.
+        foreach ($step in "gen-client", "lint", "types", "test") {
+            & $PSCommandPath $step
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
         Write-Host "check: OK" -ForegroundColor Green
     }
 

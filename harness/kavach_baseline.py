@@ -39,7 +39,6 @@ the report should say so rather than quoting it as wall-clock recovery.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import statistics
@@ -124,6 +123,43 @@ def promql(query: str) -> float | None:
 def corpus() -> dict[str, float | None]:
     return {"chunks": promql("ragapp_corpus_chunks"),
             "files": promql("ragapp_corpus_files")}
+
+
+def target_state(client: TargetClient) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Every setting and every prompt digest the target reports."""
+    return (dict(client.settings()),
+            dict((client.config().get("prompt_version") or {}).get("files") or {}))
+
+
+class StartStateChangedError(RuntimeError):
+    """The target is not in the state the session started from."""
+
+
+def refuse_drift(start: tuple[dict[str, Any], dict[str, Any]] | None,
+                 now: tuple[dict[str, Any], dict[str, Any]]) -> None:
+    """Stop the session when a run would start from a different target.
+
+    Each run restores the state IT started from, so a fault left behind by a
+    failed revert became the next run's "clean" state.
+    """
+    if start is None or now == start:
+        return
+    moved = {k: (a.get(k), b.get(k)) for a, b in zip(start, now, strict=True)
+             for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
+    raise StartStateChangedError(
+        f"the target no longer matches the state this session started from: {moved}")
+
+
+# permit()'s two rate limits, as its refusal names them (`safety/engine.py`).
+LIMITER_CHECKS = ("blast_radius:", "circuit_breaker:")
+
+
+def limiter_refusal(inc: dict[str, Any]) -> str:
+    """permit()'s words when a rate limit stopped this run, else empty.
+
+    Such a run measured the limiter's earlier use, not the fault."""
+    reason = str(inc.get("escalation_reason") or "")
+    return reason[:160] if any(c in reason for c in LIMITER_CHECKS) else ""
 
 
 def prompts_dir() -> Path:
@@ -260,6 +296,11 @@ def drain(client: TargetClient, max_rounds: int = 40) -> tuple[bool, float]:
     because it mirrors a declared `window_s: 600` in the target manifest,
     which `kept_chunks_mean` does not, so shortening it would be a spec
     change rather than a detector-local fix.
+
+    A READING THAT IS MISSING IS NOT A HEALTHY ONE. Each signal may honestly
+    be None when it has no traffic, so with Prometheus down all four were None
+    and this returned "drained". The corpus gauge always exists, so it must
+    be readable before any of the four is believed.
     """
     t = Thresholds()
     t0 = time.time()
@@ -281,7 +322,8 @@ def drain(client: TargetClient, max_rounds: int = 40) -> tuple[bool, float]:
         errors_ok = errors is None or errors < FRAME_ERROR_RATIO_CEILING
         # Half the detector's floor, which is 2 x the declared SLO.
         latency_ok = gen_p95 is None or gen_p95 < F02Thresholds().p95_floor_s / 2
-        if kept_ok and empty_ok and errors_ok and latency_ok:
+        readable = corpus()["chunks"] is not None
+        if readable and kept_ok and empty_ok and errors_ok and latency_ok:
             return True, round(time.time() - t0, 1)
     return False, round(time.time() - t0, 1)
 
@@ -365,11 +407,13 @@ class Measurement:
     # A run that leaves the system dirty poisons every run after it, so this
     # is recorded per measurement rather than hoped for.
     # Set when permit() refused for a reason that is about the HARNESS
-    # rather than the fault - the blast-radius limiter counting this run's
-    # own earlier incidents. A measurement blocked by rate limiting measured
-    # the rate limiter, not the thing it claims to.
+    # rather than the fault - a rate limit counting earlier incidents. A
+    # measurement blocked by rate limiting measured the rate limiter, not the
+    # thing it claims to.
     blocked_by_safety: str = ""
-    state_clean: bool = True
+    # None until the restore has been compared. It defaulted to True, so a
+    # restore nobody could check was recorded as clean.
+    state_clean: bool | None = None
     restored: dict[str, Any] = field(default_factory=dict)
     error: str = ""
 
@@ -385,7 +429,8 @@ class Measurement:
                 + (f"  {self.error[:60]}" if self.error else ""))
 
 
-def measure(client: TargetClient, fault_class: str, rca: bool) -> Measurement:
+def measure(client: TargetClient, fault_class: str, rca: bool,
+            start: tuple[dict[str, Any], dict[str, Any]] | None = None) -> Measurement:
     m = Measurement(fault_class=fault_class, rca=rca)
     # Before anything: the previous class's samples must be out of the
     # windows, or two detectors claim and the loop correctly refuses.
@@ -408,8 +453,8 @@ def measure(client: TargetClient, fault_class: str, rca: bool) -> Measurement:
     # So the harness no longer asks the injector what the pre-state was. It
     # reads it, restores it, and VERIFIES the restore - a measurement that
     # silently starts from the wrong state is worse than one that fails.
-    pre_settings = dict(client.settings())
-    pre_prompts = dict((client.config().get("prompt_version") or {}).get("files") or {})
+    pre_settings, pre_prompts = target_state(client)
+    refuse_drift(start, (pre_settings, pre_prompts))
 
     fault = build(fault_class, client)
     try:
@@ -454,8 +499,8 @@ def measure(client: TargetClient, fault_class: str, rca: bool) -> Measurement:
             m.status = str(inc.get("status", ""))
         if m.status == "RESOLVED":
             m.resolve_s = round(time.time() - t0, 1)
-        elif "blast_radius" in str(inc.get("escalation_reason") or ""):
-            m.blocked_by_safety = str(inc.get("escalation_reason"))[:160]
+        else:
+            m.blocked_by_safety = limiter_refusal(inc)
     except Exception as exc:
         m.error = f"{type(exc).__name__}: {exc}"
     finally:
@@ -465,16 +510,14 @@ def measure(client: TargetClient, fault_class: str, rca: bool) -> Measurement:
             m.error = (m.error + f" | revert failed: {exc}").strip(" |")
         # Restore every setting the repair or the injector moved, from the
         # pre-state THIS function captured, then check it actually took.
-        with contextlib.suppress(Exception):
+        try:
             live = client.settings()
             drifted = {k: v for k, v in pre_settings.items()
                        if k in live and live[k] != v}
             if drifted:
                 client.apply_settings(drifted)
                 m.restored = drifted
-            after = client.settings()
-            after_prompts = dict(
-                (client.config().get("prompt_version") or {}).get("files") or {})
+            after, after_prompts = target_state(client)
             m.state_clean = (after == pre_settings
                              and after_prompts == pre_prompts)
             if not m.state_clean:
@@ -483,6 +526,8 @@ def measure(client: TargetClient, fault_class: str, rca: bool) -> Measurement:
                          if after.get(k) != pre_settings.get(k)}
                 m.error = (m.error
                            + f" | STATE NOT RESTORED: {still}").strip(" |")
+        except Exception as exc:
+            m.error = (m.error + f" | restore failed: {exc}").strip(" |")
     return m
 
 
@@ -535,16 +580,19 @@ def main() -> int:
     say("")
 
     rep = Report(at=datetime.now(UTC).isoformat(timespec="seconds"))
+    start = target_state(client)
     try:
         for rep_no in range(1, args.reps + 1):
             arms = [a.strip() for a in args.arms.split(",") if a.strip()]
             for fc in classes:
                 for rca in [a == "llm" for a in arms]:
-                    m = measure(client, fc, rca)
+                    m = measure(client, fc, rca, start)
                     rep.measurements.append(m)
                     say(m.line())
             if args.reps > 1:
                 say(f"  --- repetition {rep_no} done ---")
+    except StartStateChangedError as exc:
+        say(f"  STOPPING: {exc}")
     finally:
         if start_mode and start_mode != "APPROVAL":
             api("/v1/mode", "PUT", {"mode": start_mode})
@@ -582,7 +630,7 @@ def main() -> int:
     if blocked:
         say("")
         say(f"  {len(blocked)} measurement(s) were REFUSED BY permit()'s "
-            f"blast-radius limiter, not by anything about the fault:")
+            f"rate limits, not by anything about the fault:")
         for m in blocked:
             say(f"    {m.fault_class} {'LLM' if m.rca else 'det'}: "
                 f"{m.blocked_by_safety}")
@@ -619,6 +667,10 @@ def main() -> int:
         {"at": rep.at, "measurements": [asdict(m) for m in rep.measurements]},
         indent=2, default=str) + "\n", encoding="utf-8")
     say(f"  artifact {out}")
+    usable = [m for m in rep.measurements if not m.error and not m.blocked_by_safety]
+    if not usable:
+        say("  INVALID: no usable measurement, so there is no result.")
+        return 1
     return 0
 
 
