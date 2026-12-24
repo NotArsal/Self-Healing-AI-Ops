@@ -1,0 +1,175 @@
+"""Smaller faults found by the system audit of 2026-12-24, one test each."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from kavach import loop
+from kavach.api import routes
+from kavach.api.events import EventBus
+from kavach.db.store import IncidentStore
+from kavach.executor.adapters import docker as docker_adapter
+from kavach.llm import providers
+from kavach.llm.client import LlmError, LlmResponse
+from kavach.rca import evidence
+
+
+def test_a_failed_question_never_leaves_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The target logs the question again when answering it fails. That line
+    matches the "Failed" signal, so it went to the cloud model as evidence."""
+    raw = ("2026-11-17 13:51:05,300 [ERROR] main: Failed to answer question "
+           "'What is my diagnosis?': Cannot connect\n"
+           "RuntimeError: Cannot connect to LLM endpoint")
+    monkeypatch.setattr(docker_adapter, "container_logs", lambda *_a, **_k: raw)
+    for lines in (evidence.target_log_lines(), evidence._recent_logs("rag_backend")):
+        assert lines == ["RuntimeError: Cannot connect to LLM endpoint"]
+
+
+@pytest.mark.parametrize("raw", ["", '{"fault_class": "F0'])
+def test_an_unusable_reply_from_the_primary_asks_the_backup(raw: str) -> None:
+    class Model:
+        def __init__(self, name: str, reply: str) -> None:
+            self.model, self.reply = name, reply
+
+        def available(self) -> bool:
+            return True
+
+        def structured(self, system: str, user: str, schema: dict[str, Any],
+                       temperature: float = 0.0) -> LlmResponse:
+            return LlmResponse(raw=self.reply, model=self.model, latency_s=0.1,
+                               provider=self.model)
+
+    good = Model("backup", '{"fault_class": "F06"}')
+    r = providers.BackupClient(Model("primary", raw), good).structured("s", "u", {})
+    assert r.provider == "backup"
+    with pytest.raises(LlmError, match=r"primary failed.*backup failed"):
+        providers.BackupClient(Model("primary", raw), Model("b", raw)).structured("s", "u", {})
+
+
+def test_publishing_to_a_closed_event_loop_is_not_an_error() -> None:
+    """At shutdown the error overwrote a finished run's stored result."""
+    closed = asyncio.new_event_loop()
+    closed.close()
+    EventBus().publish_threadsafe(closed, "resolve", "ok", "done")
+
+
+@pytest.mark.asyncio
+async def test_an_event_published_during_the_replay_is_not_lost() -> None:
+    bus = EventBus()
+    bus.publish("detect", "ok", "first")
+    bus.publish("detect", "ok", "second")
+    stream = bus.subscribe(replay=True)
+    got = [(await anext(stream))["message"]]
+    bus.publish("resolve", "ok", "during")      # the socket is still sending
+    got += [(await anext(stream))["message"], (await anext(stream))["message"]]
+    assert got == ["first", "second", "during"]
+    await stream.aclose()
+    assert bus.subscriber_count == 0
+
+
+def test_a_docker_timeout_is_a_docker_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SDK lets the HTTP library's own timeout through. It is not a
+    DockerException, so a restart that may have stopped the container was
+    recorded as a run that never got there."""
+    from requests.exceptions import ReadTimeout
+
+    class Container:
+        id, status = "c1", "running"
+        labels = {"com.docker.compose.project": "target_rag-app",  # noqa: RUF012
+                  "com.docker.compose.service": "db"}
+
+        def restart(self, timeout: int) -> None:
+            raise ReadTimeout("read timed out")
+
+    def client(get: Any) -> Any:
+        return SimpleNamespace(containers=SimpleNamespace(get=get), close=lambda: None)
+
+    def slow(_name: str) -> Any:
+        raise ReadTimeout("read timed out")
+
+    def restart() -> None:
+        docker_adapter.restart_target_container("rag_db", "target_rag-app", "db", "c1")
+
+    monkeypatch.setattr("docker.from_env", lambda: client(lambda _n: Container()))
+    with pytest.raises(docker_adapter.PartialRestartError, match="timed out"):
+        restart()
+    monkeypatch.setattr("docker.from_env", lambda: client(slow))
+    with pytest.raises(docker_adapter.DockerAdapterError, match="timed out"):
+        docker_adapter.target_container_state("rag_db")
+
+    def no_docker() -> Any:
+        raise ReadTimeout("read timed out")
+
+    monkeypatch.setattr("docker.from_env", no_docker)
+    with pytest.raises(docker_adapter.DockerAdapterError) as refused:
+        restart()
+    assert not isinstance(refused.value, docker_adapter.PartialRestartError)
+
+
+@pytest.mark.asyncio
+async def test_the_log_page_reads_the_active_targets_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    def logs(container: str, tail: int = 60) -> str:
+        asked.append(container)
+        return ""
+
+    monkeypatch.setattr(docker_adapter, "container_logs", logs)
+
+    def runner(manifest: Any) -> Any:
+        return SimpleNamespace(manifest=manifest)
+
+    def unreadable() -> Any:
+        raise OSError("no manifest")
+
+    spec = SimpleNamespace(evidence=SimpleNamespace(log_container="lightrag"))
+    await routes.target_logs(runner(lambda: spec))
+    await routes.target_logs(runner(lambda: SimpleNamespace(evidence=None)))
+    await routes.target_logs(runner(unreadable))
+    assert asked == ["lightrag", "rag_backend", "rag_backend"]
+
+
+def test_an_old_action_record_without_every_field_still_opens() -> None:
+    """INC-20261210-105616 answered 500: its row predates `idempotency_key`."""
+    inc = loop.Incident(incident_id="INC-1", project="simple-rag", action={
+        "incident_id": "INC-1", "action": "restart_container", "risk_tier": "MEDIUM",
+        "requested_settings": {}, "inverse_settings": {}})
+    out = routes.incident_out(inc)
+    assert out.action is not None and out.action.idempotency_key == ""
+
+
+@pytest.mark.asyncio
+async def test_a_slow_database_does_not_stop_the_event_loop() -> None:
+    """These reads ran on the event loop, so a hung Postgres froze /healthz,
+    the live feed and the automatic checks with them."""
+    threads: list[int] = []
+
+    def slow(result: Any) -> Any:
+        def read(*_a: Any, **_k: Any) -> Any:
+            threads.append(threading.get_ident())
+            return result
+        return read
+
+    runner: Any = SimpleNamespace(
+        history=slow([]), find=slow(loop.Incident(incident_id="INC-1", project="p")),
+        awaiting=lambda: [], store=SimpleNamespace(events=slow([]), runbooks=slow([])))
+    await routes.list_incidents(runner)
+    await routes.get_incident("INC-1", runner)
+    await routes.incident_events("INC-1", runner)
+    await routes.list_runbooks(runner)
+    await routes.llm_calls(runner)
+    assert len(threads) == 5 and threading.get_ident() not in threads
+
+
+def test_a_database_that_stopped_answering_is_not_zero_incidents() -> None:
+    store = IncidentStore("postgresql+psycopg://nobody@127.0.0.1:1/none", connect_timeout=1)
+    assert store.init(create=False) is True      # connects lazily, so this "worked"
+    assert store.fleet_metrics()["available"] is False
+    assert store.unavailable_reason, "and says why"

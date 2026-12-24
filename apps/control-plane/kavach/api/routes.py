@@ -160,7 +160,9 @@ def incident_out(inc: loop.Incident, parked: bool = False) -> s.IncidentOut:
         detection=_detection(inc.detection),
         rca=_rca(inc.rca),
         decision=_decision(inc.decision),
-        action=s.ActionOut.model_validate(inc.action) if inc.action else None,
+        # The oldest container restarts were stored without a key.
+        action=(s.ActionOut.model_validate({"idempotency_key": "", **inc.action})
+                if inc.action else None),
         unwind=s.UnwindOut.model_validate(inc.unwind) if inc.unwind else None,
         awaiting_approval=parked and inc.status is loop.IncidentStatus.AWAITING,
         verification=_verification(inc.verification),
@@ -437,7 +439,9 @@ async def list_incidents(
 ) -> list[s.IncidentSummary]:
     """Newest first. 50 by default, the operations screen's history; the
     history page asks for more (up to 1000)."""
-    return [incident_summary(i) for i in runner.history(limit)]
+    # Off the event loop, like every store read below: a database that hangs
+    # must not freeze /healthz, the live feed and the automatic checks.
+    return [incident_summary(i) for i in await asyncio.to_thread(runner.history, limit)]
 
 
 @router.get("/incidents/{incident_id}", response_model=s.IncidentOut)
@@ -445,7 +449,7 @@ async def get_incident(
     incident_id: str,
     runner: Annotated[LoopRunner, Depends(get_runner)],
 ) -> s.IncidentOut:
-    inc = runner.find(incident_id)
+    inc = await asyncio.to_thread(runner.find, incident_id)
     if inc is None:
         raise HTTPException(status_code=404, detail=f"no incident {incident_id}")
     return incident_out(inc, parked=incident_id in runner.awaiting())
@@ -462,7 +466,8 @@ async def incident_events(
     after every restart. Empty here means the store is down or the incident
     ran before events were stored (2026-11-13).
     """
-    return [s.EventOut.model_validate(e) for e in runner.store.events(incident_id)]
+    rows = await asyncio.to_thread(runner.store.events, incident_id)
+    return [s.EventOut.model_validate(e) for e in rows]
 
 
 @router.post("/loop/run", response_model=s.RunStarted, status_code=202)
@@ -640,7 +645,7 @@ async def promote_episode(
 async def list_runbooks(
     runner: Annotated[LoopRunner, Depends(get_runner)],
 ) -> list[s.RunbookOut]:
-    return [s.RunbookOut(**rb) for rb in runner.store.runbooks()]
+    return [s.RunbookOut(**rb) for rb in await asyncio.to_thread(runner.store.runbooks)]
 
 
 @router.post("/runbooks/{runbook_id}/demote", status_code=204)
@@ -686,11 +691,24 @@ async def logs(level: str = "", limit: int = 200) -> list[s.LogOut]:
 
 
 @router.get("/target-logs", response_model=list[str])
-async def target_logs(limit: Annotated[int, Query(ge=1, le=1000)] = 300) -> list[str]:
+async def target_logs(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+    limit: Annotated[int, Query(ge=1, le=1000)] = 300,
+) -> list[str]:
     """The target app's recent log lines, newest first, with users' questions
     and answers removed (ADR 0031). Read-only; empty when Docker cannot be
     reached, which is a thinner view, not an error."""
-    return await asyncio.to_thread(evidence.target_log_lines, tail=limit)
+    def read() -> list[str]:
+        # The container the RCA evidence reads (ADR 0038), so the page shows
+        # the app under management and not whichever one came first.
+        try:
+            spec = runner.manifest().evidence
+        except Exception:
+            spec = None
+        return evidence.target_log_lines(
+            spec.log_container if spec else "rag_backend", tail=limit)
+
+    return await asyncio.to_thread(read)
 
 
 @router.get("/llm-calls", response_model=list[s.LlmCallOut])
@@ -710,7 +728,7 @@ async def llm_calls(
     artifact by hand to keep them (`harness/dump_diagnoses.py`).
     """
     out: list[s.LlmCallOut] = []
-    for inc in runner.history(limit):
+    for inc in await asyncio.to_thread(runner.history, limit):
         rca = inc.rca or {}
         if not rca:
             continue
@@ -812,13 +830,8 @@ async def events_ws(websocket: WebSocket) -> None:
     `GET /v1/events`, so the generated client still types the payload.
     """
     await websocket.accept()
-    # Subscribe BEFORE replaying, so a stage that completes mid-replay is
-    # queued rather than lost. The client de-duplicates on `seq`, so the
-    # overlap between the buffer and the queue is harmless.
-    stream = bus.subscribe()
+    stream = bus.subscribe(replay=True)
     try:
-        for event in bus.replay():
-            await websocket.send_text(json.dumps(event))
         async for event in stream:
             await websocket.send_text(json.dumps(event))
     except WebSocketDisconnect:

@@ -122,7 +122,8 @@ LOG_SIGNAL = re.compile(
     r"|expansion queries|Failed",
 )
 USER_CONTENT = re.compile(
-    r"Received chat question|Generated Queries for expansion|answer=|question=",
+    r"Received chat question|Failed to answer question|Generated Queries for expansion"
+    r"|answer=|question=",
 )
 
 

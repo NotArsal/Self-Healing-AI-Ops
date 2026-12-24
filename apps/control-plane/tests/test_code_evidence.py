@@ -121,7 +121,8 @@ def test_the_rca_stage_shows_the_model_the_declared_code(
 
     runner = LoopRunner(Settings(kavach_root=str(repo), target_source_path=str(repo)))
     monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
-        evidence=None, services=[], baseline=None, source_files=FILES))
+        evidence=None, services=[], baseline=None, source_files=FILES,
+        confidence_threshold=0.75))
     monkeypatch.setattr(runner, "baseline", lambda: (0.35, "test"))
     monkeypatch.setattr(runner, "baseline_doc", lambda: {})
     monkeypatch.setattr(runner.store, "episodes", lambda: [])

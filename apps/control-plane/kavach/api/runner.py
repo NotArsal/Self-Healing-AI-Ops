@@ -826,7 +826,7 @@ class LoopRunner:
                     + (f"; {len(code)} code excerpt(s): "
                        + ", ".join(i.name for i in code) if code else ""))
             return diagnose(
-                frame, detection, s.confidence_threshold, llm=llm,
+                frame, detection, manifest.confidence_threshold, llm=llm,
                 declared_services=services, prompt_path=prompt_path,
             )
 
@@ -1171,6 +1171,14 @@ class LoopRunner:
         if inc.status is not loop.IncidentStatus.ESCALATED:
             raise ValueError(f"{incident_id} is {inc.status}, not ESCALATED; "
                              f"only an escalated incident is a human's to resolve")
+        if not worked:
+            # Its runbook would go on being proposed on the strength of a fix
+            # a person now says did not work.
+            active = [rb["id"] for rb in self.store.runbooks()
+                      if rb.get("active") and rb.get("incident_id") == incident_id]
+            if active:
+                raise ValueError(f"{incident_id} is the source of active runbook "
+                                 f"{active[0]}; demote that runbook first")
         evidence = (inc.rca or {}).get("evidence") or []
         items = evidence.get("items") or [] if isinstance(evidence, dict) else evidence
         fp = fingerprint(items)
