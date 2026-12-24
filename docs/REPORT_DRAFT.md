@@ -2741,7 +2741,8 @@ either in a write to a live system or a refusal to make one.
     a precedent, 0.8 for a runbook) are guesses from three data points and must
     not be reported as tuned.
 
-18. **Put the live ownership check in `permit()`** (`ARCHITECTURE.md` §6.3).
+18. ~~**Put the live ownership check in `permit()`**~~ **Done 2026-12-12, ADR 0043.** The text below
+    describes the gap as it was.
     Today `permit()` step 1 compares the plan's compose project with the
     manifest's, which is the same value, so it cannot fail. The real label and
     instance checks run in the restart action and the Docker adapter. Designed;

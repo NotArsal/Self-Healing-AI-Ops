@@ -765,6 +765,9 @@ def run_once(
             service=inc.service or "",
             fault_class=inc.fault_class or "",
             params=dict(getattr(action, "target_settings", {}) or {}),
+            # The container the action will touch, so permit() can read its
+            # labels from Docker itself (§6.3). Empty for non-container actions.
+            container=str(getattr(action, "container", "") or ""),
             compose_project=policy.compose_project,
             has_inverse=bool(getattr(action, "inverse_settings", None)),
             # A runbook plan is the human's promoted decision, not the model's:
