@@ -58,7 +58,9 @@ export function reachedStages(
     if (incidentId && event.incident_id && event.incident_id !== incidentId) continue;
     const stage = ringStage(event.stage);
     if (!stage) continue;
-    reached.add(stage);
+    // An undo turns the ring on the verify tick, but it is not a verification:
+    // a write that failed is undone before anything was verified.
+    if (event.stage !== "rollback") reached.add(stage);
     if (event.status === "failed") failedStages.add(event.stage);
     if (event.status === "ok") failedStages.delete(event.stage);
     // In flight from a stage's `started` to its own `ok`, not to the next line:

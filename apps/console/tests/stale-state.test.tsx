@@ -289,6 +289,21 @@ describe("incident list and detail (M44)", () => {
     await act(async () => older.resolve({ data: undefined, error: { message: "late" } }));
     expect(result.current.error).toBe("");
   });
+
+  it("does not let an older reply clear the error of a newer failed read", async () => {
+    const { result } = renderHook(() => useIncidents(""));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+
+    const older = deferred();
+    routes["/v1/incidents"] = () => older.promise;
+    act(() => result.current.refresh());
+    routes["/v1/incidents"] = down;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).not.toBe(""));
+
+    await act(async () => older.resolve({ data: [row("INC-1", "RUNNING")] }));
+    expect(result.current.error).not.toBe("");
+  });
 });
 
 describe("Check status on two notices (M46)", () => {
@@ -378,6 +393,14 @@ describe("the loop ring (M49)", () => {
     );
     expect([...undone.failed]).toEqual(["verify"]);
     expect(undone.inFlight).toBe(false);
+  });
+
+  it("does not light verify for an undo when nothing was verified", () => {
+    const { reached } = reachedStages(
+      [event(1, "repair", "failed"), event(2, "rollback", "ok")],
+      "INC-1",
+    );
+    expect(reached.has("verify")).toBe(false);
   });
 
   it("turns while a rollback runs, and while a repair runs past its gate line", () => {

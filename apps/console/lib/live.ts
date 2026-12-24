@@ -497,13 +497,13 @@ export function useIncidents(selectedId: string): {
       const { data, error: err } = await api.GET("/v1/incidents", {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       });
-      // A newer request has already answered: this reply is older news.
+      // A newer request has already answered, or failed: this is older news.
       if (seq < listApplied.current) return true;
+      listApplied.current = seq;
       if (err || !data) {
         setError(unreachable);
         return false;
       }
-      listApplied.current = seq;
       setIncidents(data as Incident[]);
       setLoaded(true);
       setError("");
@@ -511,6 +511,7 @@ export function useIncidents(selectedId: string): {
       return true;
     } catch {
       if (seq < listApplied.current) return true;
+      listApplied.current = seq;
       setError(unreachable);
       return false;
     }
