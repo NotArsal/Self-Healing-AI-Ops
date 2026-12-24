@@ -204,9 +204,11 @@ def _promql(prometheus_url: str, expr: str, timeout: float = 10.0,
         # a connection dropped before the answer, or a body that is not JSON,
         # comes out as itself. After a repair that skipped the undo (ADR 0046).
         return None
+    if not isinstance(payload, dict):
+        return None
     if payload.get("status") != "success":
         return None
-    result = payload.get("data", {}).get("result", [])
+    result = (payload.get("data") or {}).get("result")
     if not result:
         return None
     try:

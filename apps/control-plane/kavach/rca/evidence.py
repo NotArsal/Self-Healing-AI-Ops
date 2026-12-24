@@ -116,6 +116,8 @@ HEALTHY_EXPECTATION: dict[str, str] = {
     "chat_error_ratio": "< 0.05 (measured healthy 0.0)",
 }
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\r")
+
 # Log lines worth showing. Anything matching USER_CONTENT is dropped first.
 LOG_SIGNAL = re.compile(
     r"Reranked|kept \d+ chunks|Cannot connect|timed out|Error|ERROR|Traceback"
@@ -125,6 +127,27 @@ USER_CONTENT = re.compile(
     r"Received chat question|Failed to answer question|Generated Queries for expansion"
     r"|answer=|question=",
 )
+# How a new log entry begins. A question may contain line breaks, so after a
+# USER_CONTENT line everything up to the next entry may still be the question.
+LOG_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d[ T]\d\d:|(?:DEBUG|INFO|WARNING|ERROR|CRITICAL):\s"
+    r"|\[\w+\]\s|Traceback \(most recent call last\)",
+)
+
+
+def _without_user_content(raw: str) -> list[str]:
+    """The log's lines, without its users' words (`AGENTS.md` rule 12)."""
+    out: list[str] = []
+    dropping = False
+    for line in raw.splitlines():
+        line = _ANSI.sub("", line)
+        if USER_CONTENT.search(line):
+            dropping = True
+        elif LOG_ENTRY.match(line):
+            dropping = False
+        if not dropping:
+            out.append(line)
+    return out
 
 
 @dataclass
@@ -217,12 +240,8 @@ def _recent_logs(container: str, tail: int = 60, keep: int = 10) -> list[str]:
     if not raw:
         return []
 
-    out: list[str] = []
-    for line in raw.splitlines():
-        if USER_CONTENT.search(line):
-            continue           # user data never reaches the prompt
-        if LOG_SIGNAL.search(line):
-            out.append(line.strip()[:220])
+    out = [line.strip()[:220] for line in _without_user_content(raw)
+           if LOG_SIGNAL.search(line)]
     return out[-keep:]
 
 
@@ -231,7 +250,6 @@ def _recent_logs(container: str, tail: int = 60, keep: int = 10) -> list[str]:
 LOG_NOISE = re.compile(
     r"GET /metrics|GET /healthz|/v1/admin/config|Batches:|^\s*$",
 )
-_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\r")
 
 
 def target_log_lines(container: str = "rag_backend", tail: int = 300) -> list[str]:
@@ -243,12 +261,8 @@ def target_log_lines(container: str = "rag_backend", tail: int = 300) -> list[st
     an operator reading the log wants context, not just the signal lines.
     """
     raw = docker_adapter.container_logs(container, tail=tail)
-    out = []
-    for line in raw.splitlines():
-        line = _ANSI.sub("", line).strip()
-        if USER_CONTENT.search(line) or LOG_NOISE.search(line):
-            continue
-        out.append(line[:300])
+    out = [line.strip()[:300] for line in _without_user_content(raw)
+           if not LOG_NOISE.search(line)]
     out.reverse()
     return out
 

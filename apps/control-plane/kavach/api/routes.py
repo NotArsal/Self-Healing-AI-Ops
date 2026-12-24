@@ -530,7 +530,13 @@ async def set_mode(
     from a compromise. The manifest remains the durable default.
     """
     runner.set_mode(body.mode)
-    return await get_mode(runner)
+    try:
+        return await get_mode(runner)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"the mode IS now {runner.mode_now()}, but the manifest could not be "
+                   f"read to report the rest: {exc}") from exc
 
 
 @router.get("/auto-check", response_model=s.AutoCheckOut)

@@ -975,7 +975,8 @@ def test_an_executed_action_keeps_its_record_when_the_audit_write_fails(
 # complete" record: no undo, no action, no word that the target had changed.
 
 
-@pytest.mark.parametrize("broken", ["config_unreadable", "audit_disk_full"])
+@pytest.mark.parametrize("broken", ["config_unreadable", "audit_disk_full",
+                                    "fast_set_crashes"])
 def test_a_check_that_cannot_run_after_the_repair_still_undoes_it(
     broken: str, fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -989,11 +990,19 @@ def test_a_check_that_cannot_run_after_the_repair_still_undoes_it(
             return dict(t._settings)
         monkeypatch.setattr(t, "settings", settings)
         q = promql_for(FakeTarget(BAD_THRESHOLD))
+    elif broken == "fast_set_crashes":
+        def ask(*_a: Any, **_k: Any) -> str:
+            if t.writes:
+                raise KeyError("answer")
+            return "I don't know"
+        monkeypatch.setattr(t, "ask", ask)
+        q = promql_for(FakeTarget(BAD_THRESHOLD))
     else:
         real = audit.append
 
+        # The disk fills right after `execute_start`: no later row is written.
         def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
-            if event == "unwind":
+            if event in ("execute_done", "unwind"):
                 raise OSError("disk full")
             row: dict[str, Any] = real(event, *a, **kw)
             return row
@@ -1100,6 +1109,61 @@ def test_a_repair_that_fails_half_way_is_undone_and_never_called_left_as_found(
         assert events[-1] == "execute_start" and charged == 0
 
 
+@pytest.mark.parametrize("why", ["never_tried", "refused"])
+def test_nothing_is_undone_when_nothing_can_have_landed(
+    why: str, fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of this branch. An operator put the value right by hand while the
+    run was under way, and Kavach's own write never happened: its "undo" then
+    wrote the faulty value back over the operator's fix, with no audit row."""
+    class Refuses(FakeTarget):
+        def apply_settings(self, settings: dict[str, Any],
+                           timeout: float = 20.0) -> dict[str, Any]:
+            if settings == {"rerank_threshold": BASELINE_THRESHOLD}:
+                self._settings["rerank_threshold"] = 0.4
+                raise TargetError("PUT config -> HTTP 422", 422)
+            return super().apply_settings(settings)
+
+    t = Refuses(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    real = gate["audit"].append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "execute_start" and why == "never_tried":
+            t._settings["rerank_threshold"] = 0.4
+            raise OSError("disk full")
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(gate["audit"], "append", append)
+    inc = run_once(t, "http://prom", fast_set, promql_for(FakeTarget(BAD_THRESHOLD)),
+                   BASELINE_THRESHOLD, approved=plan, **gate)
+    assert t.writes == [] and t._settings["rerank_threshold"] == 0.4
+    assert inc.status is IncidentStatus.ESCALATED and inc.unwind == {}
+    assert "left as found" in inc.outcome
+    assert gate["safety"].breaker.state().get("backend/F06", 0) == 0
+
+
+def test_an_answer_of_the_wrong_shape_is_a_target_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`null`, or a reply with no answer, came out as TypeError or KeyError,
+    which no caller expects from this client."""
+    import io
+
+    client = TargetClient(TargetEndpoints())
+    for body in (b"null", b"[]", b"{}"):
+        monkeypatch.setattr("urllib.request.urlopen",
+                            lambda *_a, _b=body, **_k: io.BytesIO(_b))
+        with pytest.raises(TargetError):
+            client.ask("hello")
+        if body != b"{}":
+            with pytest.raises(TargetError):
+                client.apply_settings({"max_tokens": 0})
+            assert client.is_healthy() is False
+
+
 def test_a_dropped_prometheus_connection_reads_as_no_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1114,6 +1178,10 @@ def test_a_dropped_prometheus_connection_reads_as_no_data(
         def broken(*_a: Any, _exc: Exception = exc, **_k: Any) -> Any:
             raise _exc
         monkeypatch.setattr(baseline, "_get_json", broken)
+        assert baseline._promql("http://prom", "up") is None
+    odd: Any
+    for odd in (None, [], {"status": "success", "data": None}):
+        monkeypatch.setattr(baseline, "_get_json", lambda *_a, _o=odd, **_k: _o)
         assert baseline._promql("http://prom", "up") is None
 
 

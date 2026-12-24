@@ -30,18 +30,25 @@ on the old code.
    so the undo runs and the incident is escalated with the reason.
 4. **After a failed write the target is asked.** If it still has its earlier settings, the outcome is
    "left as found". If not, or if it cannot be read, it is treated as a partial write: audited,
-   counted against the limits, and undone.
+   counted against the limits, and undone. Nothing is undone when nothing can have landed: the write
+   was never tried, or the target answered it with a 4xx. A difference is then somebody else's change.
 5. **An audit row that cannot be written after the fact does not change what happened.** The incident
-   carries the failure in its own text. Before a write the rule is unchanged: no `execute_start` row,
+   carries the failure in its own text. If the row for the repair itself (`execute_done`) cannot be
+   written, the repair is still verified, and undone if it did not work. If it did work it is kept, and
+   the incident ends ESCALATED, not RESOLVED, because the log does not record the change. Before a write the rule is unchanged: no `execute_start` row,
    no write. Mode, automatic-check, approve and reject changes are audited first and do not happen if
    the row cannot be written.
-6. **A result the store refuses is kept in memory and offered again every five seconds.** After a
+6. **A result the store refuses is kept in memory and offered again every five seconds,** up to 500 of
+   them. A refused one goes to the end of the queue, so one bad row does not hold up the rest. After a
    restart, the outcome is taken from the last stage the audit log recorded. The status stays
    ESCALATED, because the audit log alone does not hold the verification.
 7. **If the manifest cannot be read at startup** and the last mode a person set was SIMULATION or
    APPROVAL, the mode is SIMULATION until a person sets it again.
 8. **A parked plan of another project is left alone at startup.** Its approval would be for a target it
-   was never shown.
+   was never shown. The same applies when the manifest cannot be read, because the target is then
+   unknown. The plan is offered again at the next start that can read it.
+9. **Choosing the mode the manifest already sets, with no operator mode in force, changes nothing.**
+   It would hide a later edit of the manifest without showing that it does.
 
 ## Rejected
 

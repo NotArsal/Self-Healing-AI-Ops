@@ -364,6 +364,7 @@ class _FakeSession:
 
     def __init__(self, log: list[_FakeSession], fail_on: str = "") -> None:
         self.added: list[str] = []
+        self.deleted: list[str] = []
         self.commits = 0
         self.rollbacks = 0
         self.fail_on = fail_on
@@ -380,6 +381,9 @@ class _FakeSession:
 
     def flush(self) -> None:
         self.added.append("flush")
+
+    def execute(self, statement: Any) -> None:
+        self.deleted.append(statement.table.name)
 
     def merge(self, obj: Any) -> None:
         self.add(obj)
@@ -417,6 +421,8 @@ def test_an_outcome_commits_in_one_transaction_or_not_at_all(fail_on: str) -> No
         # The incident is flushed before the rows that reference it.
         assert log[0].added == ["Incident", "flush", "RiskDecision", "Hypothesis",
                                 "Hypothesis"]
+        # A commit whose reply was lost is offered again: replaced, not doubled.
+        assert log[0].deleted == ["risk_decisions", "hypotheses"]
         assert (log[0].commits, log[0].rollbacks) == (1, 0)
 
 

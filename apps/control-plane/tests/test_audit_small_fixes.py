@@ -21,13 +21,27 @@ from kavach.rca import evidence
 
 def test_a_failed_question_never_leaves_the_target(monkeypatch: pytest.MonkeyPatch) -> None:
     """The target logs the question again when answering it fails. That line
-    matches the "Failed" signal, so it went to the cloud model as evidence."""
+    matches the "Failed" signal, so it went to the cloud model as evidence. A
+    question with a line break in it kept its second line."""
     raw = ("2026-11-17 13:51:05,300 [ERROR] main: Failed to answer question "
-           "'What is my diagnosis?': Cannot connect\n"
-           "RuntimeError: Cannot connect to LLM endpoint")
+           "'I need help.\nWhat is my diagnosis?': Cannot connect\n"
+           "Traceback (most recent call last):\n"
+           "RuntimeError: Cannot connect to LLM endpoint\n"
+           "2026-11-17 13:51:06,000 [INFO] main: Received chat question: 'My\n"
+           "Error is private'\n"
+           "INFO:     172.18.0.1:50 - \"POST /v1/chat HTTP/1.1\" 500 Internal Server Error")
     monkeypatch.setattr(docker_adapter, "container_logs", lambda *_a, **_k: raw)
-    for lines in (evidence.target_log_lines(), evidence._recent_logs("rag_backend")):
-        assert lines == ["RuntimeError: Cannot connect to LLM endpoint"]
+    want = ["Traceback (most recent call last):",
+            "RuntimeError: Cannot connect to LLM endpoint",
+            'INFO:     172.18.0.1:50 - "POST /v1/chat HTTP/1.1" 500 Internal Server Error']
+    assert evidence._recent_logs("rag_backend") == want
+    assert evidence.target_log_lines() == want[::-1]
+
+
+def test_a_nul_in_a_log_line_does_not_lose_the_incident() -> None:
+    """Postgres refuses NUL in text and JSON, so the whole row was refused."""
+    from kavach.db.store import json_safe
+    assert json_safe({"items": ["a\x00b"]}) == {"items": ["ab"]}
 
 
 @pytest.mark.parametrize("raw", ["", '{"fault_class": "F0'])

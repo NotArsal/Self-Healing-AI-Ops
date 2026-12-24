@@ -199,7 +199,7 @@ def run(
         try:
             h = client.health()
             result.health_ok = h.get("status") == "ok"
-            deps = h.get("dependencies", {})
+            deps = h.get("dependencies") or {}
             result.health_detail = ", ".join(
                 f"{k}={'ok' if v.get('ok') else 'FAIL'}" for k, v in deps.items()
             )

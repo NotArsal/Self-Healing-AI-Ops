@@ -20,7 +20,12 @@ from typing import Any
 
 
 class TargetError(RuntimeError):
-    """The target could not be reached, or refused the request."""
+    """The target could not be reached, refused the request, or answered with
+    something that is not the declared shape. `status` is its HTTP code, if any."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -40,7 +45,7 @@ class TargetClient:
     def _call(
         self, url: str, method: str = "GET",
         body: dict[str, Any] | None = None, timeout: float = 30.0,
-    ) -> Any:
+    ) -> dict[str, Any]:
         headers = {"Content-Type": "application/json"}
         if self.e.admin_token:
             headers["X-Admin-Token"] = self.e.admin_token
@@ -48,11 +53,14 @@ class TargetClient:
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.load(r)
+                answer = json.load(r)
         except urllib.error.HTTPError as exc:
-            raise TargetError(f"{method} {url} -> HTTP {exc.code}") from exc
+            raise TargetError(f"{method} {url} -> HTTP {exc.code}", exc.code) from exc
         except Exception as exc:
             raise TargetError(f"{method} {url} -> {exc}") from exc
+        if not isinstance(answer, dict):
+            raise TargetError(f"{method} {url} -> not a JSON object")
+        return answer
 
     # --- read ---------------------------------------------------------------
 
@@ -70,14 +78,16 @@ class TargetClient:
         return dict(self._call(self.e.config, timeout=timeout))
 
     def settings(self) -> dict[str, Any]:
-        return dict(self.config().get("settings", {}))
+        return dict(self.config().get("settings") or {})
 
     def config_hash(self) -> str:
         return str(self.config().get("config_hash", ""))
 
     def ask(self, question: str, timeout: float = 240.0) -> str:
-        return str(self._call(self.e.chat, "POST", {"question": question},
-                              timeout=timeout)["answer"])
+        reply = self._call(self.e.chat, "POST", {"question": question}, timeout=timeout)
+        if "answer" not in reply:
+            raise TargetError(f"POST {self.e.chat} -> no answer in the reply")
+        return str(reply["answer"])
 
     # --- write --------------------------------------------------------------
 

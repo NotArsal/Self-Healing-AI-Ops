@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -50,15 +50,18 @@ def _as_dt(value: Any) -> datetime | None:
 
 
 def json_safe(value: Any) -> Any:
-    """`value` with every NaN and infinity replaced by None.
+    """`value` with every NaN and infinity replaced by None, and NUL removed.
 
     Postgres JSON has no NaN, and Prometheus answers a 0/0 rate with "NaN",
     which `_promql` turns into float("nan"). One such metric in an incident's
     detection made Postgres refuse the whole row, so the finished result was
     never saved and the store kept the run's first status (DETECTED) for good.
     Found 2026-11-13 from the store's own "write failed" log line. None is
-    what the rest of the system already means by "no value".
+    what the rest of the system already means by "no value". Postgres takes no
+    NUL character in text or JSON either, and a log line can hold one.
     """
+    if isinstance(value, str):
+        return value.replace("\x00", "")
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
@@ -89,6 +92,7 @@ def sync_url(url: str) -> str:
 def _write_incident(session: Session, record: dict[str, Any]) -> bool:
     """Upsert the incident row inside the caller's transaction. False when the
     record has no id, so there is nothing to write."""
+    record = json_safe(record)
     incident_id = str(record.get("incident_id") or "")
     if not incident_id:
         return False
@@ -110,7 +114,7 @@ def _write_incident(session: Session, record: dict[str, Any]) -> bool:
     row.outcome = str(record.get("outcome") or "")
     row.escalation_reason = str(record.get("escalation_reason") or "")
     row.mttr_seconds = (resolved - detected).total_seconds() if detected and resolved else None
-    row.payload = json_safe(record)
+    row.payload = record
     return True
 
 
@@ -224,6 +228,10 @@ class IncidentStore:
             # otherwise insert a Hypothesis before the incident it points to,
             # and the whole outcome rolls back on the foreign key.
             session.flush()
+            # Replaced, not added to: a commit whose reply was lost is offered
+            # again, and these rows have no key of their own to collide on.
+            for table in (RiskDecision, Hypothesis):
+                session.execute(delete(table).where(table.incident_id == incident_id))
             if decision:
                 session.add(RiskDecision(
                     incident_id=incident_id,

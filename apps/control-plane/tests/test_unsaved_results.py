@@ -126,6 +126,64 @@ def test_a_retry_never_puts_an_older_record_back(tmp_path: Path) -> None:
     assert store.rows["INC-1"]["status"] == "RESOLVED"
 
 
+def test_a_row_the_store_never_takes_does_not_hold_up_the_rest(tmp_path: Path) -> None:
+    runner, store = flaky(tmp_path)
+    store.up = False
+    for name in ("INC-BAD", "INC-GOOD"):
+        runner._remember(loop.Incident(incident_id=name, project="simple-rag"))
+    store.up = True
+    real = store.save
+
+    def picky(record: dict[str, Any]) -> bool:
+        return record["incident_id"] != "INC-BAD" and real(record)
+
+    store.save = picky  # type: ignore[method-assign]
+    runner.retry_unsaved()
+    runner.retry_unsaved()
+    assert "INC-GOOD" in store.rows and list(runner._unsaved) == ["INC-BAD"]
+
+
+def test_a_write_that_hangs_does_not_stop_the_event_loop(tmp_path: Path) -> None:
+    """`_remember` runs on the event loop. Behind a hung write it froze every
+    request, SIMULATION included. The incident is queued instead."""
+    runner, store = flaky(tmp_path)
+    inc = loop.Incident(incident_id="INC-1", project="simple-rag")
+    with runner._save_lock:                 # another write is in the store now
+        runner._remember(inc)               # would wait here for ever
+        assert store.rows == {}
+    runner.retry_unsaved()
+    assert "INC-1" in store.rows
+
+
+def test_what_waits_for_the_store_is_limited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, store = flaky(tmp_path)
+    store.up = False
+    monkeypatch.setattr("kavach.api.runner.UNSAVED_MAX", 3)
+    for n in range(6):
+        inc = loop.Incident(incident_id=f"INC-{n}", project="simple-rag")
+        inc.status = (loop.IncidentStatus.RESOLVED if n == 0
+                      else loop.IncidentStatus.NO_FAULT)
+        runner._remember(inc)
+    assert next(iter(runner._unsaved)) == "INC-0", "a healed run was dropped before an idle check"
+    assert len(runner._unsaved) == 3
+
+
+def test_a_restored_plan_refused_while_the_store_is_down_is_closed_later(
+    tmp_path: Path,
+) -> None:
+    runner, store = flaky(tmp_path)
+    inc = loop.Incident(incident_id="INC-1", project="simple-rag")
+    inc.status = loop.IncidentStatus.AWAITING
+    runner._awaiting["INC-1"] = {"incident": inc}
+    store.up = False
+    runner.reject("INC-1", "not now")
+    store.up = True
+    runner.retry_unsaved()
+    assert store.rows["INC-1"]["status"] == "ESCALATED"
+
+
 # --- what the audit log knows -----------------------------------------------
 
 
@@ -241,6 +299,64 @@ def test_an_unaudited_mode_or_auto_check_change_does_not_happen(
     with pytest.raises(OSError, match="disk full"):
         runner.set_auto_check(not auto)
     assert runner.auto_check_state()["enabled"] is auto
+
+
+def test_simulation_can_be_set_while_the_manifest_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = a_manifest_runner(tmp_path, monkeypatch)
+    runner._mode_override = "APPROVAL"
+
+    def unreadable() -> Any:
+        raise OSError("kavach.yaml: half-saved")
+
+    monkeypatch.setattr(runner, "manifest", unreadable)
+    runner.set_mode("SIMULATION")
+    assert runner.mode_now() == "SIMULATION"
+
+
+def test_choosing_the_mode_the_file_already_sets_hides_no_later_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = a_manifest_runner(tmp_path, monkeypatch)
+    runner.set_mode("APPROVAL")
+    assert runner._mode_override is None
+    assert not [r for r in runner.audit.rows() if r["event"] == "mode_change"]
+
+
+def test_a_crash_with_an_unreadable_audit_log_is_still_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, store = flaky(tmp_path)
+    stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.AWAITING)
+
+    def crash(*_a: Any, **_k: Any) -> loop.Incident:
+        raise RuntimeError("boom")
+
+    def garbled() -> Any:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad byte")
+
+    monkeypatch.setattr(loop, "run_once", crash)
+    monkeypatch.setattr(runner.audit, "rows", garbled)
+
+    async def go() -> str:
+        inc = await runner.start(use_rca=False)
+        await finished(runner, inc.incident_id)
+        return inc.incident_id
+
+    saved = store.rows[asyncio.run(go())]
+    assert saved["status"] == "ESCALATED" and "check the target" in saved["outcome"]
+
+
+def test_no_plan_is_offered_while_its_target_is_unknown(tmp_path: Path) -> None:
+    runner, _ = a_runner(tmp_path)
+
+    def unreadable() -> Any:
+        raise OSError("kavach.yaml: locked")
+
+    runner.manifest = unreadable  # type: ignore[method-assign]
+    assert runner.project == "simple-rag", "the default name proves nothing"
+    assert runner._is_our_target("simple-rag") is False
 
 
 @pytest.mark.parametrize(("last", "want"), [

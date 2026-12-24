@@ -30,6 +30,7 @@ honest and is why the harness still writes JSON artifacts.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import threading
 from datetime import UTC, datetime, timedelta
@@ -64,6 +65,8 @@ logger = structlog.get_logger(__name__)
 
 # Enough for a demo and a rehearsal; this is not a knowledge base (that is P7).
 HISTORY_MAX = 50
+# Results kept while the store refuses them: about two days of automatic checks.
+UNSAVED_MAX = 500
 
 
 def hypotheses_from(inc: loop.Incident) -> list[dict[str, Any]]:
@@ -307,7 +310,8 @@ class LoopRunner:
         # itself is kept, not a copy, so a retry writes its newest status.
         # In memory: after a restart the audit log is what is left.
         self._unsaved: dict[str, tuple[loop.Incident, bool]] = {}
-        self._save_lock = threading.Lock()
+        self._owed_lock = threading.Lock()      # the dict; never held during a write
+        self._save_lock = threading.Lock()      # one store write at a time
 
     def init_store(self, quiet: bool = False) -> bool:
         """Connect and create tables. Safe to call twice; never raises.
@@ -332,35 +336,59 @@ class LoopRunner:
             self.retry_unsaved()
         return connected
 
-    def _persist(self, inc: loop.Incident, outcome: bool = False) -> bool:
-        """Store one incident, and keep it for `retry_unsaved` if refused.
-
-        One at a time: a retry that read the incident before a person's
-        decision must not commit after it.
-        """
-        with self._save_lock:
-            owed = outcome or self._unsaved.get(inc.incident_id, (inc, False))[1]
-            return self._save_locked(inc, owed)
-
-    def _save_locked(self, inc: loop.Incident, outcome: bool) -> bool:
-        ok = (self.store.save_outcome(inc.to_dict(), inc.decision, hypotheses_from(inc))
-              if outcome else self.store.save(inc.to_dict()))
-        if ok:
-            self._unsaved.pop(inc.incident_id, None)
-        else:
+    def _owe(self, inc: loop.Incident, outcome: bool, newest: bool) -> None:
+        """Queue one incident, at the end. `newest` False puts a refused record
+        back, which must not replace one queued while it was being written."""
+        with self._owed_lock:
+            was = self._unsaved.pop(inc.incident_id, None)
+            if was is not None:
+                inc, outcome = (inc if newest else was[0]), outcome or was[1]
             self._unsaved[inc.incident_id] = (inc, outcome)
-        return ok
+            while len(self._unsaved) > UNSAVED_MAX:
+                drop = next((i for i, (x, _) in self._unsaved.items()
+                             if x.status is loop.IncidentStatus.NO_FAULT),
+                            next(iter(self._unsaved)))
+                del self._unsaved[drop]
+                logger.warning("unsaved result dropped, too many waiting", incident_id=drop)
+
+    def _persist(self, inc: loop.Incident, outcome: bool = False, wait: bool = True) -> bool:
+        """Store one incident. Until the store has taken it, it stays queued
+        for `retry_unsaved`. `wait=False` is for the event loop, which must not
+        stand behind another write that hangs."""
+        self._owe(inc, outcome, newest=True)
+        return self._write_owed(inc.incident_id, wait)
+
+    def _write_owed(self, incident_id: str, wait: bool = True) -> bool:
+        """Write one queued incident, as it is now. One writer at a time: a
+        retry that read it before a person's decision must not commit after."""
+        if not self._save_lock.acquire(blocking=wait):
+            return False
+        try:
+            with self._owed_lock:
+                owed = self._unsaved.pop(incident_id, None)
+            if owed is None:
+                return True         # another thread has just written it
+            inc, outcome = owed
+            ok = False
+            try:
+                ok = (self.store.save_outcome(inc.to_dict(), inc.decision,
+                                              hypotheses_from(inc))
+                      if outcome else self.store.save(inc.to_dict()))
+            finally:
+                if not ok:
+                    self._owe(inc, outcome, newest=False)
+            return ok
+        finally:
+            self._save_lock.release()
 
     def retry_unsaved(self) -> None:
-        """Write what the store refused earlier. Stops at the first refusal:
-        the store is still down, and each attempt may wait for its timeout."""
+        """Write what the store refused earlier. Stops at the first refusal,
+        since the store is probably still down and each attempt may wait for its
+        timeout. The refused one went to the end of the queue, so a single row
+        the store will never take cannot hold up the rest."""
         for incident_id in list(self._unsaved):
-            with self._save_lock:
-                # Looked up again under the lock: the run may have stored its
-                # result since, and this must not put the older one back.
-                owed = self._unsaved.get(incident_id)
-                if owed is not None and not self._save_locked(*owed):
-                    return
+            if not self._write_owed(incident_id):
+                return
 
     # --- after a restart (ADR 0028) -----------------------------------------
 
@@ -453,7 +481,7 @@ class LoopRunner:
                 _settle_to(record, loop.IncidentStatus.ESCALATED)
                 record["escalation_reason"] = f"rejected by operator: {reason}"
                 record["outcome"] = "not executed; the operator refused the plan"
-            elif record.get("project") not in (None, "", self.project):
+            elif not self._is_our_target(record.get("project")):
                 # Parked for another app (`make target`). Offered here, its
                 # approval would be for a target it was never shown.
                 logger.info("parked plan left for its own target",
@@ -468,6 +496,9 @@ class LoopRunner:
                     # approving it after a restart needs that stage too.
                     "use_rca": plan.diagnosed_by in ("llm_rca", "runbook"),
                     "at": str(record.get("detected_at") or ""),
+                    # Only the store has it otherwise, and the store may be
+                    # down when a person decides.
+                    "incident": loop.Incident.from_dict(record),
                 }
                 self.audit.append("approval_restored", incident_id=incident_id,
                                   plan=plan.to_dict())
@@ -496,6 +527,14 @@ class LoopRunner:
             self.audit.append("run_not_finished", incident_id=incident_id,
                               repair_started=started)
         self.store.save(record)
+
+    def _is_our_target(self, project: object) -> bool:
+        """False when the manifest cannot be read: `self.project` then names a
+        default, and a plan must not be offered for the wrong application."""
+        try:
+            return project in (None, "", self.manifest().project.name)
+        except Exception:
+            return False
 
     def _restore_mode(self, audit: list[dict[str, Any]]) -> None:
         """Bring back the operator's last mode if it is stricter than the file.
@@ -609,20 +648,27 @@ class LoopRunner:
             logger.exception("the mode could not be read; treating it as SIMULATION")
             return "SIMULATION"
 
-    def set_mode(self, mode: Mode) -> ProjectPolicy:
+    def set_mode(self, mode: Mode) -> None:
         """Change the operating mode for this process.
 
         Audited, because moving a project to AUTONOMOUS is the single most
         consequential configuration act available and an unrecorded one is
         indistinguishable from a compromise.
         """
-        previous = self.mode
+        if self._mode_override is None:
+            with contextlib.suppress(Exception):
+                if self.manifest().mode == mode:
+                    # Already so, from the file. An override here would hide a
+                    # later edit of the file, and nothing would show it.
+                    return
+        # `mode_now`, not `mode`: pressing SIMULATION must work while the
+        # manifest cannot be read.
+        previous = self.mode_now()
         # Recorded first: a change that cannot be recorded does not happen.
         self.audit.append("mode_change", actor="operator",
                           previous=str(previous), mode=str(mode))
         self._mode_override = mode
         logger.info("mode changed", previous=str(previous), mode=str(mode))
-        return self.policy()
 
     # --- target wiring ------------------------------------------------------
 
@@ -761,7 +807,7 @@ class LoopRunner:
             self._incidents.pop(self._order.pop(0), None)
         # Best-effort. An unreachable database must never stop a heal.
         if persist:
-            self._persist(inc)
+            self._persist(inc, wait=False)
 
     # --- running ------------------------------------------------------------
 
@@ -1009,7 +1055,7 @@ class LoopRunner:
                     # whether it reached the target.
                     try:
                         fate = repair_fate(self.audit.rows(), incident_id)
-                    except OSError as audit_exc:
+                    except Exception as audit_exc:
                         fate = (f"whether the target was changed is unknown, because the "
                                 f"audit log could not be read ({audit_exc}); check the target")
                     inc.outcome = f"escalated; the run did not complete; {fate}"
@@ -1151,7 +1197,7 @@ class LoopRunner:
             self.audit.append("approval_not_run", incident_id=incident_id,
                               reason=f"{type(exc).__name__}: {exc}")
             raise
-        self._close_parked(incident_id, loop.IncidentStatus.APPROVED,
+        self._close_parked(incident_id, parked, loop.IncidentStatus.APPROVED,
                            outcome=(f"approved by the operator; the fix runs as "
                                     f"{new.incident_id}"))
         logger.info("plan approved", incident_id=incident_id, fix_run=new.incident_id)
@@ -1305,13 +1351,14 @@ class LoopRunner:
             # Recorded first: if the row cannot be written, the plan still waits.
             self.audit.append("rejected", incident_id=incident_id,
                               actor="operator", reason=reason)
-            self._awaiting.pop(incident_id)  # parked-ok: closed just below
+            parked = self._awaiting.pop(incident_id)  # parked-ok: closed just below
         logger.info("plan rejected", incident_id=incident_id, reason=reason)
-        self._close_parked(incident_id, loop.IncidentStatus.ESCALATED,
+        self._close_parked(incident_id, parked, loop.IncidentStatus.ESCALATED,
                            outcome="not executed; the operator refused the plan",
                            escalation_reason=f"rejected by operator: {reason}")
 
-    def _close_parked(self, incident_id: str, to: loop.IncidentStatus, *,
+    def _close_parked(self, incident_id: str, parked: dict[str, Any],
+                      to: loop.IncidentStatus, *,
                       outcome: str, escalation_reason: str = "") -> None:
         """The status half of taking a plan out of `_awaiting`.
 
@@ -1320,8 +1367,9 @@ class LoopRunner:
         incident in memory OR the store: a plan restored after a restart has
         its incident only in the store. Reject used to look in memory alone,
         so a restored plan, once rejected, kept reading AWAITING_APPROVAL.
+        With the store down as well, the copy kept with the plan is closed.
         """
-        inc = self.find(incident_id)
+        inc = self.find(incident_id) or parked.get("incident")
         if inc is None:
             logger.warning("parked incident not found to close", incident_id=incident_id)
             return
