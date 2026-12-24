@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "../ui/Icon";
+import { extractErrorDetail } from "./ApprovalPanel";
 import { api, type Mode, type ModeState } from "@/lib/api";
 
 const MODES: Mode[] = ["SIMULATION", "APPROVAL", "AUTONOMOUS"];
@@ -67,7 +68,8 @@ export function ModeSwitch({
     try {
       const { data, error } = await api.PUT("/v1/mode", { body: { mode } });
       if (error || !data) {
-        setFailed("The control plane refused the mode change.");
+        // Its own words first: one of them says the mode DID change.
+        setFailed(extractErrorDetail(error) || "The control plane refused the mode change.");
         return;
       }
       wasConfirmingRef.current = false;

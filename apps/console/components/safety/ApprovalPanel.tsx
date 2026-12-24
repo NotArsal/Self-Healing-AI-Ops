@@ -38,7 +38,7 @@ const planReachedEnd = (el: HTMLElement | null): boolean => {
   return el.scrollHeight - el.scrollTop - el.clientHeight < 4;
 };
 
-const extractErrorDetail = (error: unknown): string => {
+export const extractErrorDetail = (error: unknown): string => {
   if (!error || typeof error !== "object") return "";
   const record = error as { detail?: unknown };
   if (typeof record.detail === "string") return record.detail;

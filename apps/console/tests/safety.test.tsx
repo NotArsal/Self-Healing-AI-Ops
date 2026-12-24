@@ -183,6 +183,19 @@ describe("mode switch", () => {
     );
   });
 
+  it("gives the server's own words, which may say the mode DID change", async () => {
+    const user = userEvent.setup();
+    PUT.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: "the mode IS now SIMULATION, but the manifest could not be read" },
+    });
+    render(<Harness initial={fx.modeState} />);
+    await user.click(screen.getByRole("radio", { name: "Simulation" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/the mode IS now SIMULATION/);
+    expect(alert).not.toHaveTextContent(/refused/);
+  });
+
   // A dead control plane makes `api.PUT` REJECT, not resolve with an error.
   // The busy flag used to be cleared only on the resolve path.
   it("re-enables the modes and says why when the control plane is unreachable", async () => {

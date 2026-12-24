@@ -486,6 +486,9 @@ export function useIncidents(selectedId: string): {
   const loadSeq = useRef(0);
   const listSeq = useRef(0);
   const listApplied = useRef(0);
+  // Whether that newest read succeeded. An older one that is ignored reports
+  // this, or the first load would stop retrying after a newer read failed.
+  const listOk = useRef(false);
 
   const load = useCallback(async () => {
     const seq = ++listSeq.current;
@@ -498,8 +501,9 @@ export function useIncidents(selectedId: string): {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       });
       // A newer request has already answered, or failed: this is older news.
-      if (seq < listApplied.current) return true;
+      if (seq < listApplied.current) return listOk.current;
       listApplied.current = seq;
+      listOk.current = !err && Boolean(data);
       if (err || !data) {
         setError(unreachable);
         return false;
@@ -510,8 +514,9 @@ export function useIncidents(selectedId: string): {
       setLastReceivedAt(new Date().toISOString());
       return true;
     } catch {
-      if (seq < listApplied.current) return true;
+      if (seq < listApplied.current) return listOk.current;
       listApplied.current = seq;
+      listOk.current = false;
       setError(unreachable);
       return false;
     }

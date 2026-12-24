@@ -290,6 +290,21 @@ describe("incident list and detail (M44)", () => {
     expect(result.current.error).toBe("");
   });
 
+  it("keeps retrying the first load when a newer read failed before it", async () => {
+    const first = deferred();
+    routes["/v1/incidents"] = () => first.promise;
+    const { result } = renderHook(() => useIncidents(""));
+    routes["/v1/incidents"] = down;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).not.toBe(""));
+
+    // The API is back; the first read, now old news, must still lead to a retry.
+    routes["/v1/incidents"] = [row("INC-1", "RUNNING")];
+    await act(async () => first.resolve({ data: undefined, error: { message: "late" } }));
+    await waitFor(() => expect(result.current.loaded).toBe(true), { timeout: 4000 });
+    expect(result.current.error).toBe("");
+  });
+
   it("does not let an older reply clear the error of a newer failed read", async () => {
     const { result } = renderHook(() => useIncidents(""));
     await waitFor(() => expect(result.current.loaded).toBe(true));
