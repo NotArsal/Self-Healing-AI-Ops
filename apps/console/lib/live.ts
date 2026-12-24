@@ -30,6 +30,11 @@ import {
 
 const HEALTH_INTERVAL_MS = 5000;
 const RECONNECT_MS = 2000;
+// A request that neither answers nor fails (a paused API container) must end as
+// an ordinary error. `/v1/system` waits up to 50s for its own probes when the
+// target hangs, and that slow answer is the one that says the target is down.
+const SYSTEM_TIMEOUT_MS = 60_000;
+export const READ_TIMEOUT_MS = 12_000;
 
 export function useSystem(): {
   system: System | null;
@@ -61,7 +66,9 @@ export function useSystem(): {
     const unreachable =
       "Cannot reach the Kavach control plane. Start it with `make dev-api`.";
     try {
-      const { data, error: err } = await api.GET("/v1/system");
+      const { data, error: err } = await api.GET("/v1/system", {
+        signal: AbortSignal.timeout(SYSTEM_TIMEOUT_MS),
+      });
       if (err || !data) {
         setError(unreachable);
         return;
@@ -177,12 +184,10 @@ export type PolledState<T> = {
  * `fetcher` must be stable (module level or useCallback), or every render
  * restarts the timer.
  */
-const DEFAULT_POLL_TIMEOUT_MS = 12_000;
-
 export function usePolled<T>(
   fetcher: (signal?: AbortSignal) => Promise<{ data?: T; error?: unknown }>,
   everyMs: number,
-  timeoutMs = DEFAULT_POLL_TIMEOUT_MS,
+  timeoutMs = READ_TIMEOUT_MS,
 ): PolledState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
@@ -304,11 +309,18 @@ export function usePolled<T>(
 }
 
 /**
- * One incident's stored timeline with loading/error distinction for `/traces`.
+ * One incident's stored timeline, with loading and failure told apart.
  * Preserves previously loaded timings for the same incident across retries and
  * clears synchronously when switching to another incident.
+ *
+ * The live feed is the API process's memory, so after a restart a past
+ * incident showed no events at all (2026-11-13). Every event is now also
+ * stored, and this reads them back when an incident is selected. Loaded once
+ * per selection: the live feed covers anything that happens after. A page with
+ * no live feed passes the run's `status`, so the lines are read again when the
+ * run moves on.
  */
-export function useStoredEventsState(incidentId: string): {
+export function useStoredEventsState(incidentId: string, status = ""): {
   events: LoopEvent[];
   loading: boolean;
   failed: boolean;
@@ -341,6 +353,7 @@ export function useStoredEventsState(incidentId: string): {
       api
         .GET("/v1/incidents/{incident_id}/events", {
           params: { path: { incident_id: incidentId } },
+          signal: AbortSignal.timeout(READ_TIMEOUT_MS),
         })
         .then(
           ({ data, error }) => {
@@ -371,7 +384,7 @@ export function useStoredEventsState(incidentId: string): {
       cancelled = true;
       runRef.current = () => {};
     };
-  }, [incidentId]);
+  }, [incidentId, status]);
 
   const refresh = useCallback(() => {
     runRef.current();
@@ -388,18 +401,6 @@ export function useStoredEventsState(incidentId: string): {
     lastReceivedAt: hasCurrentSnapshot ? snapshot.lastReceivedAt : "",
     refresh,
   };
-}
-
-/**
- * One incident's stored timeline.
- *
- * The live feed is the API process's memory, so after a restart a past
- * incident showed no events at all (2026-11-13). Every event is now also
- * stored, and this reads them back when an incident is selected. Loaded once
- * per selection: the live feed covers anything that happens after.
- */
-export function useStoredEvents(incidentId: string): LoopEvent[] {
-  return useStoredEventsState(incidentId).events;
 }
 
 /** Stored and live events for one view: each line once, in time order. A
@@ -483,24 +484,33 @@ export function useIncidents(selectedId: string): {
   const currentId = useRef(selectedId);
   currentId.current = selectedId;
   const loadSeq = useRef(0);
+  const listSeq = useRef(0);
+  const listApplied = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++listSeq.current;
     // try/catch, not just a falsy check: `refresh()` also calls this, and an
     // unhandled rejection there is how a transient blip became a permanently
     // empty incident list.
     const unreachable = "Cannot reach the Kavach control plane to load incidents.";
     try {
-      const { data, error: err } = await api.GET("/v1/incidents");
+      const { data, error: err } = await api.GET("/v1/incidents", {
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      });
+      // A newer request has already answered: this reply is older news.
+      if (seq < listApplied.current) return true;
       if (err || !data) {
         setError(unreachable);
         return false;
       }
+      listApplied.current = seq;
       setIncidents(data as Incident[]);
       setLoaded(true);
       setError("");
       setLastReceivedAt(new Date().toISOString());
       return true;
     } catch {
+      if (seq < listApplied.current) return true;
       setError(unreachable);
       return false;
     }
@@ -516,6 +526,7 @@ export function useIncidents(selectedId: string): {
     try {
       const { data, error: err } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: id } },
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       });
       if (currentId.current !== id || loadSeq.current !== seq) return;
       if (err || !data) {
@@ -574,29 +585,53 @@ export function useSafetyState(): {
   const [mode, setModeState] = useState<ModeState | null>(null);
   const [metrics, setMetrics] = useState<FleetMetrics | null>(null);
 
+  const modeSeq = useRef(0);
+  const modeApplied = useRef(0);
+
+  // A read sent before the operator's change, or before a newer read, must not
+  // put the old mode back when it lands late.
+  const applyMode = useCallback((next: ModeState, seq: number): void => {
+    if (seq < modeApplied.current) return;
+    modeApplied.current = seq;
+    setModeState(next);
+  }, []);
+  const setMode = useCallback(
+    (next: ModeState): void => applyMode(next, ++modeSeq.current),
+    [applyMode],
+  );
+
   const load = useCallback(async () => {
-    let m, f;
-    try {
-      [m, f] = await Promise.all([
-        api.GET("/v1/mode"),
-        api.GET("/v1/metrics"),
-      ]);
-    } catch {
-      return false;
-    }
-    if (m.data) setModeState(m.data);
-    if (f.data) setMetrics(f.data);
+    const seq = ++modeSeq.current;
+    const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+    // Each applied as it arrives: a slow or failed `/v1/metrics` must not hold
+    // back, or throw away, the mode.
+    const [m, f] = await Promise.all([
+      api.GET("/v1/mode", { signal }).then(
+        ({ data }) => {
+          if (data) applyMode(data, seq);
+          return Boolean(data);
+        },
+        () => false,
+      ),
+      api.GET("/v1/metrics", { signal }).then(
+        ({ data }) => {
+          if (data) setMetrics(data);
+          return Boolean(data);
+        },
+        () => false,
+      ),
+    ]);
     // Both, not either: a half-loaded panel is the state this retry exists
     // to leave behind, and the two come from one API.
-    return Boolean(m.data && f.data);
-  }, []);
+    return m && f;
+  }, [applyMode]);
 
   useLoadUntilReady(load);
 
   return {
     mode,
     metrics,
-    setMode: setModeState,
+    setMode,
     refresh: () => void load(),
   };
 }

@@ -23,6 +23,7 @@ import { BAR_CELLS, bar, seconds } from "@/lib/ascii";
 import {
   ALL_APPS,
   RECENT_INCIDENTS_WINDOW,
+  isActiveStatus,
   partitionIncidents,
   projectKeyFor,
   projectLabelFor,
@@ -49,22 +50,34 @@ export function reachedStages(
   incidentId: string,
 ): { reached: Set<LoopStage>; failed: Set<LoopStage>; inFlight: boolean } {
   const reached = new Set<LoopStage>();
-  const failed = new Set<LoopStage>();
-  let inFlight = false;
+  // By event stage, not by tick: `validate ok` must not hide `gate failed`,
+  // while `detect ok` after `detect failed` (a runbook run) does clear it.
+  const failedStages = new Set<string>();
+  let running = "";
   for (const event of events) {
     if (incidentId && event.incident_id && event.incident_id !== incidentId) continue;
     const stage = ringStage(event.stage);
     if (!stage) continue;
     reached.add(stage);
-    if (event.status === "failed") failed.add(stage);
-    // Every stage emits `started` and then `ok` or `failed`, so a stage is in
-    // flight exactly when the newest event is a `started`. Latching this on a
-    // `started` and only clearing it at `resolve` made the ring rotate from the
-    // first event to the last, which would have been a spinner pretending to be
-    // progress.
-    inFlight = event.status === "started" && event.stage !== "resolve";
+    if (event.status === "failed") failedStages.add(event.stage);
+    if (event.status === "ok") failedStages.delete(event.stage);
+    // In flight from a stage's `started` to its own `ok`, not to the next line:
+    // the gate logs one line while the repair is still running, and `evidence`
+    // one while the model is. `run` has no `ok`, so any stage's ends it. So does
+    // any failure, because a refused gate never sends `repair ok`. Latching
+    // until `resolve` instead made the ring rotate from the first event to the
+    // last, which would have been a spinner pretending to be progress.
+    if (event.stage === "resolve" || event.status === "failed") running = "";
+    else if (event.status === "started") running = event.stage;
+    else if (event.status === "ok" && (event.stage === running || running === "run"))
+      running = "";
   }
-  return { reached, failed, inFlight };
+  const failed = new Set<LoopStage>();
+  for (const name of failedStages) {
+    const stage = ringStage(name);
+    if (stage) failed.add(stage);
+  }
+  return { reached, failed, inFlight: running !== "" };
 }
 
 function IncidentRow({
@@ -109,7 +122,7 @@ function IncidentRow({
         <LoopRing
           reached={reached}
           failed={failed}
-          inFlight={inFlight}
+          inFlight={inFlight && isActiveStatus(incident.status)}
           size={20}
         />
         <span

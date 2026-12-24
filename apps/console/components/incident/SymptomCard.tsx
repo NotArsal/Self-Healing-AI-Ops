@@ -9,6 +9,7 @@
 
 import { Icon } from "../ui/Icon";
 import type { Detection, Incident } from "@/lib/api";
+import { isFinalStatus } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import { istClock } from "@/lib/time";
 
@@ -25,14 +26,17 @@ export function SymptomCard({
   if (!incident) return null;
 
   if (!detection) {
+    const finished = isFinalStatus(incident.status);
     return (
       <section aria-labelledby="symptom-heading" className="k-card">
         <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
           Observed symptom
         </p>
-        <h3 id="symptom-heading">Detection pending</h3>
+        <h3 id="symptom-heading">{finished ? "No detection recorded" : "Detection pending"}</h3>
         <p className="k-sm k-muted" style={{ margin: "6px 0 0" }}>
-          No detection verdict recorded for {incident.incident_id} yet.
+          {finished
+            ? `${incident.incident_id} ended without a detection verdict.`
+            : `No detection verdict recorded for ${incident.incident_id} yet.`}
         </p>
       </section>
     );

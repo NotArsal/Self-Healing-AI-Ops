@@ -20,9 +20,17 @@ const TARGET_DEPENDENCY_NAMES = new Set([
   "Ollama, target path",
 ]);
 
-// Upstream `IncidentStatus` terminal vs in-progress lifecycle (loop.py):
-// NO_FAULT, RESOLVED, ESCALATED, and APPROVED are terminal; all remaining
-// statuses represent active work or operator-gated waiting plans.
+// The final statuses of `MOVES` in loop.py, listed once for the whole console.
+// Every other status is active work or a plan waiting for the operator.
+const FINAL_STATUSES: ReadonlySet<string> = new Set([
+  "NO_FAULT",
+  "RESOLVED",
+  "ESCALATED",
+  "APPROVED",
+]);
+
+export const isFinalStatus = (status: string): boolean => FINAL_STATUSES.has(status);
+
 const ACTIVE_PRIORITY: Record<string, number> = {
   AWAITING_APPROVAL: 0,
   HEALING: 1,
@@ -62,8 +70,7 @@ export const projectLabelFor = (key: string): string =>
       ? "Unassigned app"
       : key;
 
-export const isActiveStatus = (status: string): boolean =>
-  Object.prototype.hasOwnProperty.call(ACTIVE_PRIORITY, status);
+export const isActiveStatus = (status: string): boolean => !isFinalStatus(status);
 
 export function filterIncidentsByApp<T extends Pick<IncidentSummary, "project">>(
   incidents: readonly T[],

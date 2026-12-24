@@ -866,6 +866,7 @@ describe("approval panel", () => {
     await waitFor(() =>
       expect(GET).toHaveBeenCalledWith("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: "INC-110234" } },
+        signal: expect.any(AbortSignal),
       }),
     );
 

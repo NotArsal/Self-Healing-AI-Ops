@@ -229,6 +229,7 @@ describe("operations screen", () => {
     await waitFor(() =>
       expect(GET).toHaveBeenCalledWith("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: "INC-20261113-000011" } },
+        signal: expect.any(AbortSignal),
       }),
     );
   });

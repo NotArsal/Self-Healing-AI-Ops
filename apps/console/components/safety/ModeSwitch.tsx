@@ -46,7 +46,7 @@ export function ModeSwitch({
   const confirmDialogRef = useRef<HTMLDivElement>(null);
   const wasConfirmingRef = useRef(false);
 
-  const current = state?.mode ?? "SIMULATION";
+  const current = state?.mode;
 
   useEffect(() => {
     if (confirming) {
@@ -83,10 +83,14 @@ export function ModeSwitch({
   };
 
   const choose = (mode: Mode): void => {
-    if (mode === current) return;
     // Only the step toward less caution asks.
-    if (mode === "AUTONOMOUS") setConfirming(mode);
-    else void apply(mode);
+    if (mode === "AUTONOMOUS") {
+      if (mode !== current) setConfirming(mode);
+      return;
+    }
+    // Sent even when it is the mode shown. That reading can be old, and
+    // dropping the click left the server AUTONOMOUS without a word.
+    void apply(mode);
   };
 
   return (
@@ -120,7 +124,8 @@ export function ModeSwitch({
               type="button"
               role="radio"
               aria-checked={active}
-              disabled={busy}
+              // Its confirmation lists the allowed actions, unknown until loaded.
+              disabled={busy || (autonomous && !state)}
               onClick={() => choose(mode)}
               title={BLURB[mode]}
               style={{
@@ -150,7 +155,7 @@ export function ModeSwitch({
       </div>
 
       <p className="k-xs k-muted" style={{ margin: "var(--k-space-2) 0 0" }}>
-        {BLURB[current]}
+        {current ? BLURB[current] : "The current mode has not been read yet."}
       </p>
 
       {state && (
