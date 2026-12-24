@@ -535,7 +535,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
       await act(async () => {
         resolvePendingLogs({ data: sampleLogs, error: undefined });
       });
-      expect(await within(logsSection).findByText("11:02:15.123")).toBeInTheDocument();
+      expect(await within(logsSection).findByText("16:32:15.123")).toBeInTheDocument();
       expect(within(logsSection).getByText("warning")).toBeInTheDocument();
       expect(within(logsSection).getByText(/approval_requested/)).toBeInTheDocument();
 
@@ -551,7 +551,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
         await vi.advanceTimersByTimeAsync(5_100);
       });
       expect(await within(logsSection).findByText(/Retained reading · captured/)).toBeInTheDocument();
-      expect(within(logsSection).getByText("11:02:15.123")).toBeInTheDocument();
+      expect(within(logsSection).getByText("16:32:15.123")).toBeInTheDocument();
 
       // Empty log buffer recovers cleanly via Retry now
       logMode = "empty";

@@ -9,6 +9,7 @@
 import { Icon, type IconName } from "../ui/Icon";
 import { RiskBadge, sentence } from "../ui/pills";
 import type { Action, Decision, Unwind } from "@/lib/api";
+import { istStamp } from "@/lib/time";
 
 const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <>
@@ -248,7 +249,7 @@ export function ActionPlan({
   const executedAtDisplay =
     isDenied || isParked || !action.executed
       ? "not executed"
-      : action.executed_at || "executed";
+      : istStamp(action.executed_at || "") || "executed";
 
   return (
     <div

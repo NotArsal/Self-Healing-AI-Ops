@@ -19,3 +19,11 @@ export function istClock(iso: string | null | undefined, seconds = true): string
   if (Number.isNaN(at.getTime())) return "";
   return (seconds ? WITH_S : NO_S).format(at);
 }
+
+/** "YYYY-MM-DD HH:MM:SS IST"; the input unchanged if it cannot be parsed. */
+export function istStamp(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const date = at.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  return `${date} ${WITH_S.format(at)} IST`;
+}
