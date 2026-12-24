@@ -343,6 +343,7 @@ def act4_unknown(client: TargetClient) -> Act:
                     if corpus() == EXPECTED_CORPUS:
                         break
             except Exception as exc:
+                a.passed = False
                 a.detail += f" | database restore failed: {exc}"
         a.seconds = round(time.time() - t0, 1)
     return a

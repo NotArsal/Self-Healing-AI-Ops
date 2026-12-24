@@ -87,6 +87,23 @@ def test_act_3_brings_the_backup_back_when_the_revert_fails(
     assert act.passed is False
 
 
+def test_act_4_has_not_passed_when_the_database_stays_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def docker(cmd: list[str], **_k: Any) -> None:
+        if cmd[1] == "start":
+            raise RuntimeError("docker start failed")
+
+    monkeypatch.setattr("subprocess.run", docker)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    monkeypatch.setattr(scenario, "set_mode", lambda m: m)
+    monkeypatch.setattr(scenario, "drain_clean", lambda _c: None)
+    monkeypatch.setattr(scenario, "api", lambda *_a: (202, {"incident_id": "i1"}))
+    monkeypatch.setattr(scenario, "wait_terminal", lambda _i: {"status": "ESCALATED"})
+    act = scenario.act4_unknown(Client())  # type: ignore[arg-type]
+    assert "docker start failed" in act.detail and act.passed is False
+
+
 class GoodRevert(BadRevert):
     def revert(self) -> None: ...
 
