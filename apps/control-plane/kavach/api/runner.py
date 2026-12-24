@@ -33,6 +33,7 @@ import asyncio
 import contextlib
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -312,6 +313,8 @@ class LoopRunner:
         self._unsaved: dict[str, tuple[loop.Incident, bool]] = {}
         self._owed_lock = threading.Lock()      # the dict; never held during a write
         self._save_lock = threading.Lock()      # one store write at a time
+        # One thread, so a store that hangs holds one and not one per incident.
+        self._writer = ThreadPoolExecutor(1, "kavach-store")
 
     def init_store(self, quiet: bool = False) -> bool:
         """Connect and create tables. Safe to call twice; never raises.
@@ -351,19 +354,22 @@ class LoopRunner:
                 del self._unsaved[drop]
                 logger.warning("unsaved result dropped, too many waiting", incident_id=drop)
 
-    def _persist(self, inc: loop.Incident, outcome: bool = False, wait: bool = True) -> bool:
+    def _persist(self, inc: loop.Incident, outcome: bool = False) -> None:
         """Store one incident. Until the store has taken it, it stays queued
-        for `retry_unsaved`. `wait=False` is for the event loop, which must not
-        stand behind another write that hangs."""
+        for `retry_unsaved`. On the event loop the write goes to a thread: a
+        store that hangs must not hold up every request, SIMULATION included."""
         self._owe(inc, outcome, newest=True)
-        return self._write_owed(inc.incident_id, wait)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._write_owed(inc.incident_id)
+        else:
+            self._writer.submit(self._write_owed, inc.incident_id)
 
-    def _write_owed(self, incident_id: str, wait: bool = True) -> bool:
+    def _write_owed(self, incident_id: str) -> bool:
         """Write one queued incident, as it is now. One writer at a time: a
         retry that read it before a person's decision must not commit after."""
-        if not self._save_lock.acquire(blocking=wait):
-            return False
-        try:
+        with self._save_lock:
             with self._owed_lock:
                 owed = self._unsaved.pop(incident_id, None)
             if owed is None:
@@ -378,8 +384,6 @@ class LoopRunner:
                 if not ok:
                     self._owe(inc, outcome, newest=False)
             return ok
-        finally:
-            self._save_lock.release()
 
     def retry_unsaved(self) -> None:
         """Write what the store refused earlier. Stops at the first refusal,
@@ -777,8 +781,7 @@ class LoopRunner:
 
         Not used to DECIDE `approve()` or `reject()`: those gate on
         `_awaiting`, which only the startup settle repopulates from the store
-        (ADR 0028 amendment). `_close_parked` uses it only to find the
-        incident whose status it then moves. See `Incident.from_dict`.
+        (ADR 0028 amendment). See `Incident.from_dict`.
         """
         found = self.incident(incident_id)
         if found is not None:
@@ -807,7 +810,7 @@ class LoopRunner:
             self._incidents.pop(self._order.pop(0), None)
         # Best-effort. An unreachable database must never stop a heal.
         if persist:
-            self._persist(inc, wait=False)
+            self._persist(inc)
 
     # --- running ------------------------------------------------------------
 
@@ -1018,6 +1021,8 @@ class LoopRunner:
                                 # WHAT the operator is about to be shown, so the
                                 # approval binds to it (ADR 0025).
                                 "plan": loop.ApprovedPlan.of(result),
+                                # Kept with it: the list in memory is short.
+                                "incident": result,
                                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
                             }
                         # In memory under the same lock that makes the plan
@@ -1369,7 +1374,7 @@ class LoopRunner:
         so a restored plan, once rejected, kept reading AWAITING_APPROVAL.
         With the store down as well, the copy kept with the plan is closed.
         """
-        inc = self.find(incident_id) or parked.get("incident")
+        inc = self.incident(incident_id) or parked.get("incident")
         if inc is None:
             logger.warning("parked incident not found to close", incident_id=incident_id)
             return

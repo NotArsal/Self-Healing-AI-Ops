@@ -38,10 +38,86 @@ def test_a_failed_question_never_leaves_the_target(monkeypatch: pytest.MonkeyPat
     assert evidence.target_log_lines() == want[::-1]
 
 
+def read_log(monkeypatch: pytest.MonkeyPatch, raw: str) -> list[str]:
+    monkeypatch.setattr(docker_adapter, "container_logs",
+                        lambda _c, tail=60: "\n".join(raw.splitlines()[-tail:]))
+    return evidence._recent_logs("rag_backend")
+
+
+def test_a_traceback_that_shows_the_question_variable_keeps_its_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The source line has `question=question`, a name and not a question. The
+    whole rest of the traceback was dropped, and with it the only error text."""
+    kept = read_log(monkeypatch, (
+        "2026-11-17 13:51:05,300 [ERROR] main: Failed to answer question 'private\n"
+        "Error private': bad format\n"
+        "Traceback (most recent call last):\n"
+        '  File "/app/rag.py", line 260, in answer\n'
+        '    prompt = render("answer", context=context, question=question)\n'
+        "ValueError: Single '}' encountered in format string"))
+    assert kept == ["Traceback (most recent call last):",
+                    "ValueError: Single '}' encountered in format string"]
+
+
+@pytest.mark.parametrize("pasted", ["ERROR: patient private", "[1] Error private"])
+def test_a_question_with_a_pasted_log_line_is_dropped_whole(
+    pasted: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert read_log(monkeypatch, (
+        "2026-11-17 13:51:06,000 [INFO] main: Received chat question: 'Why?\n"
+        f"{pasted}'\n"
+        "ERROR:    Exception in ASGI application")) == [
+            "ERROR:    Exception in ASGI application"]
+
+
+def test_a_window_that_starts_inside_a_question_or_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The line that says what the first lines are has scrolled out of the
+    window: a question must not pass, and an error must not be lost."""
+    fill = 'INFO:     172.18.0.1:50 - "POST /v1/chat HTTP/1.1" 200 OK\n'
+    asked = "2026-11-17 13:51:06,000 [INFO] main: Received chat question: 'x\n"
+    assert read_log(monkeypatch, asked + "Error private\n" + fill * 59) == []
+    assert read_log(monkeypatch, asked + "Error private\n" * 400 + fill * 5) == []
+    trace = "Traceback (most recent call last):\n" + "  frame\n" * 70
+    assert read_log(monkeypatch, fill * 300 + trace + "RuntimeError: real") == [
+        "RuntimeError: real"]
+
+
 def test_a_nul_in_a_log_line_does_not_lose_the_incident() -> None:
     """Postgres refuses NUL in text and JSON, so the whole row was refused."""
     from kavach.db.store import json_safe
     assert json_safe({"items": ["a\x00b"]}) == {"items": ["ab"]}
+
+
+def test_a_nul_in_a_hypothesis_or_a_timeline_line_is_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The incident was cleaned and its hypotheses were not, so Postgres still
+    refused all of it, on every retry."""
+    from contextlib import contextmanager
+
+    from kavach.db.store import IncidentStore
+
+    added: list[Any] = []
+    session = SimpleNamespace(add=added.append, flush=lambda: None,
+                              execute=lambda _s: None, get=lambda *_a: None)
+
+    @contextmanager
+    def fake(committed: list[bool] | None = None) -> Any:
+        yield session
+        if committed is not None:
+            committed.append(True)
+
+    store = IncidentStore("postgresql+psycopg://nobody@127.0.0.1:1/none")
+    monkeypatch.setattr(store, "_session", fake)
+    assert store.save_outcome({"incident_id": "INC-1"}, {"action": "a\x00"},
+                              [{"rank": 1, "description": "F0\x006",
+                                "evidence_ids": ["E\x001"]}])
+    store.save_event({"incident_id": "INC-1", "message": "m\x00"})
+    text = [v for row in added for v in vars(row).values() if isinstance(v, (str, list))]
+    assert text and not any("\x00" in str(v) or "\\x00" in str(v) for v in text)
 
 
 @pytest.mark.parametrize("raw", ["", '{"fault_class": "F0'])

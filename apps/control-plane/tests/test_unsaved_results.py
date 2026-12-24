@@ -8,6 +8,8 @@ a parked plan nobody had approved yet was lost.
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -143,16 +145,44 @@ def test_a_row_the_store_never_takes_does_not_hold_up_the_rest(tmp_path: Path) -
     assert "INC-GOOD" in store.rows and list(runner._unsaved) == ["INC-BAD"]
 
 
-def test_a_write_that_hangs_does_not_stop_the_event_loop(tmp_path: Path) -> None:
+@pytest.mark.asyncio
+async def test_a_write_that_hangs_does_not_stop_the_event_loop(tmp_path: Path) -> None:
     """`_remember` runs on the event loop. Behind a hung write it froze every
     request, SIMULATION included. The incident is queued instead."""
     runner, store = flaky(tmp_path)
     inc = loop.Incident(incident_id="INC-1", project="simple-rag")
     with runner._save_lock:                 # another write is in the store now
         runner._remember(inc)               # would wait here for ever
-        assert store.rows == {}
-    runner.retry_unsaved()
+        assert store.rows == {} and "INC-1" in runner._unsaved
+    runner._writer.shutdown()
     assert "INC-1" in store.rows
+
+
+@pytest.mark.asyncio
+async def test_a_hung_store_does_not_stop_the_event_loop(tmp_path: Path) -> None:
+    """Skipping the lock was not enough: with no other write under way, the
+    write itself ran on the event loop, and so did a restored plan's read."""
+    runner, store = flaky(tmp_path)
+    release, real = threading.Event(), store.save
+
+    def hangs(record: dict[str, Any]) -> bool:
+        release.wait(5)
+        return real(record)
+
+    def no_read(incident_id: str) -> dict[str, Any] | None:
+        raise AssertionError("read the store on the event loop")
+
+    store.save = hangs  # type: ignore[method-assign]
+    store.get = no_read  # type: ignore[method-assign]
+    inc = loop.Incident(incident_id="INC-1", project="simple-rag")
+    inc.status = loop.IncidentStatus.AWAITING
+    runner._awaiting["INC-1"] = {"incident": inc}
+    began = time.monotonic()
+    runner.reject("INC-1", "not now")
+    assert time.monotonic() - began < 1
+    release.set()
+    runner._writer.shutdown()
+    assert store.rows["INC-1"]["status"] == "ESCALATED"
 
 
 def test_what_waits_for_the_store_is_limited(

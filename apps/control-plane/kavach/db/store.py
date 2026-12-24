@@ -220,6 +220,7 @@ class IncidentStore:
         audit log still record that the incident happened.
         """
         incident_id = str(record.get("incident_id") or "")
+        decision, hypotheses = json_safe(decision), json_safe(hypotheses)
         committed: list[bool] = []
         with self._session(committed) as session:
             if session is None or not _write_incident(session, record):
@@ -239,10 +240,10 @@ class IncidentStore:
                     verdict=str(decision.get("verdict") or ""),
                     risk_tier=str(decision.get("risk_tier") or ""),
                     mode=str(decision.get("mode") or ""),
-                    reasons=json_safe(list(decision.get("reasons") or [])),
-                    checks=json_safe(list(decision.get("checks") or [])),
-                    typed_decision_frame=json_safe(
-                        dict(decision.get("typed_decision_frame") or {})),
+                    reasons=list(decision.get("reasons") or []),
+                    checks=list(decision.get("checks") or []),
+                    typed_decision_frame=dict(
+                        decision.get("typed_decision_frame") or {}),
                 ))
             for item in hypotheses:
                 session.add(Hypothesis(
@@ -258,6 +259,7 @@ class IncidentStore:
 
     def save_event(self, event: dict[str, Any]) -> None:
         """One timeline line. Lines with no incident are not kept."""
+        event = json_safe(event)
         incident_id = str(event.get("incident_id") or "")
         if not incident_id:
             return

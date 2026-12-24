@@ -123,29 +123,42 @@ LOG_SIGNAL = re.compile(
     r"Reranked|kept \d+ chunks|Cannot connect|timed out|Error|ERROR|Traceback"
     r"|expansion queries|Failed",
 )
-USER_CONTENT = re.compile(
-    r"Received chat question|Failed to answer question|Generated Queries for expansion"
-    r"|answer=|question=",
+# These open an entry that quotes a question, and a question may contain line
+# breaks: all that follows, up to the next entry, may still be the question.
+USER_ENTRY = re.compile(
+    r"Received chat question|Failed to answer question|Generated Queries for expansion",
 )
-# How a new log entry begins. A question may contain line breaks, so after a
-# USER_CONTENT line everything up to the next entry may still be the question.
+USER_CONTENT = re.compile(USER_ENTRY.pattern + r"|answer=|question=")
+# How an entry begins in simple-rag's own log, the one that quotes questions.
+# Exact, uvicorn's padding included: "ERROR: ..." may be part of a question.
+RAG_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \[[A-Z]+\] |INFO: {5}\S|ERROR: {4}\S"
+    r"|WARNING: {2}\S|Traceback \(most recent call last\)",
+)
+# How an entry begins in any target's log.
 LOG_ENTRY = re.compile(
     r"\d{4}-\d\d-\d\d[ T]\d\d:|(?:DEBUG|INFO|WARNING|ERROR|CRITICAL):\s"
-    r"|\[\w+\]\s|Traceback \(most recent call last\)",
+    r"|Traceback \(most recent call last\)",
 )
+# Extra lines read before the wanted ones, to know what the first of those are.
+LOG_CONTEXT = 200
 
 
-def _without_user_content(raw: str) -> list[str]:
-    """The log's lines, without its users' words (`AGENTS.md` rule 12)."""
+def _log_lines(container: str, tail: int) -> list[str]:
+    """The last `tail` lines, without the users' words (`AGENTS.md` rule 12)."""
+    raw = docker_adapter.container_logs(container, tail=tail + LOG_CONTEXT)
+    lines = [_ANSI.sub("", line) for line in raw.splitlines()]
+    # A full window may begin inside a question. In a log with no entry this
+    # recognises, nothing would ever end the dropping, so it does not start.
+    dropping = len(lines) >= tail + LOG_CONTEXT and any(map(LOG_ENTRY.match, lines))
+    ends = LOG_ENTRY
     out: list[str] = []
-    dropping = False
-    for line in raw.splitlines():
-        line = _ANSI.sub("", line)
-        if USER_CONTENT.search(line):
-            dropping = True
-        elif LOG_ENTRY.match(line):
+    for n, line in enumerate(lines, start=1):
+        if USER_ENTRY.search(line):
+            dropping, ends = True, RAG_ENTRY
+        elif ends.match(line):
             dropping = False
-        if not dropping:
+        if not dropping and n > len(lines) - tail and not USER_CONTENT.search(line):
             out.append(line)
     return out
 
@@ -236,11 +249,7 @@ def _recent_logs(container: str, tail: int = 60, keep: int = 10) -> list[str]:
     # the SDK is imported in one module so the socket has one place to audit.
     # `container_logs` keeps the same contract - it returns "" rather than
     # raising, because a thin evidence frame beats a failed diagnosis.
-    raw = docker_adapter.container_logs(container, tail=tail)
-    if not raw:
-        return []
-
-    out = [line.strip()[:220] for line in _without_user_content(raw)
+    out = [line.strip()[:220] for line in _log_lines(container, tail)
            if LOG_SIGNAL.search(line)]
     return out[-keep:]
 
@@ -260,8 +269,7 @@ def target_log_lines(container: str = "rag_backend", tail: int = 300) -> list[st
     (`AGENTS.md` rule 12). Unlike the evidence, every other line is kept:
     an operator reading the log wants context, not just the signal lines.
     """
-    raw = docker_adapter.container_logs(container, tail=tail)
-    out = [line.strip()[:300] for line in _without_user_content(raw)
+    out = [line.strip()[:300] for line in _log_lines(container, tail)
            if not LOG_NOISE.search(line)]
     out.reverse()
     return out

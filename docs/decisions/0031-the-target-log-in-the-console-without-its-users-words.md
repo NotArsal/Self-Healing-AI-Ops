@@ -36,5 +36,10 @@ the page says so; this is not an error.
 - The filter is a list of known patterns. A new log line that quotes a user
   would pass until the pattern list is extended. The test fixture uses the
   real line shapes from the live log on 2026-11-17.
+- A question may contain line breaks, so everything after a line that quotes
+  one is dropped until a line that begins exactly like an entry of that log
+  (2026-12-24). A question that itself contains such a line, for example a
+  pasted piece of this same log, passes from there on. Only the target can
+  close this, by not logging questions.
 - The target's container name is the evidence code's default (`rag_backend`),
   not read from the manifest, the same as the RCA evidence.

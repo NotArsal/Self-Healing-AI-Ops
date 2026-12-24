@@ -182,6 +182,7 @@ async def test_a_parked_plan_is_still_waiting_after_a_restart_and_can_be_approve
         incident_id="INC-204636", fault_class="F08", service="backend",
         action="rollback_config", requested_settings={"max_tokens": 0},
         rca={"kept": "every other field survives"}, diagnosed_by="llm_rca")
+    runner._writer.shutdown()       # the row is written on its own thread
     assert store.rows["INC-204636"]["status"] == "APPROVED"
     assert "INC-FIX" in store.rows["INC-204636"]["outcome"]
 
