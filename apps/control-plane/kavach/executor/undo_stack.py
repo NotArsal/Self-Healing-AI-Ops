@@ -125,8 +125,12 @@ class UndoStack:
                 report.entries.append(entry.to_dict())
                 continue
 
-            # Applying the inverse is not proof the prior state is back.
-            ok, detail = entry.action.verify_restored(client)
+            # Applying the inverse is not proof the prior state is back, and a
+            # check that could not run is not a check that passed.
+            try:
+                ok, detail = entry.action.verify_restored(client)
+            except Exception as exc:
+                ok, detail = False, f"could not be checked: {type(exc).__name__}: {exc}"
             entry.unwind_ok = ok
             entry.unwind_detail = detail
             if ok:

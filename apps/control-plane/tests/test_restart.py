@@ -37,8 +37,9 @@ class FakeStore(IncidentStore):
     def with_status(self, *statuses: str) -> list[dict[str, Any]]:
         return [dict(r) for r in self.rows.values() if r["status"] in statuses]
 
-    def save(self, record: dict[str, Any]) -> None:
+    def save(self, record: dict[str, Any]) -> bool:
         self.rows[record["incident_id"]] = dict(record)
+        return True
 
     def get(self, incident_id: str) -> dict[str, Any] | None:
         found = self.rows.get(incident_id)
@@ -348,10 +349,9 @@ class LateStore(FakeStore):
     def available(self) -> bool:
         return self.attempts > self.ok_after
 
-    def save(self, record: dict[str, Any]) -> None:
+    def save(self, record: dict[str, Any]) -> bool:
         # The real store drops writes while it is down.
-        if self.available():
-            super().save(record)
+        return self.available() and super().save(record)
 
 
 def late_runner(tmp_path: Path, *records: dict[str, Any], ok_after: int) -> tuple[

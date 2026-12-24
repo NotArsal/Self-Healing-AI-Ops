@@ -404,10 +404,12 @@ def test_an_outcome_commits_in_one_transaction_or_not_at_all(fail_on: str) -> No
     log: list[_FakeSession] = []
     store._sessions = lambda: _FakeSession(log, fail_on)  # type: ignore[assignment]
 
-    store.save_outcome({"incident_id": "INC-1", "status": "RESOLVED"},
-                       {"verdict": "ALLOW_AUTO"},
-                       [{"rank": 1, "description": "a"}, {"rank": 2, "description": "b"}])
+    saved = store.save_outcome({"incident_id": "INC-1", "status": "RESOLVED"},
+                               {"verdict": "ALLOW_AUTO"},
+                               [{"rank": 1, "description": "a"},
+                                {"rank": 2, "description": "b"}])
 
+    assert saved is (not fail_on), "the caller retries what was not committed"
     assert len(log) == 1
     if fail_on:
         assert (log[0].commits, log[0].rollbacks) == (0, 1)
@@ -433,7 +435,9 @@ def test_a_failed_commit_is_never_reported_as_saved() -> None:
         return sess
 
     store._sessions = failing  # type: ignore[assignment]
+    assert store.save({"incident_id": "INC-1", "status": "RESOLVED"}) is False
+    assert store.save_outcome({"incident_id": "INC-1"}, None, []) is False
     assert store.save_episode({"incident_id": "INC-1", "worked": True}) is False
     assert store.save_runbook({"incident_id": "INC-1", "action": "restart_container"}) is None
     assert store.demote_runbook(1) is None, "a failed commit is not 'no such runbook'"
-    assert all(s.rollbacks == 1 for s in log) and len(log) == 3
+    assert all(s.rollbacks == 1 for s in log) and len(log) == 5

@@ -14,6 +14,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Mode = Literal["SIMULATION", "APPROVAL", "AUTONOMOUS"]
 
+# Strictest first.
+MODE_ORDER: tuple[Mode, ...] = ("SIMULATION", "APPROVAL", "AUTONOMOUS")
+
 
 def _env_files() -> tuple[str, ...]:
     """`.env` by cwd AND `.env` at the repository root.

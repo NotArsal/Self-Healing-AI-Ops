@@ -26,14 +26,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from kavach.executor.base import ActionError as ActionError  # one class; re-exported
 from kavach.target import TargetClient, TargetError
 
 ACTION_NAME = "rollback_config"
 RISK_TIER = "MEDIUM"  # changes application behaviour; reversible via the witness
-
-
-class ActionError(RuntimeError):
-    pass
 
 
 def idempotency_key(incident_id: str, action: str, params: dict[str, Any]) -> str:

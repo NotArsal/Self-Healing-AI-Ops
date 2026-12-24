@@ -619,7 +619,7 @@ Steps 4 and 5 exist to produce evidence and a decision corpus, not to unlock exe
 - `FR-16` Blast radius: at most 3 actions per incident and 5 incidents per hour per project, then automation halts and escalates.
 - `FR-17` Circuit breaker: if the same `(service, fault_class)` pair is healed more than 3 times in 30 minutes, automation for that pair halts and escalates. This prevents the restart-forever loop on a genuinely broken service.
 - `FR-18` Every action shall carry an idempotency key; a duplicate key is a no-op.
-- `FR-19` `SIMULATION` mode shall produce a complete plan and a dry-run diff and shall make no write of any kind. `SIMULATION` is the default mode (§5.4).
+- `FR-19` `SIMULATION` mode shall produce a complete plan and a dry-run diff and shall make no write of any kind. `SIMULATION` is the default mode (§5.4). A switch to `SIMULATION` during a run stops that run before its write; only the undo of a change already made may still run (`docs/decisions/0046`).
 - `FR-30` **Forbidden mutations.** No action shall delete data, drop a database, scale to zero, run a migration, or change `EMBED_MODEL`. The last is specific to this target: `backend/db.py` infers vector dimension from the embed-model name and executes `DROP TABLE document_chunks CASCADE` on mismatch, so an `EMBED_MODEL` change destroys the corpus. It is on a permanent deny-list, never an allow-list.
 
 **Verification**

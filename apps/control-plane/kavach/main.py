@@ -59,8 +59,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # that is still down drops the line, as it drops every other write.
     bus.sink = runner.store.save_event
     auto = asyncio.create_task(auto_check_forever(runner))
+    # Its own task: a store that hangs must not hold up the checks above.
+    unsaved = asyncio.create_task(save_unsaved_forever(runner))
     yield
     auto.cancel()
+    unsaved.cancel()
     bus.sink = None
     if retry is not None:
         retry.cancel()
@@ -81,6 +84,16 @@ async def auto_check_forever(runner: LoopRunner, tick_s: float = 5.0) -> None:
             logger.exception("automatic check tick failed")
 
 
+async def save_unsaved_forever(runner: LoopRunner, tick_s: float = 5.0) -> None:
+    """Keep offering the store the results it refused (ADR 0046)."""
+    while True:
+        await asyncio.sleep(tick_s)
+        try:
+            await asyncio.to_thread(runner.retry_unsaved)
+        except Exception:
+            logger.exception("saving earlier results failed")
+
+
 async def connect_when_ready(runner: LoopRunner, every_s: float = 5.0) -> None:
     """Keep trying the store until it answers, then settle its rows.
 
@@ -90,7 +103,12 @@ async def connect_when_ready(runner: LoopRunner, every_s: float = 5.0) -> None:
     served an empty incident list for the life of the process while every
     incident sat intact in the database.
     """
-    while not await asyncio.to_thread(runner.init_store, True):
+    while True:
+        try:
+            if await asyncio.to_thread(runner.init_store, True):
+                break
+        except Exception:
+            logger.exception("connecting the incident store failed")
         await asyncio.sleep(every_s)
     await asyncio.to_thread(runner.settle)
 
@@ -101,10 +119,10 @@ def create_app() -> FastAPI:
         title="Kavach control plane",
         version=__version__,
         description=(
-            "Autonomous self-healing operations platform. The implemented slice "
-            "is F06 only: deterministic detection, LLM RCA behind a "
-            "deterministic validation gate, one config-rollback repair, and "
-            "fast verification. No safety engine, no graph, no persistence yet."
+            "Autonomous self-healing operations platform: deterministic "
+            "detection, LLM diagnosis behind a deterministic validation gate, a "
+            "safety engine that decides whether a repair may run, repairs with a "
+            "recorded undo, and verification after every write."
         ),
     )
 

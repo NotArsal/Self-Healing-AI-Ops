@@ -167,7 +167,9 @@ class IncidentStore:
         self._sessions = None
 
     @contextlib.contextmanager
-    def _session(self) -> Iterator[Session | None]:
+    def _session(self, committed: list[bool] | None = None) -> Iterator[Session | None]:
+        """One transaction. `committed` gains an entry only after the commit: a
+        failure is swallowed here, so the caller cannot see it any other way."""
         if self._sessions is None:
             yield None
             return
@@ -175,6 +177,8 @@ class IncidentStore:
         try:
             yield session
             session.commit()
+            if committed is not None:
+                committed.append(True)
         except Exception as exc:
             # Never raises into the healing path. A read that fails this way
             # falls through to its caller's fallback value, which is why every
@@ -182,23 +186,29 @@ class IncidentStore:
             # `with` - mypy sees the block as always-returning, the runtime
             # does not, and only one of those is right.
             session.rollback()
+            self._reason = f"{type(exc).__name__}: {exc}"
             logger.warning("incident store write failed", error=str(exc))
+        else:
+            self._reason = ""
         finally:
             session.close()
 
     # --- writing ------------------------------------------------------------
 
-    def save(self, record: dict[str, Any]) -> None:
-        """Upsert one incident from its `to_dict()`."""
-        with self._session() as session:
-            if session is not None:
-                _write_incident(session, record)
+    def save(self, record: dict[str, Any]) -> bool:
+        """Upsert one incident from its `to_dict()`. True only once COMMITTED,
+        so the caller can keep a refused record and try again (ADR 0046)."""
+        wrote, committed = False, list[bool]()
+        with self._session(committed) as session:
+            wrote = session is not None and _write_incident(session, record)
+        return wrote and bool(committed)
 
     def save_outcome(
         self, record: dict[str, Any], decision: dict[str, Any] | None,
         hypotheses: list[dict[str, Any]],
-    ) -> None:
+    ) -> bool:
         """An incident with its risk decision and hypotheses, in ONE transaction.
+        True only once committed, as in `save`.
 
         Three commits used to leave an incident row with no decision behind it
         when the second write failed (audit 2026-10-20, 1.4). Now a failed write
@@ -206,9 +216,10 @@ class IncidentStore:
         audit log still record that the incident happened.
         """
         incident_id = str(record.get("incident_id") or "")
-        with self._session() as session:
+        committed: list[bool] = []
+        with self._session(committed) as session:
             if session is None or not _write_incident(session, record):
-                return
+                return False
             # The parent row first: with no ORM relationship, SQLAlchemy may
             # otherwise insert a Hypothesis before the incident it points to,
             # and the whole outcome rolls back on the foreign key.
@@ -235,6 +246,7 @@ class IncidentStore:
                     tested=bool(item.get("tested")),
                     outcome=str(item.get("outcome") or ""),
                 ))
+        return bool(committed)
 
     def save_event(self, event: dict[str, Any]) -> None:
         """One timeline line. Lines with no incident are not kept."""
@@ -415,10 +427,12 @@ class IncidentStore:
         A zero MTTR reads as "instant", which is the opposite of "no data", and
         the console must be able to tell them apart.
         """
+        # `available()` means "connected once". Kept as the answer to a query
+        # that failed, it reported zero incidents from a working database.
         empty: dict[str, Any] = {
             "incidents": 0, "resolved": 0, "escalated": 0, "awaiting": 0,
             "auto_healed": 0, "mttr_seconds": None, "repair_success_rate": None,
-            "available": self.available(),
+            "available": False,
         }
         metrics = empty
         with self._session() as session:

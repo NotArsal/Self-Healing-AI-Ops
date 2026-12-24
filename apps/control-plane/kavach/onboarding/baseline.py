@@ -24,10 +24,10 @@ Three properties this module is built around:
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import statistics
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -199,7 +199,10 @@ def _promql(prometheus_url: str, expr: str, timeout: float = 10.0,
            f"?query={urllib.parse.quote(expr)}")
     try:
         payload = _get_json(url, timeout)
-    except (urllib.error.URLError, TimeoutError):
+    except (OSError, ValueError, http.client.HTTPException):
+        # Not only URLError: urllib wraps errors from sending the request, but
+        # a connection dropped before the answer, or a body that is not JSON,
+        # comes out as itself. After a repair that skipped the undo (ADR 0046).
         return None
     if payload.get("status") != "success":
         return None
