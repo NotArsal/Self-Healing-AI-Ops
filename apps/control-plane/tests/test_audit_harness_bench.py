@@ -147,6 +147,20 @@ def test_a_refused_approval_is_an_error_not_a_failure_to_heal(
     assert "approve 409" in r.error
 
 
+def test_an_approval_kavach_could_not_carry_out_counts_as_not_healed(
+    offline: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left out as an error, it raised Kavach's own success rate."""
+    monkeypatch.setattr(report, "api", lambda path, *_a: (
+        (500, "disk full") if path.endswith("/approve")
+        else (202, {"incident_id": "i1"})))
+    monkeypatch.setattr(report, "wait_terminal", lambda _i: {
+        "incident_id": "i1", "status": "AWAITING_APPROVAL", "fault_class": "F08"})
+    r = report.one_run(Target(), "F08", 1, report.Pacer())  # type: ignore[arg-type]
+    assert r.error == "" and r.resolved is False
+    assert "approve 500" in r.escalation_reason
+
+
 @pytest.mark.parametrize("module", [report, kb])
 def test_a_run_refuses_a_target_that_moved_since_the_session_started(
     module: Any, offline: None, monkeypatch: pytest.MonkeyPatch,

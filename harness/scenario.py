@@ -201,6 +201,7 @@ def act1_autonomous(client: TargetClient) -> Act:
             fault.revert,
             lambda: client.apply_settings({"llm_base_url": pre}))
         if failed:
+            a.passed = False        # the next act would start from this leftover
             a.detail += f" | restore failed: {failed}"
         set_mode("APPROVAL")
         a.seconds = round(time.time() - t0, 1)
@@ -249,6 +250,7 @@ def act2_approval(client: TargetClient) -> Act:
         try:
             fault.revert()
         except Exception as exc:
+            a.passed = False
             a.detail += f" | revert failed: {exc}"
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -286,6 +288,7 @@ def act3_rollback(client: TargetClient) -> Act:
             lambda: proxy(BACKUP, True),
             lambda: client.apply_settings({"llm_base_url": pre}))
         if failed:
+            a.passed = False        # the next act would start from this leftover
             a.detail += f" | restore failed: {failed}"
         set_mode("APPROVAL")
         a.seconds = round(time.time() - t0, 1)

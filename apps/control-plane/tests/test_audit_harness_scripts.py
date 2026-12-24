@@ -84,6 +84,30 @@ def test_act_3_brings_the_backup_back_when_the_revert_fails(
     assert listeners[-1] == ("ollama-backup", True)
     assert client.written == [{"llm_base_url": "http://primary"}]
     assert "revert failed" in act.detail
+    assert act.passed is False
+
+
+class GoodRevert(BadRevert):
+    def revert(self) -> None: ...
+
+
+def test_an_act_that_healed_but_left_the_backup_down_has_not_passed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def proxy(name: str, up: bool) -> None:
+        if up and name == "ollama-backup":
+            raise ConnectionError("toxiproxy refused")
+
+    monkeypatch.setattr(scenario, "F01EndpointOutage", GoodRevert)
+    monkeypatch.setattr(scenario, "proxy", proxy)
+    monkeypatch.setattr(scenario, "set_mode", lambda m: m)
+    monkeypatch.setattr(scenario, "drain", lambda _c: (True, 0.0))
+    monkeypatch.setattr(scenario, "warm_up_f01", lambda _c: 0.0)
+    monkeypatch.setattr(scenario, "api", lambda *_a: (202, {"incident_id": "i1"}))
+    monkeypatch.setattr(scenario, "wait_terminal", lambda _i: {
+        "status": "ESCALATED", "unwind": {"clean": True, "attempted": 1, "restored": 1}})
+    act = scenario.act3_rollback(Client())  # type: ignore[arg-type]
+    assert "toxiproxy refused" in act.detail and act.passed is False
 
 
 def _main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str,

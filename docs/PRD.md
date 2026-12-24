@@ -676,6 +676,8 @@ The denominator is seven, not eight: `F04` is retired (§6.1) and `F03`'s inject
 | MTTR (LOW-risk) | < 3 min | The core claim |
 | Audit completeness | 100% | No action without a record |
 
+**What is left out of a bench, and what is not** (`harness/report.py`, 2026-12-24). A run is an error and leaves every rate when the harness caused the result: the approval got no reply or met another run (409), or one of `permit()`'s two rate limits refused the repair because of earlier runs. Any other failed approval counts as **not healed**. A bench with any errored run does not pass.
+
 ### 10.1 Conditional metrics — the part most projects get wrong
 
 SREGym's finding is that mitigation succeeds 22–62% of the time even when the diagnosis is *wrong*, because an agent can pattern-match a symptom to a fix that happens to work. A headline auto-resolution rate therefore cannot be read as evidence that the RCA engine works. Report both conditionals:

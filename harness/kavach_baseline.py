@@ -580,8 +580,9 @@ def main() -> int:
     say("")
 
     rep = Report(at=datetime.now(UTC).isoformat(timespec="seconds"))
-    start = target_state(client)
+    stopped = ""
     try:
+        start = target_state(client)
         for rep_no in range(1, args.reps + 1):
             arms = [a.strip() for a in args.arms.split(",") if a.strip()]
             for fc in classes:
@@ -592,6 +593,7 @@ def main() -> int:
             if args.reps > 1:
                 say(f"  --- repetition {rep_no} done ---")
     except StartStateChangedError as exc:
+        stopped = str(exc)
         say(f"  STOPPING: {exc}")
     finally:
         if start_mode and start_mode != "APPROVAL":
@@ -661,15 +663,21 @@ def main() -> int:
         "costing time and buying nothing on that class.")
     say(f"  corpus {pre_corpus} -> {corpus()}")
 
-    out = Path(args.json_out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(
-        {"at": rep.at, "measurements": [asdict(m) for m in rep.measurements]},
-        indent=2, default=str) + "\n", encoding="utf-8")
-    say(f"  artifact {out}")
     usable = [m for m in rep.measurements if not m.error and not m.blocked_by_safety]
     if not usable:
         say("  INVALID: no usable measurement, so there is no result.")
+        say("  No artifact written; an earlier one is left as it was.")
+        return 1
+
+    out = Path(args.json_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(
+        {"at": rep.at, "stopped_early": stopped,
+         "measurements": [asdict(m) for m in rep.measurements]},
+        indent=2, default=str) + "\n", encoding="utf-8")
+    say(f"  artifact {out}")
+    if stopped:
+        say("  INCOMPLETE: the session stopped early, and the artifact says so.")
         return 1
     return 0
 

@@ -472,13 +472,17 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
                 time.sleep(approve_after_s)
             code, second = api(
                 f"/v1/incidents/{started['incident_id']}/approve", "POST")
-            if code != 202:
-                # Was silent, so a heal the harness failed to approve scored
-                # as Kavach failing to heal. Raised, not returned: a lost
-                # reply (code 0) may follow an accepted approval, and the
-                # except path spends for it.
+            if code in (0, 409):
+                # The harness's own doing, so not a result: no reply, or a run
+                # still in the slot. Raised, not returned: a lost reply may
+                # follow an accepted approval, and the except path spends for it.
                 raise RuntimeError(f"approve {code}: {second}")
-            inc = wait_terminal(str(second["incident_id"]))
+            if code == 202:
+                inc = wait_terminal(str(second["incident_id"]))
+            else:
+                # Kavach could not carry out an approval. It did not heal, and
+                # leaving the run out would raise its own success rate.
+                inc = {**inc, "escalation_reason": f"approve {code}: {second}"}
 
         r.incident_id = str(inc.get("incident_id") or "")
         r.executed = bool((inc.get("action") or {}).get("executed"))
