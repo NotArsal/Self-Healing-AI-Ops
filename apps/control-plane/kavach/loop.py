@@ -14,7 +14,8 @@ would misrepresent what it is.
 
 THE ONE RULE THIS FILE EXISTS TO ENFORCE
 An incident is only `RESOLVED` if verification passed AND the corpus fingerprint
-is unchanged. Anything else escalates. A loop that reports success on a failed
+is unchanged AND no other setting is left away from its captured baseline
+(ADR 0044). Anything else escalates. A loop that reports success on a failed
 verification is a false-healing machine, which is the single worst outcome in
 the whole design.
 """
@@ -34,7 +35,7 @@ from typing import Any
 from kavach.audit.log import AuditLog
 from kavach.detection import base as det
 from kavach.detection import catalogue as detector_catalogue  # noqa: F401
-from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
+from kavach.executor import catalogue, endpoint_switch  # noqa: F401 - registers the catalogue
 from kavach.executor.base import Action, ActionError, registry
 from kavach.executor.undo_stack import UndoStack
 from kavach.rca.engine import RcaResult
@@ -46,7 +47,7 @@ from kavach.safety.engine import (
     Verdict,
 )
 from kavach.safety.writer_lock import LockBusyError, writer_lock
-from kavach.target import TargetClient
+from kavach.target import TargetClient, TargetError
 from kavach.verification import fast
 
 # The RCA stage the loop may be given: a callable taking the fast-verification
@@ -372,6 +373,41 @@ def corpus_reference(before: dict[str, Any], baseline: dict[str, Any] | None,
                 "the onboarding baseline (the before-reading was taken while "
                 "the corpus was unreadable)")
     return before, "before the repair"
+
+
+def settings_match_baseline(client: Any, baseline: dict[str, Any] | None,
+                            requested: dict[str, Any],
+                            backup_endpoint: str | None,
+                            ) -> tuple[bool | None, str]:
+    """After a repair that worked, is any OTHER setting still wrong (ADR 0044)?
+
+    `unchanged_elsewhere()` compares with the moment before the repair, so a
+    setting that was already wrong then passes it. This compares with the
+    captured known-good. Two differences are Kavach's own and are allowed: what
+    this repair set, and the declared backup endpoint, where an earlier failover
+    leaves the target.
+
+    None means there was nothing to compare with, which is not a match.
+    """
+    known_good = dict((baseline or {}).get("settings") or {})
+    if not known_good:
+        return None, "not compared: the baseline capture has no settings snapshot"
+    known_good.update(requested)
+    try:
+        live = client.settings()
+    except TargetError as exc:
+        return False, f"the settings could not be read back to compare them: {exc}"
+    wrong = [
+        f"{key} is {live[key]!r}, known-good {good!r}"
+        for key, good in known_good.items()
+        if key in live and live[key] != good
+        and not (key == endpoint_switch.SETTING and live[key] == backup_endpoint)
+    ]
+    if wrong:
+        return False, ("settings still differ from the captured baseline: "
+                       + "; ".join(wrong) + ". Restore them by hand, or capture a new "
+                       "baseline if the difference is deliberate")
+    return True, "every captured setting the target reports is at its known-good value"
 
 
 def run_once(
@@ -1007,10 +1043,29 @@ def run_once(
         )
         return inc
 
+    # The repair worked. Is anything ELSE still wrong (ADR 0044)? Not one of
+    # `problems` above: that path undoes the repair, and this one was right.
+    match, match_detail = settings_match_baseline(
+        client, baseline, dict(action.to_dict().get("requested_settings") or {}),
+        (repair_values or {}).get(endpoint_switch.ACTION_NAME))
+    inc.verification["settings_match_baseline"] = {"ok": match, "detail": match_detail}
+    if match is False:
+        _notify(on_event, "verify", "failed", match_detail)
+        transition(inc, IncidentStatus.ESCALATED)
+        inc.escalation_reason = match_detail
+        inc.outcome = (
+            f"NOT resolved - {action.name} worked and was kept, but {match_detail}"
+        )
+        if audit:
+            audit.append("not_resolved", incident_id=inc.incident_id,
+                         action=action.name, detail=match_detail,
+                         verification=inc.verification)
+        return inc
+
     _notify(on_event, "verify", "ok",
             f"verification passed: health ok, fast set {post_fast.pass_rate:.0%} "
             f"in {post_fast.total_s:.1f}s, repair applied, scope respected, "
-            f"corpus unchanged")
+            f"corpus unchanged; settings: {match_detail}")
     transition(inc, IncidentStatus.RESOLVED)
     inc.resolved_at = datetime.now(UTC).isoformat(timespec="seconds")
     if audit:
