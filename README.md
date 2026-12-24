@@ -81,7 +81,7 @@ It rewrites the three `.env` lines that differ between targets and recreates the
 4. [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) — visual rules for `apps/console/` **only**
 5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order and per-phase acceptance criteria
 
-**Results:** [`docs/REPORT_DRAFT.md`](docs/REPORT_DRAFT.md) · **Second target:** [`docs/SECOND_TARGET.md`](docs/SECOND_TARGET.md) · **Open findings:** [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md) · **Audit checklist:** [`docs/AUDIT_CHECKLIST.md`](docs/AUDIT_CHECKLIST.md) · **Decisions:** [`docs/decisions/`](docs/decisions/) — 44 records, one per scope change or reversal.
+**Results:** [`docs/REPORT_DRAFT.md`](docs/REPORT_DRAFT.md) · **Second target:** [`docs/SECOND_TARGET.md`](docs/SECOND_TARGET.md) · **Open findings:** [`docs/RESEARCH_NOTES.md`](docs/RESEARCH_NOTES.md) · **Audit checklist:** [`docs/AUDIT_CHECKLIST.md`](docs/AUDIT_CHECKLIST.md) · **Decisions:** [`docs/decisions/`](docs/decisions/) — 45 records, one per scope change or reversal.
 
 ## Quick start
 
