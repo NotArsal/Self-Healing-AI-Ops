@@ -172,6 +172,32 @@ def test_f01_is_detected_diagnosed_and_healed_by_failover(fast_set: Path) -> Non
     assert inc.resolved
 
 
+def test_a_failover_is_resolved_against_a_baseline_naming_the_primary(
+    fast_set: Path,
+) -> None:
+    """The repair moves the endpoint off its captured value on purpose, so the
+    settings comparison (ADR 0044) must not count that as left wrong."""
+    t = FakeEndpointTarget(primary_down=True)
+    baseline = {"settings": t.settings(), "config_hash": t.config_hash()}
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), baseline_value=0.35,
+                   baseline=baseline,
+                   repair_values={"switch_llm_endpoint": BACKUP_URL})
+    assert inc.status is IncidentStatus.RESOLVED, inc.escalation_reason
+    assert inc.verification["settings_match_baseline"]["ok"] is True
+
+
+def test_a_failover_does_not_hide_a_second_wrong_setting(fast_set: Path) -> None:
+    t = FakeEndpointTarget(primary_down=True)
+    baseline = {"settings": t.settings(), "config_hash": t.config_hash()}
+    t._settings["rerank_threshold"] = 0.97
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), baseline_value=0.35,
+                   baseline=baseline,
+                   repair_values={"switch_llm_endpoint": BACKUP_URL})
+    assert inc.status is IncidentStatus.ESCALATED
+    assert "rerank_threshold" in inc.escalation_reason
+    assert t.settings()[SETTING] == BACKUP_URL, "the failover worked and stays"
+
+
 def test_a_healthy_endpoint_produces_no_incident(fast_set: Path) -> None:
     t = FakeEndpointTarget(primary_down=False)
     inc = _run(t, fast_set)
