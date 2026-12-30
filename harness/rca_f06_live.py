@@ -91,7 +91,7 @@ def make_rca_stage(
 def main() -> int:
     refuse_unless_simple_rag("rca_f06_live.py")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prometheus", default="http://localhost:9091")
+    ap.add_argument("--prometheus", default="http://127.0.0.1:9091")
     ap.add_argument("--ollama", default="http://localhost:11434")
     ap.add_argument("--model", default="llama3.2")
     # From the environment, never a literal. The same variable compose

@@ -30,9 +30,9 @@ class TargetError(RuntimeError):
 
 @dataclass(frozen=True)
 class TargetEndpoints:
-    health: str = "http://localhost:8000/healthz"
-    chat: str = "http://localhost:8000/v1/chat"
-    config: str = "http://localhost:8000/v1/admin/config"
+    health: str = "http://127.0.0.1:8000/healthz"
+    chat: str = "http://127.0.0.1:8000/v1/chat"
+    config: str = "http://127.0.0.1:8000/v1/admin/config"
     admin_token: str = ""
 
 

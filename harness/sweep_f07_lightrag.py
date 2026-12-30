@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-TARGET = "http://localhost:8000"
+TARGET = "http://127.0.0.1:8000"
 A = """You are a document summarisation assistant.
 - Write one sentence describing what subject area the context below covers.
 - This is a summary task. There is no question to answer.

@@ -319,8 +319,8 @@ def capture(
     target_path: str | Path,
     prometheus_url: str,
     kavach_root: str | Path,
-    chat_url: str = "http://localhost:8000/v1/chat",
-    admin_url: str = "http://localhost:8000/v1/admin/config",
+    chat_url: str = "http://127.0.0.1:8000/v1/chat",
+    admin_url: str = "http://127.0.0.1:8000/v1/admin/config",
     admin_token: str = "",
     promql_project: str = "",
 ) -> Baseline:

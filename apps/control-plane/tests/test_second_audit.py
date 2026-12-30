@@ -290,3 +290,17 @@ def test_make_postmortem_reads_the_whole_log_and_reports_the_chain(
     assert ("row 7: hash mismatch" in out) is not intact
     assert "execute_done" in out
     assert any(u.endswith("/audit?limit=0") for u in asked), asked
+
+
+# --- addresses ---------------------------------------------------------------
+
+
+def test_default_addresses_do_not_wait_for_ipv6() -> None:
+    """`localhost` is tried as ::1 first; every port listens on 127.0.0.1 only,
+    so each new connection from Windows lost two seconds (ADR 0045)."""
+    fields = Settings.model_fields
+    for name in ("database_url", "prometheus_url", "target_health_url", "target_chat_url",
+                 "target_config_url"):
+        assert "localhost" not in str(fields[name].default), name
+
+

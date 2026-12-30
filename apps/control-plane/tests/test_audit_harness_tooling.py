@@ -111,3 +111,11 @@ def test_the_readme_gives_a_fault_to_make_inject() -> None:
     lines = [x for x in (ROOT / "README.md").read_text("utf-8").splitlines()
              if x.startswith("make inject")]
     assert lines and all("ARGS=" in x for x in lines)
+
+
+def test_no_script_waits_two_seconds_for_ipv6() -> None:
+    """Kavach's and the target's ports listen on 127.0.0.1 only (ADR 0045)."""
+    slow = [f"{p.name}:{n}" for p in (ROOT / "harness").rglob("*.py")
+            for n, line in enumerate(p.read_text("utf-8").splitlines(), 1)
+            if re.search(r"http://localhost:(8000|8080|9091)", line)]
+    assert slow == []

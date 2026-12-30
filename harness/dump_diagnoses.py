@@ -42,7 +42,7 @@ def fetch(url: str, timeout: float) -> Any:
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--api", default="http://localhost:8080")
+    p.add_argument("--api", default="http://127.0.0.1:8080")
     p.add_argument("--out", required=True)
     p.add_argument("--since", default="", help="ISO prefix; keep detected_at >= this")
     p.add_argument("--timeout", type=float, default=20.0)

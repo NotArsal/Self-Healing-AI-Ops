@@ -77,8 +77,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # Infrastructure. Unused in Phase 0 — wired in P2/P3.
-    database_url: str = "postgresql+asyncpg://kavach:kavach@localhost:5433/kavach"
-    prometheus_url: str = "http://localhost:9091"
+    database_url: str = "postgresql+asyncpg://kavach:kavach@127.0.0.1:5433/kavach"
+    prometheus_url: str = "http://127.0.0.1:9091"
     # EMPTY BY DEFAULT, which means tracing off. It had a URL default while
     # nothing read it; the moment `telemetry.setup_tracing` did, every
     # pytest run that built the app stood up a real OTLP exporter and
@@ -168,9 +168,9 @@ class Settings(BaseSettings):
     target_source_path: str = ""
     target_project: str = "simple-rag"
     target_compose_project: str = "target_rag-app"
-    target_health_url: str = "http://localhost:8000/healthz"
-    target_chat_url: str = "http://localhost:8000/v1/chat"
-    target_config_url: str = "http://localhost:8000/v1/admin/config"
+    target_health_url: str = "http://127.0.0.1:8000/healthz"
+    target_chat_url: str = "http://127.0.0.1:8000/v1/chat"
+    target_config_url: str = "http://127.0.0.1:8000/v1/admin/config"
     # NO DEFAULT, deliberately. A credential literal in source is a credential
     # in git history, and this field held one. The target reads the same value
     # from `KAVACH_ADMIN_TOKEN` (its manifest declares `auth_env`), so the two
