@@ -338,8 +338,9 @@ def check_slo_expressions(m: Manifest, prometheus_url: str,
             out.append(CheckResult(
                 f"SLO {slo.name!r} evaluates", False,
                 "query is valid but returned no series",
-                "the referenced metric is not being exported; instrument it or "
-                "correct the expression"))
+                "either nobody has used the application since it started, so ask it "
+                "a question and run this again, or the metric is not exported: "
+                "instrument it or correct the expression"))
             continue
 
         value = result[0].get("value", [None, "?"])[1]
