@@ -162,6 +162,28 @@ async def test_a_repair_closes_an_older_plan_for_the_same_repair(
     assert (row["incident_id"], row["resolved_by"]) == ("INC-204636", inc.incident_id)
 
 
+@pytest.mark.asyncio
+async def test_a_repair_that_was_kept_closes_the_same_plan_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 15: such a run ends ESCALATED, because ANOTHER setting is
+    still wrong (ADR 0044). Its own repair worked, so the same plan is not needed."""
+    runner, _ = a_runner(tmp_path, parked_row())
+    runner.recover()
+    stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.ESCALATED)
+    plain = loop.run_once
+
+    def kept(*a: Any, **kw: Any) -> loop.Incident:
+        inc = plain(*a, **kw)
+        inc.verification = {"settings_match_baseline": {"ok": False, "detail": "top_k"}}
+        return inc
+
+    monkeypatch.setattr(loop, "run_once", kept)
+    inc = await runner.start(use_rca=False)
+    await finished(runner, inc.incident_id)
+    assert runner.awaiting() == []
+
+
 def test_a_mode_change_being_recorded_is_already_in_force(tmp_path: Path) -> None:
     """Review of PR 15: between its audit row and the change itself, a run could
     still read the old mode and write."""

@@ -193,6 +193,11 @@ compared by the same `ApprovedPlan.mismatch` an approval uses. The plan moves to
 incidents is written first, and nothing is executed. After a restart the row is
 read back, so a closed plan is not offered again.
 
+The same holds for a run whose repair worked and was kept but which ends
+ESCALATED because another setting is still wrong (ADR 0044). The review of PR 15
+found that its identical plan went on waiting. A repair that was undone closes
+nothing.
+
 This only ever removes an offer. It approves nothing and touches no target. A
 plan that differs in any setting goes on waiting, and so does a plan whose fault
 a person fixed by hand: Kavach has no verified run to point to there, so a person

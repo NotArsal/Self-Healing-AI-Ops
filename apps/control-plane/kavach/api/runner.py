@@ -1084,7 +1084,11 @@ class LoopRunner:
                     ok = status is loop.IncidentStatus.RESOLVED
                     # Before any store write: behind one that hangs, it could
                     # close a plan parked meanwhile for the same fault come back.
-                    unneeded = self._supersede(result) if ok else []
+                    # A repair that worked and was kept counts as well, though
+                    # the run ends ESCALATED for another setting: only such a
+                    # run gets as far as comparing the settings (ADR 0044).
+                    kept = ok or "settings_match_baseline" in result.verification
+                    unneeded = self._supersede(result) if kept else []
                     telemetry.record_incident(result)
                     # A parked plan is not a failure: it waits for a person.
                     # Sent as "failed", the console drew a red cross and a
