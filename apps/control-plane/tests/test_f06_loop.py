@@ -1266,3 +1266,31 @@ def test_a_looser_mode_set_during_a_run_does_not_loosen_it(
                    current_mode=lambda: "AUTONOMOUS", **_gate(tmp_path))
     assert t.writes == [] and inc.status is IncidentStatus.AWAITING
     assert inc.decision["mode"] == "APPROVAL"
+
+
+def test_simulation_set_while_the_start_is_audited_stops_the_write(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 15: the last look at the mode came before the audit row, so
+    the log showed SIMULATION, then a write."""
+    t = FakeTarget(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    mode: list[Any] = ["APPROVAL"]
+    real = gate["audit"].append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "execute_start":
+            mode[0] = "SIMULATION"
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(gate["audit"], "append", append)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD,
+                   approved=plan, current_mode=lambda: mode[0], **gate)
+    assert t.writes == [] and inc.status is IncidentStatus.ESCALATED
+    assert "SIMULATION" in inc.escalation_reason and "left as found" in inc.outcome
+    # The start is on record, so the log must also say that nothing followed.
+    assert [r["event"] for r in gate["audit"].rows()][-2:] == [
+        "execute_start", "execute_cancelled"]
+    assert gate["safety"].breaker.state().get("backend/F06", 0) == 0

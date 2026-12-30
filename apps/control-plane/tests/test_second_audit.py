@@ -162,6 +162,34 @@ async def test_a_repair_closes_an_older_plan_for_the_same_repair(
     assert (row["incident_id"], row["resolved_by"]) == ("INC-204636", inc.incident_id)
 
 
+def test_a_mode_change_being_recorded_is_already_in_force(tmp_path: Path) -> None:
+    """Review of PR 15: between its audit row and the change itself, a run could
+    still read the old mode and write."""
+    runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    runner._mode_override = "APPROVAL"
+    recorded, go_on = threading.Event(), threading.Event()
+    real = runner.audit.append
+
+    def append(*a: Any, **kw: Any) -> dict[str, Any]:
+        row: dict[str, Any] = real(*a, **kw)
+        recorded.set()
+        go_on.wait(5)
+        return row
+
+    runner.audit.append = append  # type: ignore[method-assign]
+    seen: list[str] = []
+    change = threading.Thread(target=runner.set_mode, args=("SIMULATION",))
+    change.start()
+    assert recorded.wait(5)
+    read = threading.Thread(target=lambda: seen.append(runner.mode_now()))
+    read.start()
+    read.join(0.2)
+    go_on.set()
+    change.join(5)
+    read.join(5)
+    assert seen == ["SIMULATION"]
+
+
 @pytest.mark.asyncio
 async def test_a_hung_store_does_not_put_the_closing_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -224,6 +252,17 @@ def test_a_closed_plan_the_store_never_saw_is_not_brought_back(tmp_path: Path) -
     assert runner.awaiting() == []
     assert store.rows["INC-204636"]["status"] == "ESCALATED"
     assert "INC-NEW" in store.rows["INC-204636"]["escalation_reason"]
+
+
+def test_a_cancelled_start_is_not_a_started_repair_after_a_restart(tmp_path: Path) -> None:
+    row = {**parked_row(), "status": "DETECTED"}
+    runner, store = a_runner(tmp_path, row)
+    for event in ("execute_start", "execute_cancelled"):
+        audit_at(runner, LATER, event, incident_id="INC-204636")
+    runner.recover()
+    assert "nothing was written" in store.rows["INC-204636"]["outcome"]
+    said = next(r for r in runner.audit.rows() if r["event"] == "run_not_finished")
+    assert said["repair_started"] is False
 
 
 # --- the alert that named old incidents --------------------------------------

@@ -149,6 +149,8 @@ def repair_fate(rows: list[dict[str, Any]], incident_id: str) -> str:
         return "a repair failed after it may have changed the target; check the target"
     if "execute_done" in seen:
         return "a repair was made and its result is unknown; check the target"
+    if "execute_cancelled" in seen:
+        return "nothing was written to the target: the mode was changed just before the write"
     if "execute_start" in seen:
         return "a repair started and its result is unknown; check the target"
     return "nothing was written to the target (no execute_start in the audit log)"
@@ -301,6 +303,9 @@ class LoopRunner:
         # An operator's mode change for the life of this process. None means
         # "whatever the manifest says", which is the durable answer.
         self._mode_override: Mode | None = None
+        # Held while a mode change is recorded and made, so that no run reads
+        # the old mode after the log already shows the new one.
+        self._mode_lock = threading.RLock()
 
         # Automatic checks (ADR 0032). A restart returns to the setting, never
         # to whatever the console last chose: unattended runs start only when
@@ -553,8 +558,8 @@ class LoopRunner:
                                      "fault is still there")
                 self.audit.append("approval_lapsed", incident_id=incident_id)
         else:
-            started = any(r.get("event") == "execute_start"
-                          and r.get("incident_id") == incident_id for r in newer)
+            seen = {r.get("event") for r in newer if r.get("incident_id") == incident_id}
+            started = "execute_start" in seen and "execute_cancelled" not in seen
             _settle_to(record, loop.IncidentStatus.ESCALATED)
             # Not "the control plane stopped": until 2026-11-13 a finished
             # run whose detection held a NaN was refused by Postgres and
@@ -683,7 +688,8 @@ class LoopRunner:
         """The mode at this moment, for a run already in progress (ADR 0046).
         A mode that cannot be read is SIMULATION: unknown must mean no writes."""
         try:
-            return self._mode_override or self.manifest().mode
+            with self._mode_lock:
+                return self._mode_override or self.manifest().mode
         except Exception:
             logger.exception("the mode could not be read; treating it as SIMULATION")
             return "SIMULATION"
@@ -703,11 +709,12 @@ class LoopRunner:
                     return
         # `mode_now`, not `mode`: pressing SIMULATION must work while the
         # manifest cannot be read.
-        previous = self.mode_now()
-        # Recorded first: a change that cannot be recorded does not happen.
-        self.audit.append("mode_change", actor="operator",
-                          previous=str(previous), mode=str(mode))
-        self._mode_override = mode
+        with self._mode_lock:
+            previous = self.mode_now()
+            # Recorded first: a change that cannot be recorded does not happen.
+            self.audit.append("mode_change", actor="operator",
+                              previous=str(previous), mode=str(mode))
+            self._mode_override = mode
         logger.info("mode changed", previous=str(previous), mode=str(mode))
 
     # --- target wiring ------------------------------------------------------

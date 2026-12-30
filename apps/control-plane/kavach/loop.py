@@ -946,17 +946,21 @@ def run_once(
                               fault_class=inc.fault_class or "")
             )
 
+    def check_mode() -> None:
+        """Raise if a person has chosen a stricter mode since the gate."""
+        if policy is not None and current_mode is not None:
+            now = current_mode()
+            if MODE_ORDER.index(now) < MODE_ORDER.index(policy.mode):
+                raise ActionError(f"the mode was changed to {now} before the "
+                                  f"write, so nothing was written")
+
     # --- EXECUTE: one writer, inverse on the stack BEFORE the mutation.
     stack = UndoStack(inc.incident_id)
     attempted = False
     lock_project = policy.name if policy else project
     try:
         with writer_lock.hold(lock_project, inc.incident_id):
-            if policy is not None and current_mode is not None:
-                now = current_mode()
-                if MODE_ORDER.index(now) < MODE_ORDER.index(policy.mode):
-                    raise ActionError(f"the mode was changed to {now} before the "
-                                      f"write, so nothing was written")
+            check_mode()
             stack.push(action)
             if audit:
                 # The payload ALREADY carries incident_id and action - the
@@ -965,6 +969,13 @@ def run_once(
                 # TypeError, and it went unnoticed because nothing reached this
                 # line until permit() first returned ALLOW_AUTO.
                 audit.append("execute_start", **action.to_dict())
+            # Again: the mode may have changed while that row was written.
+            try:
+                check_mode()
+            except ActionError as exc:
+                raise ActionError(str(exc) + _append_after(
+                    audit, "execute_cancelled", incident_id=inc.incident_id,
+                    action=action.name, detail=str(exc))) from exc
             attempted = True
             action.execute(client)
     except LockBusyError as exc:
