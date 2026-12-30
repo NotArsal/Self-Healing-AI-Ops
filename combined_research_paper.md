@@ -48,20 +48,18 @@
 
 ### Group Members Details
 
-| Sr. No. | Class & Div. | Roll No. | G.R. No. | Name of Student | Contact No. | Email ID |
-|:---:|:---:|:---:|:---:|---|:---:|---|
-| 1 | E | 58 | 12412806 | Shadab Hussain | 7248916781 | hussain.shadab24@vit.edu |
-| 2 | E | 59 | 12413301 | Shaikh Ahmed Ali | 7558255165 | ahmed.shaikh24@vit.edu |
-| 3 | E | 60 | 12414029 | Shaikh Hunain | 9156699791 | shaikh.hunainshaikhzaheerabbas24@vit.edu |
-| 4 | E | 62 | 12413457 | Swaraj Shedge | 8652104287 | swaraj.shedge24@vit.edu |
+| Sr. No. | Class & Div. | Name of Student |
+|:---:|:---:|---|
+| 1 | E | Shadab Hussain |
+| 2 | E | Shaikh Ahmed Ali |
+| 3 | E | Shaikh Hunain |
+| 4 | E | Swaraj Shedge |
 
 ---
 
 ### Guide Details
 
 - **Name of Internal Guide:** Prof. Rajendra Pawar
-- **Contact No:** 9689890844
-- **Email ID:** [rajendra.pawar@vit.edu](mailto:rajendra.pawar@vit.edu)
 
 ---
 
