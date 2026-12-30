@@ -15,12 +15,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from test_manifest import _good
 
 from kavach import loop
 from kavach.api import routes
 from kavach.api.runner import LoopRunner
 from kavach.config import Settings
 from kavach.db.store import IncidentStore
+from kavach.onboarding.manifest import Manifest
 
 T0 = "2026-11-12T20:46:36+00:00"
 EARLIER = "2026-11-11T20:46:50+00:00"
@@ -48,6 +50,11 @@ class FakeStore(IncidentStore):
 
 def a_runner(tmp_path: Path, *records: dict[str, Any]) -> tuple[LoopRunner, FakeStore]:
     runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    # Its own manifest: the target is another repository and may not be here.
+    good = _good()
+    good["project"]["name"] = "simple-rag"
+    target = Manifest.model_validate(good)
+    runner.manifest = lambda: target  # type: ignore[method-assign]
     store = FakeStore(*records)
     runner.store = store
     return runner, store
@@ -358,7 +365,7 @@ class LateStore(FakeStore):
 def late_runner(tmp_path: Path, *records: dict[str, Any], ok_after: int) -> tuple[
     LoopRunner, LateStore
 ]:
-    runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    runner, _ = a_runner(tmp_path)
     store = LateStore(*records, ok_after=ok_after)
     runner.store = store
     return runner, store
