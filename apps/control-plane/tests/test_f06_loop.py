@@ -870,11 +870,20 @@ def test_a_partial_restart_is_never_reported_as_left_as_found(
                        "service": "db", "allowed": ["rag_db"]}}
     gate = _gate(tmp_path)
     gate["policy"].allowed_actions = frozenset({"restart_container"})
+    # The gate reads the same (fake) Docker state as the action (ADR 0043).
+    looked_up: list[str] = []
+
+    def lookup(name: str) -> dict[str, Any]:
+        looked_up.append(name)
+        return dict(state)
+
+    gate["safety"].container_lookup = lookup
     t = FakeTarget(BAD_THRESHOLD)
     parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
                       incident_id="INC-P", rca=_rca_stage(_RCA_OK),
                       runbook=_runbook(plan), **gate)
     assert parked.status is IncidentStatus.AWAITING
+    assert looked_up == ["rag_db"], "the loop must hand the container to the gate"
     inc = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
                    rca=_rca_stage(_RCA_OK), runbook=_runbook(plan),
                    approved=ApprovedPlan.of(parked), **gate)
@@ -908,6 +917,14 @@ def test_a_restart_refused_before_any_request_is_not_charged(
                        "service": "db", "allowed": ["rag_db"]}}
     gate = _gate(tmp_path)
     gate["policy"].allowed_actions = frozenset({"restart_container"})
+    # The gate reads the same (fake) Docker state as the action (ADR 0043).
+    looked_up: list[str] = []
+
+    def lookup(name: str) -> dict[str, Any]:
+        looked_up.append(name)
+        return dict(state)
+
+    gate["safety"].container_lookup = lookup
     t = FakeTarget(BAD_THRESHOLD)
     parked = run_once(t, "http://prom", fast_set, _unknown_q(t), BASELINE_THRESHOLD,
                       incident_id="INC-P", rca=_rca_stage(_RCA_OK),
@@ -916,6 +933,7 @@ def test_a_restart_refused_before_any_request_is_not_charged(
                    rca=_rca_stage(_RCA_OK), runbook=_runbook(plan),
                    approved=ApprovedPlan.of(parked), **gate)
     assert inc.status is IncidentStatus.ESCALATED and "left as found" in inc.outcome
+    assert looked_up == ["rag_db", "rag_db"], "once to park, once after the approval"
     assert gate["safety"].breaker.state().get("db/RUNBOOK:3", 0) == 0
 
 

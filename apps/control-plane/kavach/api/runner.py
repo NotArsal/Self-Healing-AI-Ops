@@ -45,6 +45,7 @@ from kavach.config import Mode, Settings
 from kavach.db.store import IncidentStore
 from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
+from kavach.executor.adapters import docker as docker_adapter
 from kavach.executor.base import registry
 from kavach.executor.prompt_rollback import DEFAULT_PATTERN
 from kavach.knowledge.code_evidence import add_code_evidence
@@ -252,7 +253,9 @@ class LoopRunner:
         self._lock = threading.Lock()
         self._running: str = ""
 
-        self.safety = SafetyEngine(registry)
+        # The gate reads container labels from Docker itself (§6.3), through
+        # the adapter: still the only module that imports the Docker SDK.
+        self.safety = SafetyEngine(registry, container_lookup=docker_adapter.target_container_state)
         self.audit = AuditLog(settings.root() / "harness" / "audit" / "kavach.jsonl")
         # NOT connected here. A constructor that opens a socket makes every
         # test that builds a runner wait on a database, which is how this

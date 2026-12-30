@@ -26,7 +26,7 @@ holds the detail.
 | Code evidence | The model is shown up to 3 excerpts (±8 lines) from the target's declared `source_files:` (`EV-K..`). Read-only; secrets are redacted. Precedents and excerpts do not count toward the validator's 2-citation minimum | ADR 0041 §3 |
 | Runbooks | A human may promote an episode whose fix worked to a **runbook**: one catalogue action. A matching later incident gets it as a `RUNBOOK:<id>` plan, which **always needs a human approval** | ADR 0041 §4 |
 | Actions | Five registered: `rollback_config`, `switch_llm_endpoint`, `rollback_prompt` (MEDIUM/LOW, reversible), `apply_patch` (HIGH, fixed, sandbox first), `restart_container` (MEDIUM, **irreversible, approval only**, never proposed by the model) | §6.2, ADR 0042 |
-| Known open gap | §6.3's live ownership check is not yet in `permit()`. Container identity is checked by `restart_container.prepare()` and by the Docker adapter (project label, instance id pinned between prepare and restart), not by the gate | §6.3 |
+| Container ownership | `permit()` step 1 reads a container's compose labels from Docker at decision time (`safety/ownership.py`, ADR 0043). `restart_container.prepare()` and the Docker adapter check again, and pin the instance between prepare and restart | §6.3 |
 
 ---
 
@@ -1124,13 +1124,18 @@ What protects it today:
 - `executor/adapters/docker.py` refuses any container whose project label is not the target's, refuses Kavach's own project and the sandbox outright, and pins the restart to the container instance `prepare()` saw, so a replaced container is refused;
 - `permit()` forces a human approval for it, in every mode.
 
-What is missing: `safety/ownership.py` does not exist, and `permit()` step 1
-compares the plan's compose project with the manifest's, which is the same
-value. So the live checks of steps 1, 2 and 4 run in the action and the
-adapter, not in the gate, which is exactly what the paragraph above forbids. A
-design for moving them into `permit()` (the gate reads Docker itself, through a
-lister wired in once) is drafted and awaits the owner's approval, because it
-changes `safety/`.
+What was missing: `safety/ownership.py` did not exist, and `permit()` step 1
+compared the plan's compose project with the manifest's, which is the same
+value. So the live checks of steps 1, 2 and 4 ran in the action and the
+adapter, not in the gate, which is exactly what the paragraph above forbids.
+
+**Closed, 2026-12-12 (ADR 0043).** `safety/ownership.py` now exists. When a
+plan names a container, `permit()` step 1 reads that container's labels from
+Docker itself, at decision time, through a lookup wired in once (the adapter's
+`target_container_state`). It denies a wrong compose project, an undeclared
+service, a service other than the plan's, a container that cannot be read,
+and any container plan when no lookup is wired. The checks in `prepare()` and
+the adapter stay, as a second layer.
 
 ---
 

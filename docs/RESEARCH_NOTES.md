@@ -1234,7 +1234,7 @@ honest line is "every action can be undone except a container restart, which alw
 
 ## 18. A safety check that compared a value with itself
 
-*Found 2026-12-10 in review of PR 9. **Open**: the fix changes `safety/` and waits on the owner.*
+*Found 2026-12-10 in review of PR 9. **Fixed 2026-12-12** (ADR 0043): the gate now reads the labels from Docker itself, and the new deny-case tests feed it Docker state the caller does not control.*
 
 `ARCHITECTURE.md` §6.3 requires `permit()` to check, live, that a container belongs to the target's
 compose project and a declared service. In code, the request's `compose_project` is filled from the

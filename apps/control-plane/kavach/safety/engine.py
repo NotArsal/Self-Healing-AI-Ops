@@ -31,6 +31,7 @@ from typing import Any
 from kavach.config import Mode
 from kavach.executor.base import HIGH, LOW, MEDIUM, ActionRegistry, RiskTier
 from kavach.safety.limits import BlastRadius, CircuitBreaker
+from kavach.safety.ownership import ContainerLookup, live_ownership_problem
 
 # Mutations that are never permitted, in any mode, for any project, however the
 # allow-list is configured. `FR-30`. Names match the manifest's vocabulary.
@@ -158,10 +159,14 @@ class SafetyEngine:
         registry: ActionRegistry,
         blast: BlastRadius | None = None,
         breaker: CircuitBreaker | None = None,
+        container_lookup: ContainerLookup | None = None,
     ) -> None:
         self.registry = registry
         self.blast = blast or BlastRadius()
         self.breaker = breaker or CircuitBreaker()
+        # Docker, read by the gate itself for step 1 (§6.3). None means a plan
+        # that names a container is denied: fail closed, never skipped.
+        self.container_lookup = container_lookup
 
     def risk_tier(self, action: str) -> RiskTier:
         """Deterministic, from the registry. Unknown actions are HIGH."""
@@ -199,7 +204,22 @@ class SafetyEngine:
                 f"{request.service!r} is not a declared service of "
                 f"{policy.name}: {sorted(policy.services)}"
             )
-        ok("project_ownership", f"{request.service or policy.name} in {policy.compose_project}")
+        # The two checks above compare the plan with the manifest, and the
+        # plan's project is filled FROM the manifest, so for a container they
+        # prove nothing. This one asks Docker (RESEARCH_NOTES.md §18).
+        if request.container:
+            problem = live_ownership_problem(
+                request.container, policy.compose_project, policy.services,
+                request.service, self.container_lookup,
+            )
+            if problem:
+                return deny("project_ownership", problem)
+            ok("project_ownership",
+               f"{request.container!r} verified live: compose project "
+               f"{policy.compose_project}, service {request.service or 'declared'}")
+        else:
+            ok("project_ownership",
+               f"{request.service or policy.name} in {policy.compose_project}")
 
         # --- 2. deny-list. BEFORE the allow-list, so deny always wins.
         if request.action in policy.denied_mutations:

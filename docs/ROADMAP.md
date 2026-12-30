@@ -1476,7 +1476,7 @@ P0–P8 numbers above are unchanged by it.
 | `restart_container`, approval only | ✅ Built | One live restart of `rag_db`, resolved after two verification fixes | ADR 0042 |
 
 **Open, in order:**
-1. Live ownership check in `permit()` (`ARCHITECTURE.md` §6.3 status note). Designed, awaits the owner's approval because it changes `safety/`.
+1. ~~Live ownership check in `permit()`~~ **Built 2026-12-12** (ADR 0043, `safety/ownership.py`).
 2. The ADR 0041 experiment: does a precedent or a runbook change the outcome on a repeated unknown fault?
 
 ---
