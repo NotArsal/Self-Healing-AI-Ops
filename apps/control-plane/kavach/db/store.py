@@ -149,7 +149,14 @@ class IncidentStore:
                 # address the host resolves to with its own long default, and
                 # an unreachable database blocked app startup for 135 seconds -
                 # the API appearing hung because its audit store was down.
-                connect_args={"connect_timeout": self.connect_timeout},
+                #
+                # The rest is for a connection that dies without a word, which
+                # the system defaults notice after hours: about a minute without an
+                # answer to a probe, or to data already sent (in ms, Linux).
+                # Windows ignores the count, so there it takes about two.
+                connect_args={"connect_timeout": self.connect_timeout,
+                              "keepalives_idle": 30, "keepalives_interval": 10,
+                              "keepalives_count": 3, "tcp_user_timeout": 60_000},
                 pool_timeout=self.connect_timeout,
             )
             if create:

@@ -131,6 +131,26 @@ def test_a_window_that_starts_inside_a_question_or_a_traceback(
         "RuntimeError: real"]
 
 
+def test_a_dead_database_connection_is_noticed_within_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 15: a read on a connection that died without a word held the
+    one reader thread for as long as the system defaults allow, about two hours."""
+    from kavach.db import store as store_module
+
+    seen: dict[str, Any] = {}
+
+    def engine(_url: str, **kw: Any) -> None:
+        seen.update(kw["connect_args"])
+        raise RuntimeError("not needed")
+
+    monkeypatch.setattr(store_module, "create_engine", engine)
+    assert IncidentStore("postgresql://x/y").init() is False
+    waiting = seen["keepalives_idle"] + seen["keepalives_interval"] * seen["keepalives_count"]
+    assert 0 < waiting <= 60                        # it waits for an answer
+    assert 0 < seen["tcp_user_timeout"] <= 60_000   # it has sent something, in ms
+
+
 def test_a_nul_in_a_log_line_does_not_lose_the_incident() -> None:
     """Postgres refuses NUL in text and JSON, so the whole row was refused."""
     from kavach.db.store import json_safe
