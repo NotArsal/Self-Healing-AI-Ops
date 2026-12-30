@@ -14,8 +14,8 @@ mean shipping the safety engine with no audit trail, which is the wrong order:
 the gate and the record of what the gate decided belong together.
 
 THERE IS NO UPDATE AND NO DELETE
-Not "they are discouraged" — they are not written. The file is opened in append
-mode and nothing in this module seeks. `DESIGN_SYSTEM.md` §7.10 says the audit
+Not "they are discouraged" — they are not written. The file is only ever written
+in append mode; the one seek here reads its last byte. `DESIGN_SYSTEM.md` §7.10 says the audit
 view has no edit control anywhere and that the absence is the point; this is
 the same statement one layer down.
 """
@@ -121,8 +121,16 @@ class AuditLog:
 
             line = json.dumps(row, sort_keys=True, separators=(",", ":"),
                               default=str)
+            # A process killed mid-write leaves half a row and no newline. Joined
+            # to it, this row would be unreadable too, and a SIMULATION written
+            # after a crash would be lost. verify() still reports the torn row.
+            torn = False
+            if self.path.exists() and self.path.stat().st_size:
+                with self.path.open("rb") as tail:
+                    tail.seek(-1, os.SEEK_END)
+                    torn = tail.read(1) != b"\n"
             with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(line + "\n")
+                fh.write(("\n" if torn else "") + line + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
             return row
