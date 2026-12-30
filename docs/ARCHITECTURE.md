@@ -795,7 +795,7 @@ harness invokes run_once()
 
 There is no 15s detection tick, no `permit()`, no risk gate, no mode routing, no sandbox, no approval interrupt and no `learn` step. **The severity early-abort edge is not implemented either** — the F06 slice reaches verification and escalates on failure, which is the correct outcome but not the fast one `FR-15c` requires. Scheduled in P6. Without the mode plumbing, the loop cannot act unattended: it only runs when a harness calls it.
 
-`RESOLVED` requires **all** of: verification passed, the repair proved applied, nothing outside the repair's scope changed, and the corpus fingerprint unchanged across the whole incident. Anything else escalates. A loop that reports success on a failed verification is a false-healing machine, which is the worst outcome in the design.
+`RESOLVED` requires **all** of: verification passed, the repair proved applied, nothing outside the repair's scope changed, the corpus fingerprint unchanged across the whole incident, and no other setting left away from its captured baseline (ADR 0044, 2026-12-24). Anything else escalates. A loop that reports success on a failed verification is a false-healing machine, which is the worst outcome in the design.
 
 ### 4.3 Live console path
 

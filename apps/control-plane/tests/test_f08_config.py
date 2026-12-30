@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from kavach.audit.log import AuditLog
 from kavach.detection import base as det
 from kavach.detection import catalogue  # noqa: F401 - registers the detectors
 from kavach.detection.config_regression import (
@@ -21,7 +22,7 @@ from kavach.detection.config_regression import (
     evaluate,
 )
 from kavach.executor import catalogue as action_catalogue  # noqa: F401
-from kavach.loop import IncidentStatus, run_once
+from kavach.loop import IncidentStatus, run_once, settings_match_baseline
 from kavach.target import TargetClient, TargetEndpoints, TargetError
 
 BASELINE_SETTINGS: dict[str, Any] = {
@@ -332,3 +333,106 @@ def test_a_rollback_that_does_not_fix_quality_unwinds(fast_set: Path) -> None:
     assert inc.status is IncidentStatus.ESCALATED
     assert not inc.resolved
     assert "fast verification did not pass" in inc.escalation_reason
+
+
+# --- 4. a second wrong setting the repair does not own (ADR 0044) -----------
+
+BACKUP_URL = "http://toxiproxy:21435"
+
+
+def _drifted(**extra: Any) -> FakeClampedTarget:
+    t = FakeClampedTarget(max_tokens=BAD_MAX_TOKENS)
+    t._settings.update(extra)
+    return t
+
+
+def test_a_second_wrong_setting_is_escalated_and_the_good_repair_is_kept(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    """The run of 2026-12-24: `max_tokens` and `rerank_threshold` both wrong.
+    F08 repaired its own key, the three questions passed, and the incident was
+    RESOLVED with 0.97 still live and 10 of 20 questions right instead of 19."""
+    t = _drifted(rerank_threshold=0.97)
+    log = AuditLog(tmp_path / "audit.jsonl")
+    inc = run_once(t, "http://prom", fast_set, promql_for(t),
+                   baseline_value=0.35, baseline=BASELINE, audit=log)
+
+    assert inc.status is IncidentStatus.ESCALATED
+    assert not inc.resolved
+    for part in ("rerank_threshold", "0.97", "0.35"):
+        assert part in inc.escalation_reason
+    # The repair that worked stays; the setting nobody approved is not written.
+    assert t.writes == [{"max_tokens": 0}]
+    assert t.settings()["rerank_threshold"] == 0.97
+    assert not inc.unwind, "nothing may be undone: the repair was right"
+    assert "worked and was kept" in inc.outcome
+    assert "by hand" in inc.outcome
+    assert inc.verification["passed"] is True
+    assert inc.verification["settings_match_baseline"]["ok"] is False
+    events = [r["event"] for r in log.rows()]
+    assert "not_resolved" in events
+    assert "resolved" not in events
+
+
+def test_a_declared_backup_endpoint_is_not_an_unrepaired_setting(
+    fast_set: Path,
+) -> None:
+    """Kavach's own F01 or F02 failover leaves the target on the backup. A later
+    F08 heal must not be refused because of it."""
+    t = _drifted(llm_base_url=BACKUP_URL)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t),
+                   baseline_value=0.35, baseline=BASELINE,
+                   repair_values={"switch_llm_endpoint": BACKUP_URL})
+    assert inc.status is IncidentStatus.RESOLVED, inc.escalation_reason
+
+
+def test_an_undeclared_endpoint_is_an_unrepaired_setting(fast_set: Path) -> None:
+    t = _drifted(llm_base_url="http://somewhere-else:11434")
+    inc = run_once(t, "http://prom", fast_set, promql_for(t),
+                   baseline_value=0.35, baseline=BASELINE,
+                   repair_values={"switch_llm_endpoint": BACKUP_URL})
+    assert inc.status is IncidentStatus.ESCALATED
+    assert "llm_base_url" in inc.escalation_reason
+    assert t.settings()["max_tokens"] == 0
+
+
+def test_settings_that_cannot_be_read_back_escalate_without_claiming_a_difference(
+    fast_set: Path,
+) -> None:
+    """Nothing was measured, so the operator must not be told to restore a
+    setting or to replace the baseline."""
+    class _LastReadFails(FakeClampedTarget):
+        reads_after_repair = 0
+
+        def settings(self) -> dict[str, Any]:
+            if self.writes:
+                self.reads_after_repair += 1
+                # 1 verify_applied, 2 unchanged_elsewhere, 3 the comparison
+                if self.reads_after_repair == 3:
+                    raise TargetError("GET /v1/admin/config -> timed out")
+            return super().settings()
+
+    t = _LastReadFails(max_tokens=BAD_MAX_TOKENS)
+    inc = _run(t, fast_set)
+    assert t.reads_after_repair == 3
+    assert inc.status is IncidentStatus.ESCALATED
+    assert "could not be read" in inc.outcome
+    assert "by hand" not in inc.outcome
+    assert t.settings()["max_tokens"] == 0, "the repair is kept"
+
+
+def test_what_the_repair_itself_set_is_not_an_unrepaired_setting() -> None:
+    """On its own, without the declared-backup allowance that also covers F01."""
+    t = FakeClampedTarget()
+    t._settings["llm_base_url"] = BACKUP_URL
+    assert settings_match_baseline(
+        t, BASELINE, {"llm_base_url": BACKUP_URL}, None)[0] is True
+    assert settings_match_baseline(t, BASELINE, {}, None)[0] is False
+
+
+def test_no_baseline_snapshot_is_recorded_as_not_compared() -> None:
+    """Nothing to compare with is not a match, and the record says which."""
+    ok, detail = settings_match_baseline(
+        FakeClampedTarget(), {}, {"max_tokens": 0}, None)
+    assert ok is None
+    assert "not compared" in detail
