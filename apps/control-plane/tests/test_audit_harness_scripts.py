@@ -356,6 +356,23 @@ def test_the_offline_rehearsal_uses_the_local_model_or_does_not_run(
     assert ("DEMO RAN" in done.stdout) is runs, done.stdout
 
 
+@pytest.mark.parametrize("act", ["act1_autonomous", "act3_rollback"])
+@pytest.mark.parametrize("reason", ["blast_radius: 5 this hour", "circuit_breaker: open"])
+def test_a_rate_limit_is_named_in_every_act(
+    act: str, reason: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scenario, "F01EndpointOutage", GoodRevert)
+    monkeypatch.setattr(scenario, "proxy", lambda _n, _up: None)
+    monkeypatch.setattr(scenario, "set_mode", lambda m: m)
+    monkeypatch.setattr(scenario, "drain", lambda _c: (True, 0.0))
+    monkeypatch.setattr(scenario, "warm_up_f01", lambda _c: 0.0)
+    monkeypatch.setattr(scenario, "api", lambda *_a: (202, {"incident_id": "i1"}))
+    monkeypatch.setattr(scenario, "wait_terminal", lambda _i: {
+        "status": "ESCALATED", "escalation_reason": reason})
+    result = getattr(scenario, act)(Client())
+    assert result.passed is False and result.limiter is True
+
+
 @pytest.mark.parametrize("start,puts", [
     ("SIMULATION", ["APPROVAL", "SIMULATION"]),
     ("APPROVAL", []),

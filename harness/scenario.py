@@ -88,6 +88,7 @@ from harness.kavach_baseline import (  # noqa: E402
     api,
     corpus,
     drain,
+    limiter_refusal,
     rca_model,
     wait_terminal,
     warm_up_f01,
@@ -149,7 +150,7 @@ class Act:
     limiter: bool = False
 
     def note(self, inc: dict[str, Any]) -> None:
-        if "blast_radius" in str(inc.get("escalation_reason") or ""):
+        if limiter_refusal(inc):
             self.limiter = True
 
 
@@ -188,6 +189,7 @@ def act1_autonomous(client: TargetClient) -> Act:
             a.detail = f"loop/run {code}"
             return a
         inc = wait_terminal(str(started["incident_id"]))
+        a.note(inc)
         verdict = (inc.get("decision") or {}).get("verdict")
         a.passed = (inc.get("status") == "RESOLVED"
                     and verdict == "ALLOW_AUTO")
@@ -226,8 +228,8 @@ def act2_approval(client: TargetClient) -> Act:
         a.note(parked)
         if parked.get("status") != "AWAITING_APPROVAL":
             a.detail = (f"did not park: {parked.get('status')}"
-                        + ("  <-- THE BLAST-RADIUS LIMITER, not this act. "
-                           "Wait for the hour to slide and rehearse again."
+                        + ("  <-- ONE OF permit()'S RATE LIMITS, not this act. "
+                           "Wait an hour and rehearse again."
                            if a.limiter else ""))
             return a
         say(f"    parked: {parked.get('fault_class')} -> "
@@ -272,6 +274,7 @@ def act3_rollback(client: TargetClient) -> Act:
             a.detail = f"loop/run {code}"
             return a
         inc = wait_terminal(str(started["incident_id"]))
+        a.note(inc)
         unwind = inc.get("unwind") or {}
         after = str(client.settings()["llm_base_url"])
         a.passed = (inc.get("status") == "ESCALATED"
@@ -481,9 +484,9 @@ def main() -> int:
             say(f"        {a.detail}")
     if any(a.limiter for a in acts):
         say("")
-        say("  One or more acts were stopped by permit()'s blast radius, not")
-        say("  by a defect. Five incidents an hour; an approved heal")
-        say("  costs one. Leave an hour between rehearsals.")
+        say("  One or more acts were stopped by one of permit()'s rate limits,")
+        say("  not by a defect: five repairs an hour, or three of one fault in")
+        say("  30 minutes. Leave an hour between rehearsals.")
     post = corpus()
     healthy = client.is_healthy()
     say(f"  corpus {live} -> {post}   target healthy: {healthy}")
