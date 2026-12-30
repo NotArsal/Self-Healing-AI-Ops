@@ -16,6 +16,7 @@ import { useEffect, useRef } from "react";
 
 import { Icon, type IconName } from "../ui/Icon";
 import type { LoopEvent } from "@/lib/api";
+import { istClock } from "@/lib/time";
 
 const STATUS_ICON: Record<string, IconName> = {
   started: "pending",
@@ -31,10 +32,7 @@ const STATUS_COLOUR: Record<string, string> = {
   info: "var(--k-text-muted)",
 };
 
-const clock = (iso: string): string => {
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? iso : at.toLocaleTimeString("en-GB");
-};
+const clock = (iso: string): string => istClock(iso) || iso;
 
 export function Timeline({
   events,

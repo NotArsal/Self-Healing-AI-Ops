@@ -565,6 +565,10 @@ export function ApprovalPanel({
         </h3>
         {decision && <RiskBadge tier={decision.risk_tier} />}
       </header>
+      {/* Two awaiting incidents can share a title (same runbook); the ID tells them apart. */}
+      <p className="k-mono-sm k-faint" style={{ margin: "4px 0 8px" }}>
+        for {incident.incident_id}
+      </p>
 
       <div
         ref={plan}

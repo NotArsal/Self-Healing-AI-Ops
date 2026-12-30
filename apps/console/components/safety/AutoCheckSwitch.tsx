@@ -14,6 +14,7 @@ import { useState } from "react";
 import { formatSnapshotAge } from "../ui/Page";
 import { api, type AutoCheck, type Mode } from "@/lib/api";
 import { usePolled } from "@/lib/live";
+import { istClock } from "@/lib/time";
 
 const load = () => api.GET("/v1/auto-check");
 
@@ -97,7 +98,7 @@ export function AutoCheckSwitch({
       {state?.last_result && (
         <p className="k-xs k-faint" style={{ margin: "4px 0 0" }}>
           Last: {state.last_result}
-          {state.last_at ? ` at ${state.last_at.slice(11, 16)} UTC` : ""}
+          {state.last_at ? ` at ${istClock(state.last_at, false)} IST` : ""}
         </p>
       )}
 

@@ -30,6 +30,7 @@ import {
 import { faultName } from "@/lib/faults";
 import { type LoopStage } from "@/lib/tokens";
 import { stateVar } from "@/lib/tokens";
+import { istClock } from "@/lib/time";
 
 /**
  * "56s" or "7m17s", or "—" when there is no end time. It used to count up to
@@ -516,7 +517,7 @@ export function HistoryTable({
                   <td style={{ padding: "6px 8px" }}>{incident.fault_class ?? "—"}</td>
                   <td style={{ padding: "6px 8px" }}>{incident.service ?? "—"}</td>
                   <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
-                    {incident.detected_at.slice(11, 19) || "—"}
+                    {istClock(incident.detected_at) || "—"}
                   </td>
                   <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
                     {/* "—", not "open": `resolved_at` is set only on RESOLVED

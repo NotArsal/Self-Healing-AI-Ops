@@ -482,6 +482,7 @@ describe("verification strip", () => {
     expect(screen.getByText("Automatic rollback confirmed")).toBeInTheDocument();
     expect(screen.getByText(/1 of 1 action\(s\) inverted and verified/)).toBeInTheDocument();
     expect(screen.getByText(/Executed, then rolled back and verified \(1\/1\)/)).toBeInTheDocument();
+    expect(screen.getByText("2026-10-04 16:15:45 IST")).toBeInTheDocument(); // stored as 10:45:45 UTC
   });
 
   it("distinguishes an incomplete or failed unwind and preserves failure details", () => {

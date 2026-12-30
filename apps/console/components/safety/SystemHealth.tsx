@@ -17,6 +17,7 @@ import { formatSnapshotAge } from "../ui/Page";
 import { OkText, StatePill } from "../ui/pills";
 import type { FleetMetrics, Incident, System } from "@/lib/api";
 import { classifyProbe, deriveTargetHealth, type HealthSeverity } from "@/lib/dashboard";
+import { istClock } from "@/lib/time";
 
 const SEVERITY_STYLE: Record<
   HealthSeverity,
@@ -148,7 +149,7 @@ function DependencyList({
 }
 
 const formatReceivedTime = (iso: string): string =>
-  iso ? `${iso.slice(11, 19)} UTC` : "awaiting poll";
+  iso ? `${istClock(iso)} IST` : "awaiting poll";
 
 export function SystemHealth({
   system,

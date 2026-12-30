@@ -77,9 +77,20 @@ describe("logs page", () => {
     render(<LogsPage />);
 
     expect(await screen.findByText("control plane started")).toBeInTheDocument();
+    expect(screen.getByText("11:14:30.000")).toBeInTheDocument(); // IST, not 05:44 UTC
     await user.click(screen.getByRole("button", { name: "Showing everything" }));
     expect(screen.queryByText("control plane started")).not.toBeInTheDocument();
     expect(screen.getByText("incident store unavailable")).toBeInTheDocument();
+  });
+
+  it("shows the errors in IST too", async () => {
+    serve({
+      "/v1/logs": [
+        { at: "2026-11-13T20:44:29.500Z", level: "error", event: "boom", detail: "", incident_id: "", exception: "Traceback" },
+      ],
+    });
+    render(<LogsPage />);
+    expect(await screen.findByText("2026-11-14 02:14:29 IST")).toBeInTheDocument();
   });
 
   it("shows the target app's log beside Kavach's own", async () => {
