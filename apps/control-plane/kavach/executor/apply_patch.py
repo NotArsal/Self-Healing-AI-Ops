@@ -111,6 +111,9 @@ class ApplyPatch:
 
     pre_state: dict[str, Any] = field(default_factory=dict)
     inverse_text: dict[str, str] = field(default_factory=dict)
+    # What the file holds once patched, from the clone, so an undo knows its own
+    # work even when the write to production failed part of the way.
+    patched_text: str | None = None
     trial: SandboxTrial = field(default_factory=SandboxTrial)
     verdict_reasons: list[str] = field(default_factory=list)
     rationale: str = ""
@@ -249,6 +252,7 @@ class ApplyPatch:
         try:
             git.apply(self.proposal_diff, area, area, strip=STRIP)
             self.trial.applied = True
+            self.patched_text = sandbox_file.read_text(encoding="utf-8")
         except git.GitAdapterError as exc:
             self.trial.detail = f"patch did not apply in the sandbox: {exc}"
             return
@@ -304,6 +308,9 @@ class ApplyPatch:
             raise ActionError("no inverse recorded; nothing can be restored")
         for name, text in self.inverse_text.items():
             path = self.prompts_dir / Path(name).name
+            if path.read_text(encoding="utf-8") not in (text, self.patched_text):
+                raise ActionError(
+                    f"not undone, because somebody else has changed {name} since")
             path.write_text(text, encoding="utf-8", newline="")
         self.reverted = True
 

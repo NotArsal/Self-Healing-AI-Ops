@@ -1294,3 +1294,51 @@ def test_simulation_set_while_the_start_is_audited_stops_the_write(
     assert [r["event"] for r in gate["audit"].rows()][-2:] == [
         "execute_start", "execute_cancelled"]
     assert gate["safety"].breaker.state().get("backend/F06", 0) == 0
+
+
+# --- an undo and somebody else's change (review of PR 15) --------------------
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_an_undo_after_a_lost_reply_leaves_another_change_alone(
+    landed: bool, fast_set: Path, tmp_path: Path,
+) -> None:
+    """An operator set 0.4 while the reply was lost. The undo put the faulty
+    value back over it and reported "restored and verified"."""
+    class Lost(FakeTarget):
+        def apply_settings(self, settings: dict[str, Any],
+                           timeout: float = 20.0) -> dict[str, Any]:
+            if self._settings["rerank_threshold"] != BAD_THRESHOLD:
+                return super().apply_settings(settings)
+            if landed:
+                super().apply_settings(settings)
+            self._settings["rerank_threshold"] = 0.4
+            raise TargetError("PUT config -> timed out")
+
+    t = Lost(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    inc = run_once(t, "http://prom", fast_set, promql_for(FakeTarget(BAD_THRESHOLD)),
+                   BASELINE_THRESHOLD, approved=plan, **gate)
+    assert t._settings["rerank_threshold"] == 0.4, "the operator's value was overwritten"
+    assert inc.status is IncidentStatus.ESCALATED and inc.unwind["clean"] is False
+    assert "somebody else" in inc.outcome and "restored and verified" not in inc.outcome
+
+
+def test_an_undo_after_a_failed_check_leaves_another_change_alone(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    """The same, with nothing lost: the change comes while the repair is checked."""
+    class Changed(FakeTarget):
+        def ask(self, question: str, timeout: float = 240.0) -> str:
+            if self.writes:
+                self._settings["rerank_threshold"] = 0.4
+            return super().ask(question, timeout)
+
+    t = Changed(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(FakeTarget(BAD_THRESHOLD), fast_set, gate)
+    inc = run_once(t, "http://prom", fast_set, promql_for(FakeTarget(BAD_THRESHOLD)),
+                   BASELINE_THRESHOLD, approved=plan, **gate)
+    assert t._settings["rerank_threshold"] == 0.4, "the operator's value was overwritten"
+    assert inc.status is IncidentStatus.ESCALATED and "somebody else" in inc.outcome

@@ -110,6 +110,14 @@ class ConfigRollback:
         if not self.inverse_settings:
             raise ActionError("no inverse recorded; nothing can be restored")
         try:
+            live = client.settings()
+        except TargetError:
+            live = {}               # unreadable is still undone (ADR 0046)
+        others = {k: live[k] for k, before in self.inverse_settings.items()
+                  if k in live and live[k] not in (before, self.target_settings.get(k))}
+        if others:
+            raise ActionError(f"not undone, because somebody else has set {others} since")
+        try:
             client.apply_settings(self.inverse_settings)
         except TargetError as exc:
             self.error = str(exc)
