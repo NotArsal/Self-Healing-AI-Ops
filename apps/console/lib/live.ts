@@ -33,7 +33,7 @@ const RECONNECT_MS = 2000;
 // A request that neither answers nor fails (a paused API container) must end as
 // an ordinary error. `/v1/system` waits up to 50s for its own probes when the
 // target hangs, and that slow answer is the one that says the target is down.
-const SYSTEM_TIMEOUT_MS = 60_000;
+export const SYSTEM_TIMEOUT_MS = 60_000;
 export const READ_TIMEOUT_MS = 12_000;
 
 export function useSystem(): {

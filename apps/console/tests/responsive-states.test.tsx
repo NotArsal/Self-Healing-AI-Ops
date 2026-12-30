@@ -623,11 +623,16 @@ describe("phase 5 data states, retained readings, and in-place recovery", () => 
       });
       expect(firstMetrics?.signal?.aborted).toBe(true);
       expect(firstIncidents?.signal?.aborted).toBe(true);
-      expect(firstAlerts?.signal?.aborted).toBe(true);
       expect(firstCalls?.signal?.aborted).toBe(true);
+      // The alerts run the same slow checks as /v1/system and get its 60s.
+      expect(firstAlerts?.signal?.aborted).toBe(false);
+      stallMetricsGets = false;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(48_000);
+      });
+      expect(firstAlerts?.signal?.aborted).toBe(true);
 
       // Next scheduled polls (10s for fleet/alerts, 30s for incidents/calls) recover cleanly.
-      stallMetricsGets = false;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(18_000);
       });
