@@ -595,8 +595,9 @@ export function useSafetyState(): {
   const modeApplied = useRef(0);
 
   // A read sent before the operator's change, or before a newer read, must not
-  // put the old mode back when it lands late.
-  const applyMode = useCallback((next: ModeState, seq: number): void => {
+  // put the old mode back when it lands late. A read that failed leaves none:
+  // the last one may no longer be in force.
+  const applyMode = useCallback((next: ModeState | null, seq: number): void => {
     if (seq < modeApplied.current) return;
     modeApplied.current = seq;
     setModeState(next);
@@ -614,10 +615,13 @@ export function useSafetyState(): {
     const [m, f] = await Promise.all([
       api.GET("/v1/mode", { signal }).then(
         ({ data }) => {
-          if (data) applyMode(data, seq);
+          applyMode(data ?? null, seq);
           return Boolean(data);
         },
-        () => false,
+        () => {
+          applyMode(null, seq);
+          return false;
+        },
       ),
       api.GET("/v1/metrics", { signal }).then(
         ({ data }) => {

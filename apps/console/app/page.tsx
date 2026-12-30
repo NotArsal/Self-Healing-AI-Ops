@@ -252,9 +252,10 @@ export default function OperationsPage() {
   }, [connected, events.length]);
 
   // A mode change made elsewhere sends no event either; the 5s system poll sees
-  // it. Asked again on each poll until the two readings agree.
+  // it. Asked again on each poll until the two readings agree, which they do not
+  // while the mode is unread.
   useEffect(() => {
-    if (system && mode && system.mode !== mode.mode) refreshSafety();
+    if (system && system.mode !== mode?.mode) refreshSafety();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [system, mode?.mode]);
 

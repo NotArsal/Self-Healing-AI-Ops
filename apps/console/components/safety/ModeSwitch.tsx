@@ -53,11 +53,17 @@ export function ModeSwitch({
     if (confirming) {
       wasConfirmingRef.current = true;
       confirmDialogRef.current?.focus();
-    } else if (wasConfirmingRef.current) {
+    } else if (wasConfirmingRef.current && state && !busy) {
+      // Not before the button is enabled: a disabled one takes no focus.
       wasConfirmingRef.current = false;
-      autonomousRef.current?.focus();
+      if (document.activeElement === document.body) autonomousRef.current?.focus();
     }
-  }, [confirming]);
+  }, [confirming, state, busy]);
+
+  // The question lists what would run, which is not known without a mode.
+  useEffect(() => {
+    if (!state) setConfirming(null);
+  }, [state]);
 
   const apply = async (mode: Mode): Promise<void> => {
     setBusy(true);

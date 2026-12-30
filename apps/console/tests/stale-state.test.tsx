@@ -209,6 +209,53 @@ describe("the operating mode (finding 19, M41)", () => {
 
     expect(result.current.mode?.mode).toBe("SIMULATION");
   });
+
+  it.each([
+    ["does not answer", down],
+    ["answers with an error", () => Promise.resolve({ data: undefined, error: {} })],
+  ])("shows no mode when the read %s, and asks again until it has one", async (_why, broken) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<OperationsPage />);
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Approval" })).toBeChecked());
+
+    routes["/v1/mode"] = broken;
+    act(() => lastSocket()?.receive(event(1, "run", "started")));
+    await screen.findByText("The current mode has not been read yet.");
+    expect(screen.getByRole("radio", { name: "Approval" })).not.toBeChecked();
+
+    // No event and no reconnect: only the system poll is left to notice.
+    routes["/v1/mode"] = fx.modeState;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_100);
+    });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Approval" })).toBeChecked());
+  });
+
+  it("keeps a newer mode when an older read fails late", async () => {
+    const { result } = renderHook(() => useSafetyState());
+    await waitFor(() => expect(result.current.metrics).not.toBeNull());
+
+    let fail: (e: Error) => void = () => {};
+    routes["/v1/mode"] = () => new Promise<Reply>((_, reject) => (fail = reject));
+    act(() => result.current.refresh());
+    act(() => result.current.setMode({ ...fx.modeState, mode: "SIMULATION" }));
+    await act(async () => fail(new TypeError("Failed to fetch")));
+
+    expect(result.current.mode?.mode).toBe("SIMULATION");
+  });
+
+  it("closes the autonomous question when the mode is no longer known", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ModeSwitch state={fx.modeState} onChanged={() => {}} />);
+    await user.click(screen.getByRole("radio", { name: "Autonomous" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    // Left open it would say "none - nothing would run anyway", which is not known.
+    rerender(<ModeSwitch state={null} onChanged={() => {}} />);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    // The button that had focus is disabled now, so focus waits for it.
+    rerender(<ModeSwitch state={fx.modeState} onChanged={() => {}} />);
+    expect(screen.getByRole("radio", { name: "Autonomous" })).toHaveFocus();
+  });
 });
 
 describe("a decided plan (M43)", () => {
