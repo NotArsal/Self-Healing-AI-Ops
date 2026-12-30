@@ -737,8 +737,10 @@ class LoopRunner:
         return bool(self._running)
 
     def incidents(self) -> list[loop.Incident]:
-        """Newest first, from memory."""
-        return [self._incidents[i] for i in reversed(self._order)]
+        """Newest first, from memory. By when each was detected: an old plan
+        closed after a restart joins this list last and is not the newest."""
+        return sorted((self._incidents[i] for i in reversed(self._order)),
+                      key=lambda i: i.detected_at, reverse=True)
 
     def persisted(self, limit: int = HISTORY_MAX) -> list[dict[str, Any]]:
         """Newest first, from the database. Survives a restart."""
