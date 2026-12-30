@@ -39,6 +39,8 @@ Nothing compared the target as a whole with its captured baseline.
    failover leaves the target.
 5. **If the settings cannot be read back, the incident is escalated.** If the baseline has no settings
    snapshot, there is nothing to compare: the outcome is as before, and the record says "not compared".
+   Since 2026-12-30 a config reply without settings counts as "cannot be read", and `make onboard`
+   does not accept a capture without them: it would be the newest one and switch this check off.
 6. **The audit log gets a `not_resolved` row,** and the incident record gets
    `verification.settings_match_baseline`. The API contract does not change: the console already shows
    the escalation reason.

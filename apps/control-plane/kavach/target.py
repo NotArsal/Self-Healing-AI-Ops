@@ -78,7 +78,11 @@ class TargetClient:
         return dict(self._call(self.e.config, timeout=timeout))
 
     def settings(self) -> dict[str, Any]:
-        return dict(self.config().get("settings") or {})
+        live = self.config().get("settings")
+        if not isinstance(live, dict) or not live:
+            # Not "no settings": a comparison with nothing finds nothing wrong.
+            raise TargetError(f"GET {self.e.config} -> no settings in the reply")
+        return dict(live)
 
     def config_hash(self) -> str:
         return str(self.config().get("config_hash", ""))

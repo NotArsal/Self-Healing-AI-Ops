@@ -343,10 +343,13 @@ def capture(
         cfg = _get_json(admin_url, 15.0, headers)
         bl.config_hash = cfg.get("config_hash", "")
         bl.prompt_version = cfg.get("prompt_version", {})
-        bl.settings = cfg.get("settings", {})
+        bl.settings = dict(cfg.get("settings") or {})
         bl.rerank_threshold = bl.settings.get("rerank_threshold")
     except Exception as exc:
         bl.problems.append(f"could not read target config: {exc}")
+    if not bl.settings:
+        bl.problems.append("no settings were captured, so no later repair could be "
+                           "compared with the known-good (ADR 0044)")
 
     # Prompt text, from disk. `rollback_prompt`'s inverse is a recorded value
     # like every other inverse in this system, and for prompts the recorded
@@ -439,7 +442,8 @@ def capture(
     if breached:
         bl.problems.append(f"SLOs already breaching at capture: {breached}")
 
-    bl.healthy = _healthy(all_passed, bl.slo_satisfied, corpus_before, corpus_after)
+    bl.healthy = bool(bl.settings) and _healthy(
+        all_passed, bl.slo_satisfied, corpus_before, corpus_after)
     return bl
 
 
