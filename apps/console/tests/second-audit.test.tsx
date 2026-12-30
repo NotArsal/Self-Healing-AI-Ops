@@ -11,9 +11,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 import MetricsPage from "@/app/metrics/page";
+import OperationsPage from "@/app/page";
 import PreflightPage from "@/app/preflight/page";
 
 import * as fx from "./fixtures";
+import { lastSocket } from "./setup";
 
 let routes: Record<string, unknown>;
 const calls = (path: string): number => GET.mock.calls.filter((c) => c[0] === path).length;
@@ -61,5 +63,24 @@ describe("a slow reply", () => {
     await waitFor(() => expect(calls("/v1/preflight")).toBe(1));
     const made = timeout.mock.results.findIndex((r) => r.value === signalOf("/v1/preflight"));
     expect(timeout.mock.calls[made]?.[0]).toBe(120_000);
+  });
+});
+
+describe("a burst of loop events", () => {
+  it("costs one refresh, not one for each event", async () => {
+    render(<OperationsPage />);
+    await waitFor(() => expect(calls("/v1/incidents")).toBeGreaterThan(0));
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    const before = calls("/v1/incidents");
+    for (let seq = 1; seq <= 10; seq += 1) {
+      act(() =>
+        lastSocket()?.receive({
+          seq, at: "2026-12-30T10:00:00.000+00:00", incident_id: "INC-1",
+          stage: "detect", status: "ok", message: `line ${seq}`,
+        }),
+      );
+    }
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    expect(calls("/v1/incidents") - before).toBe(1);
   });
 });

@@ -233,13 +233,21 @@ export default function OperationsPage() {
   // lines, the REST detail carries the structured record the cards render.
   // Also on every (re)connect: a restarted API settles its rows without sending
   // an event. The count, not the last `seq`, which starts at 1 again with it.
+  const refreshAll = (): void => {
+    refresh();
+    refreshSystem();
+    refreshSafety();
+    logsQuery.refresh();
+  };
   useEffect(() => {
-    if (connected) {
-      refresh();
-      refreshSystem();
-      refreshSafety();
-      logsQuery.refresh();
-    }
+    if (connected) refreshAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
+  // A short wait, so a burst of events costs one refresh and not one for each.
+  useEffect(() => {
+    if (!connected || events.length === 0) return;
+    const soon = setTimeout(refreshAll, 150);
+    return () => clearTimeout(soon);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, events.length]);
 
