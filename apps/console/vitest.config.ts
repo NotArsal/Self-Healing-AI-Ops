@@ -18,6 +18,9 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./tests/setup.ts"],
+    // Setup's afterEach first: it unmounts the page while the test file's mocks
+    // still answer. The default order left a mounted page calling a reset mock.
+    sequence: { hooks: "list" },
     include: ["tests/**/*.test.tsx", "tests/**/*.test.ts"],
   },
 });
