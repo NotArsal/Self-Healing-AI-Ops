@@ -312,3 +312,44 @@ def test_ctrl_c_ends_the_offline_rehearsal_after_one_restore() -> None:
     assert done is not None
     assert done.stdout.split("\n")[0] == "restored"
     assert "DEMO RAN" not in done.stdout and done.returncode == 130
+
+
+# --- second audit, 2026-12-30 ------------------------------------------------
+
+
+@pytest.mark.parametrize("provider_reply,pulled,runs", [
+    ("model qwen2.5:7b-instruct via ollama", True, True),
+    # /v1/system names the model from the settings, pulled or not.
+    ("model qwen2.5:7b-instruct via ollama", False, False),
+    ("not reachable", True, False),
+    ("model gpt-oss-120b via groq", True, False),
+])
+def test_the_offline_rehearsal_uses_the_local_model_or_does_not_run(
+    provider_reply: str, pulled: bool, runs: bool,
+) -> None:
+    """Every outside command is a stub. It blanked the cloud keys and left the
+    cloud provider selected, so the demo ran with no usable model."""
+    script = f"""
+      cd "{ROOT.as_posix()}" || exit 9
+      docker() {{ case "$*" in *"up -d"*) echo "UP provider=${{KAVACH_LLM_PROVIDER-unset}}\
+ model=${{KAVACH_LLM_MODEL-unset}} backup=[${{KAVACH_LLM_BACKUP_PROVIDER-unset}}]" >&3 ;; esac; }}
+      curl() {{ case "$*" in
+        *api/tags*) echo '{{"models":[{{"name":"{"qwen2.5:7b-instruct" if pulled else "x"}"}}]}}' ;;
+        *system*) echo '{{"dependencies":[{{"name":"Ollama, Kavach path",\
+"detail":"{provider_reply}"}}]}}' ;; esac; }}
+      uv() {{ case "$*" in *scenario.py*) echo "DEMO RAN" ;; *) echo KAVACH_GROQ_API_KEY ;; esac; }}
+      sleep() {{ :; }}
+      export -f docker curl uv sleep
+      exec 3>&1
+      bash harness/offline_rehearsal.sh --no-prompt < /dev/null
+    """
+    done = _bash(script)
+    if done is None or not done.stdout or "WSL" in done.stdout:
+        pytest.skip("no Git Bash or Linux bash on PATH")
+    ups = [x for x in done.stdout.splitlines() if x.startswith("UP ")]
+    if not pulled:
+        assert ups == [] and "ollama pull" in done.stdout, "refuse before touching the API"
+        return
+    assert ups[0] == "UP provider=ollama model=qwen2.5:7b-instruct backup=[]", done.stdout
+    assert ups[-1] == "UP provider=unset model=unset backup=[unset]", "not put back"
+    assert ("DEMO RAN" in done.stdout) is runs, done.stdout

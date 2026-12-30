@@ -62,6 +62,16 @@ CLOUD_KEYS=(
   KAVACH_CLOUDFLARE_API_KEY
 )
 
+# Empty keys are not enough: with a cloud provider named in .env the API would
+# still be set to use it, and the demo would run with no model that answers.
+LOCAL_MODEL="qwen2.5:7b-instruct"
+LOCAL_LLM=(
+  KAVACH_LLM_PROVIDER=ollama
+  "KAVACH_LLM_MODEL=$LOCAL_MODEL"
+  KAVACH_LLM_BACKUP_PROVIDER=
+  KAVACH_LLM_BACKUP_MODEL=
+)
+
 say() { printf '%s\n' "$*"; }
 die() { say "FAILED: $*"; exit 1; }
 
@@ -76,6 +86,7 @@ restore() {
   # with the keys still blanked, silently, and the next person to use a
   # cloud provider finds it "unavailable" for no visible reason.
   for k in "${CLOUD_KEYS[@]}"; do unset "$k"; done
+  for kv in "${LOCAL_LLM[@]}"; do unset "${kv%%=*}"; done
   "${COMPOSE[@]}" up -d --no-build --force-recreate api >/dev/null 2>&1
   for _ in $(seq 1 30); do
     curl -fsS "$API/v1/mode" >/dev/null 2>&1 && break
@@ -110,6 +121,11 @@ for k in $TABLE_KEYS; do
   esac
 done
 say "  provider table     $(echo "$TABLE_KEYS" | wc -w) keys, all covered"
+
+# --- the local model must be here before the network goes ---------------------
+# /v1/system names the configured model whether or not Ollama holds it.
+curl -fsS "http://127.0.0.1:11434/api/tags" | grep -qF "\"$LOCAL_MODEL\"" \
+  || die "$LOCAL_MODEL is not in Ollama. Start Ollama, or run: ollama pull $LOCAL_MODEL"
 
 # --- blast radius ------------------------------------------------------------
 #
@@ -158,6 +174,7 @@ say "--- recreating the API with every cloud key empty ---"
 trap restore EXIT
 trap 'exit 130' INT TERM
 for k in "${CLOUD_KEYS[@]}"; do export "$k="; done
+for kv in "${LOCAL_LLM[@]}"; do export "${kv?}"; done
 "${COMPOSE[@]}" up -d --no-build --force-recreate api >/dev/null 2>&1 \
   || die "could not recreate the API"
 for _ in $(seq 1 45); do
@@ -181,11 +198,15 @@ done
 [ "$LEAKED" -eq 0 ] || die "a cloud key reached the container; the claim would be false"
 say "    no cloud key present       ${#CLOUD_KEYS[@]}/${#CLOUD_KEYS[@]} empty"
 
-MODEL=$(curl -fsS "$API/v1/system" | python -c "
+# The first reply after a start is "still checking"; the answer follows.
+for _ in $(seq 1 15); do
+  MODEL=$(curl -fsS "$API/v1/system" | python -c "
 import json,sys
 for d in json.load(sys.stdin)['dependencies']:
     if str(d.get('name','')).startswith('Ollama, Kavach'):
-        print(str(d.get('detail','')).removeprefix('model ').strip()); break" 2>/dev/null)
+        print(str(d.get('detail','')).strip()); break" 2>/dev/null)
+  case "$MODEL" in ""|*"still checking"*) sleep 2 ;; *) break ;; esac
+done
 BASE=$(grep -m1 '^KAVACH_LLM_BASE_URL=' .env | cut -d= -f2-)
 say "    model                      ${MODEL:-UNKNOWN}"
 say "    model endpoint             ${BASE:-compose default (host.docker.internal)}"
@@ -193,7 +214,10 @@ case "${BASE:-host.docker.internal}" in
   *localhost*|*127.0.0.1*|*host.docker.internal*) ;;
   *) die "KAVACH_LLM_BASE_URL is not local: $BASE" ;;
 esac
-[ -n "$MODEL" ] || die "/v1/system did not name a model"
+case "$MODEL" in
+  "model $LOCAL_MODEL"*"via ollama"*) ;;
+  *) die "the API is not using the local model ($MODEL)" ;;
+esac
 
 # --- the human half ----------------------------------------------------------
 OFFLINE_CLAIMED="keys only"
