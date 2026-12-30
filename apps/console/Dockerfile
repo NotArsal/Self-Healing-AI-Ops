@@ -23,7 +23,7 @@ WORKDIR /app
 # "latest" over the network on every build - an extra round trip that is
 # nondeterministic and that timed out on 2026-10-19, failing the build for
 # a reason that had nothing to do with the code. package.json pins
-# pnpm@12.4.1, so this fetches one exact version.
+# pnpm@12.31.0, so this fetches one exact version.
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
