@@ -63,7 +63,12 @@ switch ($Target) {
         Invoke-Step "uv sync" { uv --directory $cp sync --extra dev }
         Invoke-InConsole "pnpm install" @("install")
     }
-    "up"          { Invoke-Step "compose up"   { docker @compose up -d --build } }
+    "up" {
+        # The console image needs the generated client, as in the Makefile.
+        & $PSCommandPath gen-client
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Invoke-Step "compose up" { docker @compose up -d --build }
+    }
     "down"        { Invoke-Step "compose down" { docker @compose down } }
     "logs"        { docker @compose logs -f @Rest }
     "ps"          { docker @compose ps }
@@ -121,10 +126,10 @@ switch ($Target) {
     "test-integration" { Todo "P3" }
     "migrate"          { Todo "P3" }
     "migration"        { Todo "P3" }
-    "onboard"          { Todo "P1" }
-    "inject"           { Todo "P2" }
-    "scenario"         { Todo "P9" }
-    "bench"            { Todo "P8" }
+    { $_ -in "onboard", "inject", "scenario", "bench" } {
+        Write-Host "Only in the Makefile: use 'make $Target'." -ForegroundColor Yellow
+        exit 1
+    }
 
     default {
         Write-Host "Kavach (Windows shim for the Makefile)"

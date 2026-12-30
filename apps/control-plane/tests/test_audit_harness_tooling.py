@@ -78,3 +78,36 @@ def test_target_up_is_a_working_command() -> None:
     recipe = re.search(r"^target-up:\n((?:\t.*\n)+)", text, re.M)
     assert recipe
     assert "docker compose up -d" in recipe.group(1) and "exit 1" not in recipe.group(1)
+
+
+# --- second audit, 2026-12-30 ------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="make.ps1 is the Windows shim")
+def test_make_ps1_up_generates_the_client_first(tmp_path: Path) -> None:
+    """The console image needs it; without it a fresh clone does not build."""
+    shutil.copy(ROOT / "make.ps1", tmp_path)
+    (tmp_path / "apps" / "console").mkdir(parents=True)
+    for tool in ("pnpm", "uv", "docker"):
+        (tmp_path / f"{tool}.cmd").write_text(f"@echo RAN {tool} %*\r\n@exit /b 0\r\n")
+    system = Path(os.environ["SYSTEMROOT"]) / "System32"
+
+    def run(target: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(system / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoProfile",
+             "-ExecutionPolicy", "Bypass", "-File", str(tmp_path / "make.ps1"), target],
+            capture_output=True, text=True, timeout=120,
+            env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{system}"})
+
+    out = run("up").stdout
+    assert -1 < out.find("gen:client") < out.find("RAN docker"), out
+    bench = run("bench")
+    assert bench.returncode == 1 and "make bench" in bench.stdout
+    assert "Not implemented" not in bench.stdout
+
+
+def test_the_readme_gives_a_fault_to_make_inject() -> None:
+    """Without ARGS the command is a usage error."""
+    lines = [x for x in (ROOT / "README.md").read_text("utf-8").splitlines()
+             if x.startswith("make inject")]
+    assert lines and all("ARGS=" in x for x in lines)

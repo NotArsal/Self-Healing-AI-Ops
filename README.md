@@ -108,7 +108,7 @@ Then, in rough order of what is worth seeing:
 
 ```bash
 make scenario     # the four-act demo: autonomous heal, approval heal, rollback, unknown fault
-make inject       # inject one fault by hand
+make inject ARGS="inject F06"   # inject one fault by hand; ARGS="revert F06" undoes it
 make bench        # the full metrics table (paced under the limiter: ~8 hours)
 make figures      # the report figures, drawn from harness/reports/
 make postmortem ARGS=INC-xxxxxx   # render any incident, audit chain verified
