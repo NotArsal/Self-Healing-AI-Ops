@@ -1041,6 +1041,45 @@ def test_an_undo_that_cannot_be_checked_is_reported_as_a_failed_undo() -> None:
     assert "timed out" in report.failures[0]
 
 
+@pytest.mark.parametrize("landed", [True, False])
+def test_an_undo_whose_reply_was_lost_is_settled_by_the_target(landed: bool) -> None:
+    """The connection dropped during the undo and it was called failed without
+    asking (2026-12-30). Only the live settings say whether it landed."""
+    from kavach.executor.undo_stack import UndoStack
+
+    class LostReply(FakeTarget):
+        def apply_settings(
+            self, settings: dict[str, Any], timeout: float = 30.0,
+        ) -> dict[str, Any]:
+            if landed:
+                super().apply_settings(settings, timeout)
+            raise TargetError("PUT config -> connection closed")
+
+    t = LostReply(BAD_THRESHOLD)
+    action = ConfigRollback("INC-1", {"rerank_threshold": BASELINE_THRESHOLD})
+    action.prepare(t)
+    t._settings["rerank_threshold"] = BASELINE_THRESHOLD    # the repair, in place
+    stack = UndoStack("INC-1")
+    stack.push(action)
+    report = stack.unwind(t)
+    assert report.clean is landed and report.restored == int(landed)
+    assert "connection closed" in report.entries[0]["unwind_detail"], "still on record"
+    if not landed:
+        assert "connection closed" in report.failures[0]
+
+
+def test_an_undo_with_nothing_recorded_is_never_restored() -> None:
+    """Compared with an empty witness, any live settings match."""
+    from kavach.executor.prompt_rollback import PromptRollback
+    from kavach.executor.undo_stack import UndoStack
+
+    stack = UndoStack("INC-1")
+    stack.push(ConfigRollback("INC-1", {"rerank_threshold": BASELINE_THRESHOLD}))
+    stack.push(PromptRollback("INC-1", Path()))
+    report = stack.unwind(FakeTarget(BAD_THRESHOLD))
+    assert report.restored == 0 and len(report.failures) == 2
+
+
 def test_a_healed_incident_stays_healed_when_its_audit_row_fails(
     fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

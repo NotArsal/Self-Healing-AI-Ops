@@ -683,6 +683,7 @@ def test_unwind_continues_after_one_inverse_raises() -> None:
     stack = UndoStack("INC-1")
     exploding = FakeAction(name="explodes")
     exploding.invert_raises = True
+    exploding.restore_ok = False
     good = FakeAction(name="fine")
     stack.push(good)
     stack.push(exploding)

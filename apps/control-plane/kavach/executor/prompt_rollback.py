@@ -296,6 +296,8 @@ class PromptRollback:
 
     def verify_restored(self, client: TargetClient) -> tuple[bool, str]:
         """After invert(), is the pre-state text back?"""
+        if not self.inverse_prompts:    # an empty witness would match anything
+            return False, "no pre-state witness was recorded"
         return self._compare(client, self.inverse_prompts, "pre-state witness")
 
     def unchanged_elsewhere(self, client: TargetClient) -> tuple[bool, str]:

@@ -137,6 +137,8 @@ class ConfigRollback:
         Used after invert(), i.e. when a verification failure has unwound the
         repair and we need to prove the target is back where it started.
         """
+        if not self.inverse_settings:   # an empty witness would match anything
+            return False, "no pre-state witness was recorded"
         live = client.settings()
         bad = {k: {"witness": v, "live": live.get(k)}
                for k, v in self.inverse_settings.items() if live.get(k) != v}
