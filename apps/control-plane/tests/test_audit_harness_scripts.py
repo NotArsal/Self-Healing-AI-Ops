@@ -21,7 +21,9 @@ import harness.ablation_undo as undo  # noqa: E402
 import harness.closure_ablation as closure  # noqa: E402
 import harness.human_baseline as human  # noqa: E402
 import harness.inject as inject  # noqa: E402
+import harness.kavach_baseline as kavach_baseline  # noqa: E402
 import harness.report as report  # noqa: E402
+import harness.runbook_baseline as runbook_baseline  # noqa: E402
 import harness.scenario as scenario  # noqa: E402
 
 # --- M31 ---------------------------------------------------------------------
@@ -430,3 +432,28 @@ def test_the_bench_does_not_start_when_the_mode_is_not_sure(
 
     assert report.in_approval_mode(bench) == 1
     assert seen == puts
+
+
+@pytest.mark.parametrize("module", [kavach_baseline, human, runbook_baseline])
+def test_the_baselines_read_the_token_from_dotenv(
+    module: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class StopError(Exception):
+        pass
+
+    seen: list[str] = []
+
+    def client(endpoints: Any) -> None:
+        seen.append(endpoints.admin_token)
+        raise StopError
+
+    monkeypatch.delenv("KAVACH_TARGET_ADMIN_TOKEN", raising=False)
+    monkeypatch.setattr(module, "get_settings",
+                        lambda: SimpleNamespace(target_admin_token="from-dotenv"))
+    monkeypatch.setattr(module, "TargetClient", client)
+    monkeypatch.setattr(module, "refuse_unless_simple_rag", lambda *_a: None, raising=False)
+    monkeypatch.setattr(sys, "argv", ["baseline.py"] + (
+        ["--operator", "x"] if module is human else []))
+    with pytest.raises(StopError):
+        module.main()
+    assert seen == ["from-dotenv"]

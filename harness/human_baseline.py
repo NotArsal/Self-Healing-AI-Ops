@@ -310,7 +310,9 @@ def main() -> int:
     client = TargetClient(TargetEndpoints(
         health=TARGET + "/healthz", chat=TARGET + "/v1/chat",
         config=TARGET + "/v1/admin/config",
-        admin_token=os.environ.get("KAVACH_TARGET_ADMIN_TOKEN", "")))
+        # The environment, then .env, as inject.py reads it.
+        admin_token=(os.environ.get("KAVACH_TARGET_ADMIN_TOKEN")
+                     or get_settings().target_admin_token)))
     rng = random.Random(args.seed)
 
     say("=" * 74)
