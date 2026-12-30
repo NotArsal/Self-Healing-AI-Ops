@@ -356,6 +356,14 @@ def test_the_offline_rehearsal_uses_the_local_model_or_does_not_run(
     assert ("DEMO RAN" in done.stdout) is runs, done.stdout
 
 
+def test_revert_accepts_a_lower_case_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    reverted: list[str] = []
+    monkeypatch.setattr(inject, "build", lambda n, _c, _p: Active(n.upper(), reverted))
+    args: Any = SimpleNamespace(all=False, fault="f08", admin_token="", prometheus="")
+    assert inject.cmd_revert(args) == 0
+    assert reverted == ["F08"]
+
+
 @pytest.mark.parametrize("act", ["act1_autonomous", "act3_rollback"])
 @pytest.mark.parametrize("reason", ["blast_radius: 5 this hour", "circuit_breaker: open"])
 def test_a_rate_limit_is_named_in_every_act(

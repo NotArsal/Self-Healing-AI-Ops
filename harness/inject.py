@@ -249,7 +249,7 @@ def cmd_inject(args: argparse.Namespace) -> int:
 
 def cmd_revert(args: argparse.Namespace) -> int:
     client = client_for(args.admin_token)
-    names = sorted(FAULTS) if args.all else [args.fault]
+    names = sorted(FAULTS) if args.all else [args.fault.upper()]
     worst = 0
     for name in names:
         try:
