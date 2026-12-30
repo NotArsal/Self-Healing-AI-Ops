@@ -1,6 +1,6 @@
 /** Console findings of the second system audit (2026-12-30). */
 
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { GET, PUT, POST } = vi.hoisted(() => ({ GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() }));
@@ -13,6 +13,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 import MetricsPage from "@/app/metrics/page";
 import OperationsPage from "@/app/page";
 import PreflightPage from "@/app/preflight/page";
+import { ModeIndicator } from "@/components/safety/ModeIndicator";
 
 import * as fx from "./fixtures";
 import { lastSocket } from "./setup";
@@ -82,5 +83,20 @@ describe("a burst of loop events", () => {
     }
     await act(() => new Promise((r) => setTimeout(r, 400)));
     expect(calls("/v1/incidents") - before).toBe(1);
+  });
+});
+
+describe("the mode indicator", () => {
+  it("does not name a mode before one has been read", async () => {
+    GET.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
+    render(<PreflightPage />);
+    expect(await screen.findByText("Not read")).toBeInTheDocument();
+    expect(screen.queryByText("Simulation")).not.toBeInTheDocument();
+  });
+
+  it("says no repair can start when the policy cannot be read", () => {
+    render(<ModeIndicator mode="APPROVAL" enforced={false} />);
+    expect(screen.getByText(/no new repair can start/i)).toBeInTheDocument();
+    expect(screen.queryByText(/not implemented/i)).not.toBeInTheDocument();
   });
 });

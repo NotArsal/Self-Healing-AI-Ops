@@ -563,7 +563,7 @@ export default function OperationsPage() {
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       <Rail
-        mode={system?.mode ?? "SIMULATION"}
+        mode={system?.mode ?? ""}
         modeEnforced={system?.mode_is_enforced ?? false}
         current="/"
       />
@@ -614,7 +614,7 @@ export default function OperationsPage() {
               </p>
               <p className="k-xs" style={{ margin: 0, color: "var(--k-text)" }}>
                 Target safety policy could not be read, so mode {system.mode} is
-                a fallback and all repairs are refused.
+                a fallback and no new repair can start.
               </p>
             </div>
           )}

@@ -593,10 +593,10 @@ describe("action plan", () => {
 // --- 10. mode indicator is always visible -----------------------------------
 
 describe("mode indicator", () => {
-  it("names the mode and says it is not enforced", () => {
+  it("names the mode and says that nothing can be repaired under it", () => {
     render(<ModeIndicator mode="SIMULATION" enforced={false} />);
     expect(screen.getByText("Simulation")).toBeInTheDocument();
-    expect(screen.getByText(/does not gate any action/i)).toBeInTheDocument();
+    expect(screen.getByText(/no new repair can start/i)).toBeInTheDocument();
   });
 
   it("is present in the rail on the operations screen", () => {

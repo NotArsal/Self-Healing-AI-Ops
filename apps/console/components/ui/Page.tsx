@@ -45,7 +45,7 @@ export function Page({
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       <Rail
-        mode={system?.mode ?? "SIMULATION"}
+        mode={system?.mode ?? ""}
         modeEnforced={system?.mode_is_enforced ?? false}
         current={current}
       />
