@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -37,6 +38,10 @@ from kavach.db.models import (
 )
 
 logger = structlog.get_logger(__name__)
+
+# A failure that repeats is logged once per this many seconds. A refused row is
+# retried every few seconds, and an outage used to fill the Logs page.
+SAME_FAILURE_S = 600.0
 
 
 def _as_dt(value: Any) -> datetime | None:
@@ -128,6 +133,7 @@ class IncidentStore:
         self._sessions: sessionmaker[Session] | None = None
         self._echo = echo
         self._reason = "not initialised"
+        self._logged = ("", 0.0)        # the last failure logged, and when
 
     # --- lifecycle ----------------------------------------------------------
 
@@ -183,6 +189,7 @@ class IncidentStore:
             session.commit()
             if committed is not None:
                 committed.append(True)
+                self._logged = ("", 0.0)    # it recovered: log the next failure
         except Exception as exc:
             # Never raises into the healing path. A read that fails this way
             # falls through to its caller's fallback value, which is why every
@@ -191,7 +198,12 @@ class IncidentStore:
             # does not, and only one of those is right.
             session.rollback()
             self._reason = f"{type(exc).__name__}: {exc}"
-            logger.warning("incident store write failed", error=str(exc))
+            # The first line: the ones after it hold the row's own values.
+            failure = self._reason.partition("\n")[0]
+            now = time.monotonic()
+            if failure != self._logged[0] or now - self._logged[1] > SAME_FAILURE_S:
+                self._logged = (failure, now)
+                logger.warning("incident store write failed", error=str(exc))
         else:
             self._reason = ""
         finally:

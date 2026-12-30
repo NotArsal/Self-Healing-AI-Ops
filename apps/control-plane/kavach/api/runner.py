@@ -33,6 +33,7 @@ import asyncio
 import contextlib
 import json
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -68,6 +69,9 @@ logger = structlog.get_logger(__name__)
 HISTORY_MAX = 50
 # Results kept while the store refuses them: about two days of automatic checks.
 UNSAVED_MAX = 500
+# How long a run waits for the store's past cases and runbooks before going on
+# without them. A store that hangs would otherwise hold the run slot for ever.
+STORE_READ_S = 10.0
 
 
 def hypotheses_from(inc: loop.Incident) -> list[dict[str, Any]]:
@@ -315,6 +319,7 @@ class LoopRunner:
         self._save_lock = threading.Lock()      # one store write at a time
         # One thread, so a store that hangs holds one and not one per incident.
         self._writer = ThreadPoolExecutor(1, "kavach-store")
+        self._reader = ThreadPoolExecutor(1, "kavach-store-read")
 
     def init_store(self, quiet: bool = False) -> bool:
         """Connect and create tables. Safe to call twice; never raises.
@@ -380,10 +385,29 @@ class LoopRunner:
                 ok = (self.store.save_outcome(inc.to_dict(), inc.decision,
                                               hypotheses_from(inc))
                       if outcome else self.store.save(inc.to_dict()))
-            finally:
-                if not ok:
-                    self._owe(inc, outcome, newest=False)
+            except Exception:
+                # Raised, it reached the run and made a good repair ESCALATED.
+                logger.exception("saving an incident failed", incident_id=incident_id)
+            if not ok:
+                self._owe(inc, outcome, newest=False)
             return ok
+
+    async def off_loop[**P, T](self, change: Callable[P, T], *args: P.args,
+                               **kwargs: P.kwargs) -> T:
+        """Make an operator's change to the store on the writer thread, so a
+        store that hangs does not hold up every request. One thread, so two
+        changes that each check and then write cannot cross."""
+        return await asyncio.wrap_future(self._writer.submit(change, *args, **kwargs))
+
+    def _read_store(self, read: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+        """A read a run can do without: nothing, if the store does not answer."""
+        waiting = self._reader.submit(read)
+        try:
+            return waiting.result(timeout=STORE_READ_S)
+        except TimeoutError:
+            waiting.cancel()
+            logger.warning("the incident store did not answer; this run goes on without it")
+            return []
 
     def retry_unsaved(self) -> None:
         """Write what the store refused earlier. Stops at the first refusal,
@@ -864,7 +888,7 @@ class LoopRunner:
             # ADR 0041 phase 2: past human resolutions that look alike. None
             # recorded leaves the frame byte-identical to before phase 2.
             # ponytail: reads every episode per diagnosis; index when they number thousands.
-            found = add_precedents(frame, self.store.episodes())
+            found = add_precedents(frame, self._read_store(self.store.episodes))
             # Phase 3: the declared source lines the evidence names. Read-only.
             code = add_code_evidence(
                 frame, Path(s.target_source_path or s.target_path), manifest.source_files)
@@ -1037,11 +1061,9 @@ class LoopRunner:
                         # may move this same incident on to APPROVED.
                         status = result.status
                         said = result.outcome or result.escalation_reason or str(status)
-                    # The row, its decision and its hypotheses commit together.
                     self._remember(result, persist=False)
-                    self._persist(result, outcome=True)
-                    telemetry.record_incident(result)
                     ok = status is loop.IncidentStatus.RESOLVED
+                    telemetry.record_incident(result)
                     # A parked plan is not a failure: it waits for a person.
                     # Sent as "failed", the console drew a red cross and a
                     # failed ring stage while the Approve button was live.
@@ -1052,6 +1074,9 @@ class LoopRunner:
                         "ok" if ok else ("info" if quiet else "failed"), said,
                     )
                     log_run_end(result)
+                    # The store comes last: it may hang, and the run is over.
+                    # The row, its decision and its hypotheses commit together.
+                    self._persist(result, outcome=True)
                 except Exception as exc:
                     # Total on purpose: this runs in a worker thread, where an
                     # escaping exception would vanish and leave the slot held.
@@ -1066,9 +1091,10 @@ class LoopRunner:
                         fate = (f"whether the target was changed is unknown, because the "
                                 f"audit log could not be read ({audit_exc}); check the target")
                     inc.outcome = f"escalated; the run did not complete; {fate}"
-                    self._remember(inc)
+                    self._remember(inc, persist=False)
                     telemetry.record_incident(inc)
                     publish("resolve", "failed", inc.escalation_reason)
+                    self._persist(inc)
                 finally:
                     with self._lock:
                         # Only our own slot: it may already be free, and taken
@@ -1325,7 +1351,7 @@ class LoopRunner:
         stored row, so a container since removed from `restartable_containers`
         is refused when the action is built.
         """
-        found = best_runbook(fingerprint(items), self.store.runbooks())
+        found = best_runbook(fingerprint(items), self._read_store(self.store.runbooks))
         if found is None:
             return None
         rb, score = found

@@ -618,7 +618,8 @@ async def record_episode(
 ) -> s.EpisodeOut:
     """Record what a human did about an escalated incident. Executes nothing."""
     try:
-        ep = runner.record_episode(incident_id, body.action_taken, body.worked, body.note)
+        ep = await runner.off_loop(runner.record_episode, incident_id, body.action_taken,
+                                   body.worked, body.note)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -637,7 +638,8 @@ async def promote_episode(
 ) -> s.RunbookOut:
     """Make a resolved episode a runbook. Its plans always need an approval."""
     try:
-        rb = runner.promote(incident_id, body.action, body.params, body.service)
+        rb = await runner.off_loop(runner.promote, incident_id, body.action, body.params,
+                                   body.service)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -660,7 +662,7 @@ async def demote_runbook(
     runner: Annotated[LoopRunner, Depends(get_runner)],
 ) -> None:
     try:
-        runner.demote(runbook_id)
+        await runner.off_loop(runner.demote, runbook_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:

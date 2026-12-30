@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import HTTPException
+from test_park_race import stub
+from test_unsaved_results import finished, flaky
 
 from kavach import loop
-from kavach.api import alerts
+from kavach.api import alerts, routes, schemas
 from kavach.api.runner import LoopRunner
 from kavach.audit.log import AuditLog
 from kavach.config import Settings
+from kavach.db.store import IncidentStore
 from kavach.executor.base import registry
 from kavach.safety.engine import SafetyEngine
 
@@ -27,6 +37,103 @@ def test_a_row_written_after_a_half_written_one_is_not_lost(tmp_path: Path) -> N
         "mode_change", None, "mode_change", "execute_start"]
     assert log.rows()[2]["mode"] == "SIMULATION"
     assert log.verify().intact is False, "the torn row must still be reported"
+
+
+# --- a run and a frozen database ---------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_run_announces_its_end_while_the_store_hangs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, _ = flaky(tmp_path)
+    stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.RESOLVED)
+    stages: list[str] = []
+    monkeypatch.setattr("kavach.api.runner.bus.publish_threadsafe",
+                        lambda _loop, stage, *_a, **_k: stages.append(stage))
+    with runner._save_lock:                 # another write is stuck in the store
+        inc = await runner.start(use_rca=False)
+        await finished(runner, inc.incident_id)
+        assert "resolve" in stages
+
+
+def test_a_store_read_that_hangs_does_not_hold_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, store = flaky(tmp_path)
+    monkeypatch.setattr("kavach.api.runner.STORE_READ_S", 0.1)
+    release = threading.Event()
+
+    def hangs() -> list[dict[str, Any]]:
+        release.wait(5)
+        return []
+
+    store.runbooks = hangs  # type: ignore[method-assign]
+    began = time.monotonic()
+    try:
+        assert runner.runbook_plan([]) is None
+        assert time.monotonic() - began < 2
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["episode", "promote", "demote"])
+async def test_the_runbook_routes_do_not_stop_the_event_loop(
+    call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, _ = flaky(tmp_path)
+    ran_on: list[threading.Thread] = []
+
+    def work(*_a: Any, **_k: Any) -> Any:
+        ran_on.append(threading.current_thread())
+        raise LookupError("nothing recorded")
+
+    for name in ("record_episode", "promote", "demote"):
+        monkeypatch.setattr(runner, name, work)
+    with pytest.raises(HTTPException) as caught:
+        if call == "episode":
+            await routes.record_episode("INC-1", schemas.EpisodeRequest(
+                action_taken="restarted it", worked=True), runner)
+        elif call == "promote":
+            await routes.promote_episode("INC-1", schemas.PromoteRequest(
+                action="rollback_config", service="backend"), runner)
+        else:
+            await routes.demote_runbook(1, runner)
+    assert caught.value.status_code == 404
+    assert ran_on[0] is not threading.main_thread()
+
+
+def test_a_store_that_stays_down_does_not_fill_the_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = IncidentStore("postgresql+psycopg://nobody@127.0.0.1:1/none")
+
+    class Down:
+        def get(self, *_a: Any) -> None:
+            raise ConnectionError("no route")
+
+        def commit(self) -> None: ...
+        def rollback(self) -> None: ...
+        def close(self) -> None: ...
+
+    store._sessions = Down  # type: ignore[assignment]
+    lines: list[str] = []
+    monkeypatch.setattr("kavach.db.store.logger", SimpleNamespace(
+        warning=lambda event, **_k: lines.append(event)))
+    for _ in range(20):
+        assert store.save({"incident_id": "INC-1"}) is False
+    assert len(lines) == 1
+
+    class Up(Down):
+        def get(self, *_a: Any) -> None: ...
+        def add(self, *_a: Any) -> None: ...
+
+    store._sessions = Up  # type: ignore[assignment]
+    assert store.save({"incident_id": "INC-1"}) is True
+    store._sessions = Down  # type: ignore[assignment]
+    store.save({"incident_id": "INC-2"})
+    assert len(lines) == 2, "a new outage must be reported"
 
 
 # --- the alert that named old incidents --------------------------------------
