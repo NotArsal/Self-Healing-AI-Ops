@@ -163,6 +163,12 @@ def _settle_to(record: dict[str, Any], to: loop.IncidentStatus) -> None:
     record["status"] = str(to)  # lifecycle-ok: checked by legal() above
 
 
+def _superseded_by(incident_id: str) -> tuple[str, str]:
+    """The outcome and the reason of a plan another run made unnecessary."""
+    return ("not executed; another run had already made this repair",
+            f"superseded: {incident_id} made the same repair and it worked")
+
+
 def new_incident_id(now: datetime) -> str:
     """`INC-YYYYMMDD-HHMMSS`, in UTC.
 
@@ -488,7 +494,7 @@ class LoopRunner:
         decision = next((r.get("event") for r in reversed(newer)
                          if r.get("incident_id") == incident_id
                          and r.get("event") in ("approved", "rejected",
-                                                "approval_not_run")), None)
+                                                "approval_not_run", "superseded")), None)
 
         if record.get("status") == str(loop.IncidentStatus.AWAITING):
             if decision == "approved":
@@ -509,6 +515,12 @@ class LoopRunner:
                 _settle_to(record, loop.IncidentStatus.ESCALATED)
                 record["escalation_reason"] = f"rejected by operator: {reason}"
                 record["outcome"] = "not executed; the operator refused the plan"
+            elif decision == "superseded":
+                by = next((str(r.get("resolved_by") or "") for r in reversed(newer)
+                           if r.get("event") == "superseded"
+                           and r.get("incident_id") == incident_id), "")
+                _settle_to(record, loop.IncidentStatus.ESCALATED)
+                record["outcome"], record["escalation_reason"] = _superseded_by(by)
             elif not self._is_our_target(record.get("project")):
                 # Parked for another app (`make target`). Offered here, its
                 # approval would be for a target it was never shown.
@@ -1063,6 +1075,9 @@ class LoopRunner:
                         said = result.outcome or result.escalation_reason or str(status)
                     self._remember(result, persist=False)
                     ok = status is loop.IncidentStatus.RESOLVED
+                    # Before any store write: behind one that hangs, it could
+                    # close a plan parked meanwhile for the same fault come back.
+                    unneeded = self._supersede(result) if ok else []
                     telemetry.record_incident(result)
                     # A parked plan is not a failure: it waits for a person.
                     # Sent as "failed", the console drew a red cross and a
@@ -1077,6 +1092,8 @@ class LoopRunner:
                     # The store comes last: it may hang, and the run is over.
                     # The row, its decision and its hypotheses commit together.
                     self._persist(result, outcome=True)
+                    for old in unneeded:
+                        self._persist(old)
                 except Exception as exc:
                     # Total on purpose: this runs in a worker thread, where an
                     # escaping exception would vanish and leave the slot held.
@@ -1390,9 +1407,42 @@ class LoopRunner:
                            outcome="not executed; the operator refused the plan",
                            escalation_reason=f"rejected by operator: {reason}")
 
+    def _supersede(self, done: loop.Incident) -> list[loop.Incident]:
+        """Close every waiting plan for the repair `done` has just made and
+        verified. Returns their incidents, for the caller to store. Left
+        waiting, such a plan offers a repair nobody needs and keeps the
+        automatic checks from running. Only an identical plan is closed: fault,
+        service, action and every setting."""
+        closed: list[loop.Incident] = []
+        outcome, reason = _superseded_by(done.incident_id)
+        try:
+            made = loop.ApprovedPlan.of(done)
+            with self._lock:
+                for old, parked in list(self._awaiting.items()):
+                    plan = parked.get("plan")
+                    if plan is None or plan.mismatch(made.fault_class, made.service,
+                                                     made.action, made.requested_settings):
+                        continue
+                    # Recorded first, as a rejection is.
+                    self.audit.append("superseded", incident_id=old,
+                                      resolved_by=done.incident_id)
+                    self._awaiting.pop(old)  # parked-ok: closed just below
+                    inc = self._close_parked(
+                        old, parked, loop.IncidentStatus.ESCALATED, outcome=outcome,
+                        escalation_reason=reason, persist=False)
+                    if inc is not None:
+                        closed.append(inc)
+                    logger.info("parked plan closed", incident_id=old,
+                                resolved_by=done.incident_id)
+        except Exception:
+            # The run itself is finished and good; this must not undo that.
+            logger.exception("closing a plan that is no longer needed failed")
+        return closed
+
     def _close_parked(self, incident_id: str, parked: dict[str, Any],
-                      to: loop.IncidentStatus, *,
-                      outcome: str, escalation_reason: str = "") -> None:
+                      to: loop.IncidentStatus, *, outcome: str,
+                      escalation_reason: str = "", persist: bool = True,
+                      ) -> loop.Incident | None:
         """The status half of taking a plan out of `_awaiting`.
 
         A parked incident is two things that must agree: its plan here and
@@ -1405,9 +1455,10 @@ class LoopRunner:
         inc = self.incident(incident_id) or parked.get("incident")
         if inc is None:
             logger.warning("parked incident not found to close", incident_id=incident_id)
-            return
+            return None
         loop.transition(inc, to)
         inc.outcome = outcome
         if escalation_reason:
             inc.escalation_reason = escalation_reason
-        self._remember(inc)
+        self._remember(inc, persist)
+        return inc

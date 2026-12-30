@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 from test_park_race import stub
+from test_restart import LATER, a_runner, audit_at, parked_row
 from test_unsaved_results import finished, flaky
 
 from kavach import loop
@@ -134,6 +135,92 @@ def test_a_store_that_stays_down_does_not_fill_the_log(
     store._sessions = Down  # type: ignore[assignment]
     store.save({"incident_id": "INC-2"})
     assert len(lines) == 2, "a new outage must be reported"
+
+
+# --- a plan another run has made unnecessary ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_repair_closes_an_older_plan_for_the_same_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left waiting, it also kept automatic checks switched off (30 Dec)."""
+    runner, store = a_runner(tmp_path, parked_row())
+    runner.recover()
+    stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.RESOLVED)
+    inc = await runner.start(use_rca=False)
+    await finished(runner, inc.incident_id)
+
+    assert runner.awaiting() == []
+    closed = store.rows["INC-204636"]
+    assert closed["status"] == "ESCALATED"
+    assert inc.incident_id in closed["escalation_reason"]
+    row = next(r for r in runner.audit.rows() if r["event"] == "superseded")
+    assert (row["incident_id"], row["resolved_by"]) == ("INC-204636", inc.incident_id)
+
+
+@pytest.mark.asyncio
+async def test_a_hung_store_does_not_put_the_closing_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Done after the store answered, it could close a plan parked meanwhile
+    for the same fault come back, which nobody had repaired."""
+    runner, _ = a_runner(tmp_path, parked_row())
+    runner.recover()
+    stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.RESOLVED)
+    with runner._save_lock:                 # another write is stuck in the store
+        inc = await runner.start(use_rca=False)
+        await finished(runner, inc.incident_id)
+        assert runner.awaiting() == []
+        assert runner.audit.rows()[-1]["event"] == "superseded"
+
+
+@pytest.mark.asyncio
+async def test_a_store_that_raises_does_not_undo_a_finished_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, store = a_runner(tmp_path, parked_row())
+    runner.recover()
+    stub(runner, tmp_path, monkeypatch, loop.IncidentStatus.RESOLVED)
+
+    def raises(record: dict[str, Any]) -> bool:
+        raise RuntimeError("rollback failed")
+
+    store.save = raises  # type: ignore[method-assign]
+    inc = await runner.start(use_rca=False)
+    await finished(runner, inc.incident_id)
+    done = runner.incident(inc.incident_id)
+    assert done is not None and done.status is loop.IncidentStatus.RESOLVED
+    assert set(runner._unsaved) == {inc.incident_id, "INC-204636"}, "both are owed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change,status", [
+    ({"requested_settings": {"max_tokens": 512}}, loop.IncidentStatus.RESOLVED),
+    ({}, loop.IncidentStatus.ESCALATED),
+    ({}, loop.IncidentStatus.NO_FAULT),
+])
+async def test_any_other_plan_goes_on_waiting(
+    change: dict[str, Any], status: loop.IncidentStatus, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parked = parked_row()
+    parked["action"].update(change)
+    runner, _ = a_runner(tmp_path, parked)
+    runner.recover()
+    stub(runner, tmp_path, monkeypatch, status)
+    inc = await runner.start(use_rca=False)
+    await finished(runner, inc.incident_id)
+    assert runner.awaiting() == ["INC-204636"]
+
+
+def test_a_closed_plan_the_store_never_saw_is_not_brought_back(tmp_path: Path) -> None:
+    runner, store = a_runner(tmp_path, parked_row())
+    audit_at(runner, LATER, "superseded", incident_id="INC-204636", resolved_by="INC-NEW")
+    runner.recover()
+    assert runner.awaiting() == []
+    assert store.rows["INC-204636"]["status"] == "ESCALATED"
+    assert "INC-NEW" in store.rows["INC-204636"]["escalation_reason"]
 
 
 # --- the alert that named old incidents --------------------------------------

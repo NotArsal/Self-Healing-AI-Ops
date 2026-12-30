@@ -179,3 +179,25 @@ exactly the stored plan, a deterministic plan is re-derived without the
 model, and a rejection the store never saw stays rejected. Removing that
 last guard fails its test.
 
+## Amendment 2026-12-30: a plan another run has made unnecessary is closed
+
+A parked plan waited for a person even after another run had made the same
+repair and verified it. That happened on 2026-12-24: two such plans went on
+offering repairs nobody needed, and because the automatic checker does not run
+while any plan waits (ADR 0032), no automatic check ran either.
+
+When a run ends RESOLVED, every waiting plan that is **identical** to the one it
+carried out is now closed: same fault, service, action and requested settings,
+compared by the same `ApprovedPlan.mismatch` an approval uses. The plan moves to
+`ESCALATED` with the reason "superseded", a `superseded` audit row naming both
+incidents is written first, and nothing is executed. After a restart the row is
+read back, so a closed plan is not offered again.
+
+This only ever removes an offer. It approves nothing and touches no target. A
+plan that differs in any setting goes on waiting, and so does a plan whose fault
+a person fixed by hand: Kavach has no verified run to point to there, so a person
+closes it. One rare case stays open: if the database first answers only after a
+whole run has finished, a stored plan for that same repair is offered again.
+Approving it is harmless, because the re-run finds no fault.
+
+Tests: `tests/test_second_audit.py`.
