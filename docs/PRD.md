@@ -201,9 +201,9 @@ Kavach may add to the target **only** the following, and nothing else:
 | 10 | **Release Postgres connections in `finally` blocks** (`docs/decisions/0005`) | `F05` and repeated injection are untrustworthy without it | **Cleanup only in `rag.py`** |
 | 11 | **`/healthz` reads the RUNTIME `llm_base_url`, not `OLLAMA_BASE_URL`** (`docs/decisions/0007`) | `F01` cannot reach RESOLVED without it: a successful failover left every query working and `/healthz` reporting 503 about an endpoint nothing was using | **One line in `main.py`** |
 
-One owner-approved change sits outside this list: the target's existing ports are published on 127.0.0.1 only (`docs/decisions/0045`, compose only).
+Two owner-approved changes sit outside this list: the target's existing ports are published on 127.0.0.1 only (`docs/decisions/0045`, compose only), and its metrics refresh runs off the event loop (`docs/decisions/0048`, `main.py` only).
 
-Additions 4, 5, 6 and 10 are the only ones that touch `rag.py`, and 11 is the only one that touches `main.py`, and they are deliberately the smallest change that makes the novel faults real. **No Kavach reasoning, orchestration, detection, decision or healing code goes into the target.**
+Additions 4, 5, 6 and 10 are the only ones that touch `rag.py`, and 11 is the only one of the eleven that touches `main.py`, and they are deliberately the smallest change that makes the novel faults real. **No Kavach reasoning, orchestration, detection, decision or healing code goes into the target.**
 
 **On addition 10 — a reliability fix, not a feature.** `rag.py` calls `release_connection()` inline rather than in a `finally`, so `store_chunks` (rag.py:14–38) and `retrieve_relevant_chunks` (rag.py:103–152) leak a pooled connection on any exception. With `SimpleConnectionPool(1, 10)`, ten failed requests exhaust the pool. That matters to Kavach specifically for two reasons:
 
