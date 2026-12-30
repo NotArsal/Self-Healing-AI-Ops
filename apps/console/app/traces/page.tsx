@@ -57,7 +57,10 @@ export default function TracesPage() {
   const runs = usePolled(loadRuns, 30_000);
   const [picked, setPicked] = useState("");
   const id = picked || runs.data?.[0]?.incident_id || "";
-  const eventsState = useStoredEventsState(id);
+  const eventsState = useStoredEventsState(
+    id,
+    runs.data?.find((r) => r.incident_id === id)?.status,
+  );
   const stages = stageTimings(eventsState.events);
   const total = runSeconds(eventsState.events);
   const summary = runSummary(eventsState.events);

@@ -77,8 +77,9 @@ Three measurements would falsify this:
 named the wrong fault class 11 of those 80 times; 0 of the 11 reached the
 target. §5 gives the numbers, §4.2a the conditionals, and §6 the limits of
 that claim — chiefly that 11 is a small denominator, so this bounds the
-false-healing rate loosely and demonstrates the absence of a path, not a
-tight upper bound.
+false-healing rate loosely. In these single-fault runs no wrong diagnosis led to
+a repair, which is not a tight upper bound. With two settings wrong at once, a
+false RESOLVED did occur (§6).
 
 **Across the two further applications (§4.10, 95 injections):** claims 1 and 3
 held again. Claim 2 held as well: the model named the wrong class 10 times and
@@ -142,6 +143,12 @@ happens in the test suite rather than at 3 a.m.
 > - **Unknown faults now leave a memory** (ADR 0041): ranked hypotheses with no execution, episodes
 >   a human records, precedents shown to later incidents, and runbooks a human promotes. It is a
 >   mechanism with one live demonstration, **not a measured result**, and nothing in §4 depends on it.
+> - **The gate reads container ownership from Docker** (ADR 0043). `permit()` denies a wrong project, an
+>   undeclared service, or a container it cannot read. `prepare()` runs first, so most wrong containers
+>   are refused there, without a `permit` audit row.
+> - **RESOLVED also needs every other baseline setting to be at its captured value** (ADR 0044,
+>   2026-12-24). Otherwise the incident is escalated and the repair is kept. The results in §4 were
+>   measured before this check.
 
 **Audit.** A hash-chained append-only log. `make postmortem` renders any
 incident from it, and verifies the chain while doing so.
@@ -1690,6 +1697,8 @@ carry `llm_approved: false` with no action executed.
 False healing is checked by an **independent** fast-set run after the loop
 declares `RESOLVED`, not by the loop's own verification, because a
 verification bug would otherwise hide inside the number meant to catch it.
+It is a separate run of the same three questions, so it can miss any fault those
+questions miss. The 0 / 80 is a single-fault result (§6).
 
 The bench's own summary prints `LLM diagnoses refused: 3/20` because its
 denominator is one diagnosis per run. Two more were refused on the
@@ -1715,6 +1724,17 @@ named one before the model is asked, evidence pre-extracted into a bounded
 frame, and a single-service target with no overlapping faults. §8.3 gives the
 comparison in full. **Anyone quoting §4's accuracy without this paragraph is
 quoting it wrongly.**
+
+**Every false-heal count here is for one fault at a time, and with two at once
+Kavach got it wrong.** Tested 2026-12-24 on `simple-rag`, with rules written
+before the runs: `max_tokens` and `rerank_threshold` were both set wrong. In 3 of
+3 valid runs the loop repaired the first, passed its three questions, and reported
+RESOLVED with the second still wrong. The target then answered 10 of 20 of our own
+questions, against 19 when healthy. Since ADR 0044 the loop compares the settings
+with the baseline before it may say RESOLVED. The same case then escalated and
+named the setting, and a single-fault run still resolved: one valid run of each,
+not a rate. **What remains:** a second fault that changes no setting can still be
+missed, and LightRAG and Fabric were not re-run with the new check.
 
 **The audit-completeness metric could not fail, so four runs reported it as
 met without measuring it.** Found 2026-11-03. `report.py` counted every
@@ -2230,7 +2250,7 @@ incomplete or untrustworthy".
 | # | question | Kavach's answer |
 |---|---|---|
 | 1 | **Actions** — which policy-relevant actions are recorded? | Every state-changing one, with the fields needed to rebuild it: `execute_start` / `execute_done` carry `action`, `requested_settings`, `pre_state`, `inverse_settings`, `config_hash_before/after`, `risk_tier`, `idempotency_key`, `executed`, `reverted`, `error`. Nothing writes to the target outside this path. |
-| 2 | **Phases** — which execution phases are covered? | `diagnose`, `permit`, `approved` / `rejected`, `execute_start`, `execute_done`, `resolved`, `unwind`, `mode_change`, `store_init`. Approvals and rollbacks — two of the four the paper names — are first-class events. |
+| 2 | **Phases** — which execution phases are covered? | `diagnose`, `permit`, `approved` / `rejected`, `execute_start`, `execute_done`, `resolved`, `not_resolved` (ADR 0044: the repair was kept, but the settings do not match the baseline or could not be read), `unwind`, `mode_change`, `store_init`. Approvals and rollbacks — two of the four the paper names — are first-class events. |
 | 3 | **Policies** — which policies can be mechanically checked? | All of them. The `permit` record carries `checks` (ten named checks, each pass/fail with its detail), `reasons`, `verdict`, `mode`, `risk_tier` and the typed decision frame. The paper's three-valued outcome maps directly: comply → `ALLOW_AUTO`, violate → `DENY`, **undecidable → `REQUIRE_APPROVAL` or escalation**, and `permit()` denies any check it cannot evaluate. |
 | 4 | **Attribution** — what responsibility chain is available? | Two principals, `kavach` and `operator`, on every row — **and, since 2026-11-06, the link between them.** See below. |
 | 5 | **Integrity** — what protects the record? | **Hash-chained: level 3 of the paper's four** (none → append-only → hash-chained → signed). Not signed, and there is no seal key. |
@@ -2547,8 +2567,9 @@ either in a write to a live system or a refusal to make one.
 
 **Opened 2026-10-20, and none of these is mine to close:**
 
-7a. **Kavach has no autonomous trigger.** There is no detection tick and no
-   Alertmanager path; a loop starts only when an operator calls
+7a. ~~**Kavach has no autonomous trigger.**~~ **Closed: automatic checks were built
+   and are off by default (ADR 0032). There is still no Alertmanager path.** The
+   text as it was opened: there is no detection tick and no Alertmanager path; a loop starts only when an operator calls
    `POST /v1/loop/run`. Every comparable system (§8.1) is triggered by the
    system it manages. `ROADMAP.md` made this a deliberate constraint — *"must
    not be removed before P6 lands"* — and P6 landed weeks ago, so the
@@ -2757,3 +2778,7 @@ either in a write to a live system or a refusal to make one.
     before it reported. The fix it was testing passes 11 cases the old code
     leaked on; an adversarial pass is still owed before the paper says secrets
     are not sent to the cloud model.
+
+21. ~~**An incident could end RESOLVED with a second setting still wrong**~~ **Fixed 2026-12-24,
+    ADR 0044** (§6). Still to do: check that the live settings of LightRAG and Fabric match their
+    baselines before their next bench. A second fault that changes no setting is still not caught.

@@ -71,6 +71,7 @@ from kavach.detection.base import (
     Readings,
     Signals,
     Verdict,
+    fast_set_symptom,
 )
 from kavach.promscope import scope
 
@@ -245,7 +246,7 @@ def evaluate(
         f"never reached"
     )
     if not fast_set_passed:
-        reasons.append("the fast set confirms the user-visible symptom")
+        reasons.append(fast_set_symptom(fast_set_pass_rate))
     return Detection(
         verdict=Verdict.FAULT,
         fault_class=FAULT_CLASS,

@@ -481,3 +481,14 @@ def test_the_detector_windows_match_the_manifest_they_mirror() -> None:
         "kept_chunks has gained an SLO in the manifest. Its window is no "
         "longer detector-local and shortening it is now a spec change too"
     )
+
+
+def test_correct_but_slow_answers_are_not_called_a_confirmation() -> None:
+    """Seen live after a restart: 3 of 3 answers right, in 151 s of a 120 s
+    budget, and the report said the fast set confirms the symptom."""
+    slow = evaluate(OUTAGE, fast_set_passed=False, fast_set_pass_rate=1.0)
+    wrong = evaluate(OUTAGE, fast_set_passed=False, fast_set_pass_rate=0.0)
+    assert slow.detected and wrong.detected, "the wording must not change the verdict"
+    assert "every fast-set answer was correct" in slow.reasons[-1]
+    assert not any("confirms" in r for r in slow.reasons)
+    assert wrong.reasons[-1] == "the fast set confirms the user-visible symptom"

@@ -86,10 +86,12 @@ class EventBus:
         message: str,
         incident_id: str = "",
     ) -> None:
-        """Publish from a worker thread, onto `loop`."""
-        loop.call_soon_threadsafe(
-            self.publish, stage, status, message, incident_id
-        )
+        """Publish from a worker thread, onto `loop`. A loop that has closed
+        (the API is stopping) has nobody to tell, and must not fail the run."""
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(
+                self.publish, stage, status, message, incident_id
+            )
 
     @staticmethod
     def _keep(event: dict[str, Any], sink: Callable[[dict[str, Any]], None]) -> None:
@@ -107,8 +109,11 @@ class EventBus:
     def replay(self, after_seq: int = 0) -> list[dict[str, Any]]:
         return [e for e in self._replay if e["seq"] > after_seq]
 
-    async def subscribe(self) -> AsyncGenerator[dict[str, Any], None]:
+    async def subscribe(self, replay: bool = False) -> AsyncGenerator[dict[str, Any], None]:
         """Yield events as they arrive. Unsubscribes on exit, including errors.
+
+        `replay` sends the buffer first. It is read with no `await` after the
+        queue is registered, so an event is in one or the other, never neither.
 
         Typed as an AsyncGenerator rather than an AsyncIterator so a caller can
         `aclose()` it. Breaking out of `async for` only suspends the generator,
@@ -119,6 +124,8 @@ class EventBus:
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=QUEUE_MAX)
         self._subscribers.add(q)
         try:
+            for event in self.replay() if replay else []:
+                yield event
             while True:
                 yield await q.get()
         finally:

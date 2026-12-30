@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import contextlib
 import math
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -38,6 +39,10 @@ from kavach.db.models import (
 
 logger = structlog.get_logger(__name__)
 
+# A failure that repeats is logged once per this many seconds. A refused row is
+# retried every few seconds, and an outage used to fill the Logs page.
+SAME_FAILURE_S = 600.0
+
 
 def _as_dt(value: Any) -> datetime | None:
     if not value:
@@ -50,15 +55,18 @@ def _as_dt(value: Any) -> datetime | None:
 
 
 def json_safe(value: Any) -> Any:
-    """`value` with every NaN and infinity replaced by None.
+    """`value` with every NaN and infinity replaced by None, and NUL removed.
 
     Postgres JSON has no NaN, and Prometheus answers a 0/0 rate with "NaN",
     which `_promql` turns into float("nan"). One such metric in an incident's
     detection made Postgres refuse the whole row, so the finished result was
     never saved and the store kept the run's first status (DETECTED) for good.
     Found 2026-11-13 from the store's own "write failed" log line. None is
-    what the rest of the system already means by "no value".
+    what the rest of the system already means by "no value". Postgres takes no
+    NUL character in text or JSON either, and a log line can hold one.
     """
+    if isinstance(value, str):
+        return value.replace("\x00", "")
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
@@ -89,6 +97,7 @@ def sync_url(url: str) -> str:
 def _write_incident(session: Session, record: dict[str, Any]) -> bool:
     """Upsert the incident row inside the caller's transaction. False when the
     record has no id, so there is nothing to write."""
+    record = json_safe(record)
     incident_id = str(record.get("incident_id") or "")
     if not incident_id:
         return False
@@ -110,7 +119,7 @@ def _write_incident(session: Session, record: dict[str, Any]) -> bool:
     row.outcome = str(record.get("outcome") or "")
     row.escalation_reason = str(record.get("escalation_reason") or "")
     row.mttr_seconds = (resolved - detected).total_seconds() if detected and resolved else None
-    row.payload = json_safe(record)
+    row.payload = record
     return True
 
 
@@ -124,6 +133,7 @@ class IncidentStore:
         self._sessions: sessionmaker[Session] | None = None
         self._echo = echo
         self._reason = "not initialised"
+        self._logged = ("", 0.0)        # the last failure logged, and when
 
     # --- lifecycle ----------------------------------------------------------
 
@@ -139,7 +149,14 @@ class IncidentStore:
                 # address the host resolves to with its own long default, and
                 # an unreachable database blocked app startup for 135 seconds -
                 # the API appearing hung because its audit store was down.
-                connect_args={"connect_timeout": self.connect_timeout},
+                #
+                # The rest is for a connection that dies without a word, which
+                # the system defaults notice after hours: about a minute without an
+                # answer to a probe, or to data already sent (in ms, Linux).
+                # Windows ignores the count, so there it takes about two.
+                connect_args={"connect_timeout": self.connect_timeout,
+                              "keepalives_idle": 30, "keepalives_interval": 10,
+                              "keepalives_count": 3, "tcp_user_timeout": 60_000},
                 pool_timeout=self.connect_timeout,
             )
             if create:
@@ -167,7 +184,9 @@ class IncidentStore:
         self._sessions = None
 
     @contextlib.contextmanager
-    def _session(self) -> Iterator[Session | None]:
+    def _session(self, committed: list[bool] | None = None) -> Iterator[Session | None]:
+        """One transaction. `committed` gains an entry only after the commit: a
+        failure is swallowed here, so the caller cannot see it any other way."""
         if self._sessions is None:
             yield None
             return
@@ -175,6 +194,9 @@ class IncidentStore:
         try:
             yield session
             session.commit()
+            if committed is not None:
+                committed.append(True)
+                self._logged = ("", 0.0)    # it recovered: log the next failure
         except Exception as exc:
             # Never raises into the healing path. A read that fails this way
             # falls through to its caller's fallback value, which is why every
@@ -182,23 +204,34 @@ class IncidentStore:
             # `with` - mypy sees the block as always-returning, the runtime
             # does not, and only one of those is right.
             session.rollback()
-            logger.warning("incident store write failed", error=str(exc))
+            self._reason = f"{type(exc).__name__}: {exc}"
+            # The first line: the ones after it hold the row's own values.
+            failure = self._reason.partition("\n")[0]
+            now = time.monotonic()
+            if failure != self._logged[0] or now - self._logged[1] > SAME_FAILURE_S:
+                self._logged = (failure, now)
+                logger.warning("incident store write failed", error=str(exc))
+        else:
+            self._reason = ""
         finally:
             session.close()
 
     # --- writing ------------------------------------------------------------
 
-    def save(self, record: dict[str, Any]) -> None:
-        """Upsert one incident from its `to_dict()`."""
-        with self._session() as session:
-            if session is not None:
-                _write_incident(session, record)
+    def save(self, record: dict[str, Any]) -> bool:
+        """Upsert one incident from its `to_dict()`. True only once COMMITTED,
+        so the caller can keep a refused record and try again (ADR 0046)."""
+        wrote, committed = False, list[bool]()
+        with self._session(committed) as session:
+            wrote = session is not None and _write_incident(session, record)
+        return wrote and bool(committed)
 
     def save_outcome(
         self, record: dict[str, Any], decision: dict[str, Any] | None,
         hypotheses: list[dict[str, Any]],
-    ) -> None:
+    ) -> bool:
         """An incident with its risk decision and hypotheses, in ONE transaction.
+        True only once committed, as in `save`.
 
         Three commits used to leave an incident row with no decision behind it
         when the second write failed (audit 2026-10-20, 1.4). Now a failed write
@@ -206,13 +239,19 @@ class IncidentStore:
         audit log still record that the incident happened.
         """
         incident_id = str(record.get("incident_id") or "")
-        with self._session() as session:
+        decision, hypotheses = json_safe(decision), json_safe(hypotheses)
+        committed: list[bool] = []
+        with self._session(committed) as session:
             if session is None or not _write_incident(session, record):
-                return
+                return False
             # The parent row first: with no ORM relationship, SQLAlchemy may
             # otherwise insert a Hypothesis before the incident it points to,
             # and the whole outcome rolls back on the foreign key.
             session.flush()
+            # Replaced, not added to: a commit whose reply was lost is offered
+            # again, and these rows have no key of their own to collide on.
+            for table in (RiskDecision, Hypothesis):
+                session.execute(delete(table).where(table.incident_id == incident_id))
             if decision:
                 session.add(RiskDecision(
                     incident_id=incident_id,
@@ -220,10 +259,10 @@ class IncidentStore:
                     verdict=str(decision.get("verdict") or ""),
                     risk_tier=str(decision.get("risk_tier") or ""),
                     mode=str(decision.get("mode") or ""),
-                    reasons=json_safe(list(decision.get("reasons") or [])),
-                    checks=json_safe(list(decision.get("checks") or [])),
-                    typed_decision_frame=json_safe(
-                        dict(decision.get("typed_decision_frame") or {})),
+                    reasons=list(decision.get("reasons") or []),
+                    checks=list(decision.get("checks") or []),
+                    typed_decision_frame=dict(
+                        decision.get("typed_decision_frame") or {}),
                 ))
             for item in hypotheses:
                 session.add(Hypothesis(
@@ -235,9 +274,11 @@ class IncidentStore:
                     tested=bool(item.get("tested")),
                     outcome=str(item.get("outcome") or ""),
                 ))
+        return bool(committed)
 
     def save_event(self, event: dict[str, Any]) -> None:
         """One timeline line. Lines with no incident are not kept."""
+        event = json_safe(event)
         incident_id = str(event.get("incident_id") or "")
         if not incident_id:
             return
@@ -415,10 +456,12 @@ class IncidentStore:
         A zero MTTR reads as "instant", which is the opposite of "no data", and
         the console must be able to tell them apart.
         """
+        # `available()` means "connected once". Kept as the answer to a query
+        # that failed, it reported zero incidents from a working database.
         empty: dict[str, Any] = {
             "incidents": 0, "resolved": 0, "escalated": 0, "awaiting": 0,
             "auto_healed": 0, "mttr_seconds": None, "repair_success_rate": None,
-            "available": self.available(),
+            "available": False,
         }
         metrics = empty
         with self._session() as session:

@@ -23,10 +23,10 @@ import { useState } from "react";
 import { Icon } from "../ui/Icon";
 import { sentence } from "../ui/pills";
 import type { Rca } from "@/lib/api";
+import { isFinalStatus } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 
 const SEGMENTS = 5;
-const TERMINAL_NO_RCA = new Set(["RESOLVED", "ESCALATED", "APPROVED", "NO_FAULT"]);
 
 function ConfidenceBar({ value }: { value: number }) {
   const filled = Math.round(value * SEGMENTS);
@@ -71,7 +71,7 @@ export function DiagnosisCard({
   const diagnosis = rca?.diagnosis ?? null;
 
   if (!rca) {
-    const finishedWithoutRca = TERMINAL_NO_RCA.has(incidentStatus);
+    const finishedWithoutRca = isFinalStatus(incidentStatus);
     return (
       <div className="k-card">
         <h3>Root-cause analysis (RCA)</h3>

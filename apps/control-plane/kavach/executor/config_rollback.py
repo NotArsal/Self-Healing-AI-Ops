@@ -26,14 +26,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from kavach.executor.base import ActionError as ActionError  # one class; re-exported
 from kavach.target import TargetClient, TargetError
 
 ACTION_NAME = "rollback_config"
 RISK_TIER = "MEDIUM"  # changes application behaviour; reversible via the witness
-
-
-class ActionError(RuntimeError):
-    pass
 
 
 def idempotency_key(incident_id: str, action: str, params: dict[str, Any]) -> str:
@@ -113,6 +110,14 @@ class ConfigRollback:
         if not self.inverse_settings:
             raise ActionError("no inverse recorded; nothing can be restored")
         try:
+            live = client.settings()
+        except TargetError:
+            live = {}               # unreadable is still undone (ADR 0046)
+        others = {k: live[k] for k, before in self.inverse_settings.items()
+                  if k in live and live[k] not in (before, self.target_settings.get(k))}
+        if others:
+            raise ActionError(f"not undone, because somebody else has set {others} since")
+        try:
             client.apply_settings(self.inverse_settings)
         except TargetError as exc:
             self.error = str(exc)
@@ -140,6 +145,8 @@ class ConfigRollback:
         Used after invert(), i.e. when a verification failure has unwound the
         repair and we need to prove the target is back where it started.
         """
+        if not self.inverse_settings:   # an empty witness would match anything
+            return False, "no pre-state witness was recorded"
         live = client.settings()
         bad = {k: {"witness": v, "live": live.get(k)}
                for k, v in self.inverse_settings.items() if live.get(k) != v}

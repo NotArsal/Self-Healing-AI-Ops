@@ -233,7 +233,7 @@ def run(n_cycles: int, prometheus_url: str, admin_token: str) -> Report:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cycles", type=int, default=20)
-    ap.add_argument("--prometheus", default="http://localhost:9091")
+    ap.add_argument("--prometheus", default="http://127.0.0.1:9091")
     # From the environment, never a literal. The same variable compose
     # passes to the API, and the target reads the matching KAVACH_ADMIN_TOKEN.
     ap.add_argument("--admin-token",

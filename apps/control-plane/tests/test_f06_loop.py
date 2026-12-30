@@ -966,3 +966,379 @@ def test_an_executed_action_keeps_its_record_when_the_audit_write_fails(
     assert inc.action and inc.action["action"] == "rollback_config"
     assert inc.action["executed"] is True
     assert "WAS changed" in inc.outcome and "disk full" in inc.escalation_reason
+
+
+# --- after the write: a failed CHECK is a failed check, never a lost undo ---
+#
+# System audit, 2026-12-24 (ADR 0046). Everything below used to leave
+# `run_once` by an exception, so the runner stored an empty "the run did not
+# complete" record: no undo, no action, no word that the target had changed.
+
+
+@pytest.mark.parametrize("broken", ["config_unreadable", "audit_disk_full",
+                                    "fast_set_crashes"])
+def test_a_check_that_cannot_run_after_the_repair_still_undoes_it(
+    broken: str, fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    if broken == "config_unreadable":
+        def settings() -> dict[str, Any]:
+            # One failed read: the first after the repair, not the undo's own.
+            if len(t.writes) == 1:
+                raise TargetError("GET config -> timed out")
+            return dict(t._settings)
+        monkeypatch.setattr(t, "settings", settings)
+        q = promql_for(FakeTarget(BAD_THRESHOLD))
+    elif broken == "fast_set_crashes":
+        def ask(*_a: Any, **_k: Any) -> str:
+            if t.writes:
+                raise KeyError("answer")
+            return "I don't know"
+        monkeypatch.setattr(t, "ask", ask)
+        q = promql_for(FakeTarget(BAD_THRESHOLD))
+    else:
+        real = audit.append
+
+        # The disk fills right after `execute_start`: no later row is written.
+        def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+            if event in ("execute_done", "unwind"):
+                raise OSError("disk full")
+            row: dict[str, Any] = real(event, *a, **kw)
+            return row
+        monkeypatch.setattr(audit, "append", append)
+        q = promql_for(t)
+        # The repair lands but the answers stay wrong, so it is undone.
+        monkeypatch.setattr(t, "ask", lambda *_a, **_k: "I don't know")
+
+    inc = run_once(t, "http://prom", fast_set, q, BASELINE_THRESHOLD, audit=audit)
+
+    assert t.writes == [{"rerank_threshold": BASELINE_THRESHOLD},
+                        {"rerank_threshold": BAD_THRESHOLD}], "the undo did not run"
+    assert inc.status is IncidentStatus.ESCALATED
+    assert inc.unwind["clean"] is True
+    assert inc.action["executed"] is True
+    if broken == "audit_disk_full":
+        assert "disk full" in inc.escalation_reason
+
+
+def test_an_undo_that_cannot_be_checked_is_reported_as_a_failed_undo() -> None:
+    """`verify_restored` ran outside the try, so its error left `unwind()`,
+    which promises never to raise."""
+    from kavach.executor.undo_stack import UndoStack
+
+    class Blind(FakeTarget):
+        def settings(self) -> dict[str, Any]:
+            raise TargetError("GET config -> timed out")
+
+    t = Blind(BAD_THRESHOLD)
+    action = ConfigRollback("INC-1", {"rerank_threshold": BASELINE_THRESHOLD})
+    action.prepare(t)
+    stack = UndoStack("INC-1")
+    stack.push(action)
+    report = stack.unwind(t)
+    assert report.attempted == 1 and not report.clean
+    assert "timed out" in report.failures[0]
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_an_undo_whose_reply_was_lost_is_settled_by_the_target(landed: bool) -> None:
+    """The connection dropped during the undo and it was called failed without
+    asking (2026-12-30). Only the live settings say whether it landed."""
+    from kavach.executor.undo_stack import UndoStack
+
+    class LostReply(FakeTarget):
+        def apply_settings(
+            self, settings: dict[str, Any], timeout: float = 30.0,
+        ) -> dict[str, Any]:
+            if landed:
+                super().apply_settings(settings, timeout)
+            raise TargetError("PUT config -> connection closed")
+
+    t = LostReply(BAD_THRESHOLD)
+    action = ConfigRollback("INC-1", {"rerank_threshold": BASELINE_THRESHOLD})
+    action.prepare(t)
+    t._settings["rerank_threshold"] = BASELINE_THRESHOLD    # the repair, in place
+    stack = UndoStack("INC-1")
+    stack.push(action)
+    report = stack.unwind(t)
+    assert report.clean is landed and report.restored == int(landed)
+    assert "connection closed" in report.entries[0]["unwind_detail"], "still on record"
+    if not landed:
+        assert "connection closed" in report.failures[0]
+
+
+def test_an_undo_with_nothing_recorded_is_never_restored() -> None:
+    """Compared with an empty witness, any live settings match."""
+    from kavach.executor.prompt_rollback import PromptRollback
+    from kavach.executor.undo_stack import UndoStack
+
+    stack = UndoStack("INC-1")
+    stack.push(ConfigRollback("INC-1", {"rerank_threshold": BASELINE_THRESHOLD}))
+    stack.push(PromptRollback("INC-1", Path()))
+    report = stack.unwind(FakeTarget(BAD_THRESHOLD))
+    assert report.restored == 0 and len(report.failures) == 2
+
+
+def test_a_healed_incident_stays_healed_when_its_audit_row_fails(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    real = audit.append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "resolved":
+            raise OSError("disk full")
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(audit, "append", append)
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD, audit=audit)
+    assert inc.status is IncidentStatus.RESOLVED
+    assert "disk full" in inc.outcome, "a missing audit row must be said out loud"
+
+
+def test_an_unreadable_target_before_the_repair_keeps_the_diagnosis(fast_set: Path) -> None:
+    """`prepare()` could not read the settings. Nothing was written, but the
+    detection and the planned action were lost with the exception."""
+    class NoConfig(FakeTarget):
+        def config(self, timeout: float = 15.0) -> dict[str, Any]:
+            raise TargetError("GET config -> HTTP 401")
+
+    t = NoConfig(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD)
+    assert inc.status is IncidentStatus.ESCALATED and t.writes == []
+    assert inc.fault_class == "F06" and inc.planned_action == "rollback_config"
+    assert "HTTP 401" in inc.escalation_reason and "left as found" in inc.outcome
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_a_repair_that_fails_half_way_is_undone_and_never_called_left_as_found(
+    landed: bool, fast_set: Path, tmp_path: Path,
+) -> None:
+    """The write timed out. It may have been applied, so the target is asked;
+    a refusal that changed nothing is still 'left as found' and not charged."""
+    class TimesOutOnce(FakeTarget):
+        def apply_settings(self, settings: dict[str, Any],
+                           timeout: float = 20.0) -> dict[str, Any]:
+            if settings == {"rerank_threshold": BASELINE_THRESHOLD}:
+                if landed:
+                    super().apply_settings(settings)
+                raise TargetError("PUT config -> timed out")
+            return super().apply_settings(settings)
+
+    t = TimesOutOnce(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD,
+                   incident_id="INC-A", approved=plan, **gate)
+
+    assert inc.status is IncidentStatus.ESCALATED
+    assert "timed out" in inc.escalation_reason
+    assert t._settings["rerank_threshold"] == BAD_THRESHOLD, "not put back"
+    events = [r["event"] for r in gate["audit"].rows() if r["incident_id"] == "INC-A"]
+    charged = gate["safety"].breaker.state().get("backend/F06", 0)
+    if landed:
+        assert "left as found" not in inc.outcome
+        assert inc.unwind["clean"] is True and inc.action["action"] == "rollback_config"
+        assert events[-2:] == ["execute_partial", "unwind"] and charged == 1
+    else:
+        assert "left as found" in inc.outcome and inc.unwind == {}
+        assert events[-1] == "execute_start" and charged == 0
+
+
+@pytest.mark.parametrize("why", ["never_tried", "refused"])
+def test_nothing_is_undone_when_nothing_can_have_landed(
+    why: str, fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of this branch. An operator put the value right by hand while the
+    run was under way, and Kavach's own write never happened: its "undo" then
+    wrote the faulty value back over the operator's fix, with no audit row."""
+    class Refuses(FakeTarget):
+        def apply_settings(self, settings: dict[str, Any],
+                           timeout: float = 20.0) -> dict[str, Any]:
+            if settings == {"rerank_threshold": BASELINE_THRESHOLD}:
+                self._settings["rerank_threshold"] = 0.4
+                raise TargetError("PUT config -> HTTP 422", 422)
+            return super().apply_settings(settings)
+
+    t = Refuses(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    real = gate["audit"].append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "execute_start" and why == "never_tried":
+            t._settings["rerank_threshold"] = 0.4
+            raise OSError("disk full")
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(gate["audit"], "append", append)
+    inc = run_once(t, "http://prom", fast_set, promql_for(FakeTarget(BAD_THRESHOLD)),
+                   BASELINE_THRESHOLD, approved=plan, **gate)
+    assert t.writes == [] and t._settings["rerank_threshold"] == 0.4
+    assert inc.status is IncidentStatus.ESCALATED and inc.unwind == {}
+    assert "left as found" in inc.outcome
+    assert gate["safety"].breaker.state().get("backend/F06", 0) == 0
+
+
+def test_an_answer_of_the_wrong_shape_is_a_target_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`null`, or a reply with no answer, came out as TypeError or KeyError,
+    which no caller expects from this client."""
+    import io
+
+    client = TargetClient(TargetEndpoints())
+    for body in (b"null", b"[]", b"{}"):
+        monkeypatch.setattr("urllib.request.urlopen",
+                            lambda *_a, _b=body, **_k: io.BytesIO(_b))
+        with pytest.raises(TargetError):
+            client.ask("hello")
+        if body != b"{}":
+            with pytest.raises(TargetError):
+                client.apply_settings({"max_tokens": 0})
+            assert client.is_healthy() is False
+
+
+def test_a_dropped_prometheus_connection_reads_as_no_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """urllib wraps only errors from SENDING a request in URLError."""
+    import http.client
+    import json
+
+    from kavach.onboarding import baseline
+
+    for exc in (http.client.RemoteDisconnected("closed"), ConnectionResetError("reset"),
+                http.client.IncompleteRead(b""), json.JSONDecodeError("bad", "", 0)):
+        def broken(*_a: Any, _exc: Exception = exc, **_k: Any) -> Any:
+            raise _exc
+        monkeypatch.setattr(baseline, "_get_json", broken)
+        assert baseline._promql("http://prom", "up") is None
+    odd: Any
+    for odd in (None, [], {"status": "success", "data": None}):
+        monkeypatch.setattr(baseline, "_get_json", lambda *_a, _o=odd, **_k: _o)
+        assert baseline._promql("http://prom", "up") is None
+
+
+# --- the mode an operator sets DURING a run (ADR 0046) ----------------------
+
+
+def test_simulation_set_during_a_run_stops_its_write(fast_set: Path, tmp_path: Path) -> None:
+    """The policy was frozen when the run started, so an operator who set
+    SIMULATION to stop all writes was told yes and the run wrote anyway."""
+    t = FakeTarget(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD,
+                   approved=plan, current_mode=lambda: "SIMULATION", **gate)
+    assert t.writes == [], "wrote to the target in SIMULATION"
+    assert inc.status is IncidentStatus.AWAITING
+    assert inc.decision["mode"] == "SIMULATION"
+
+
+def test_simulation_set_between_the_gate_and_the_write_stops_it_too(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    asked: list[int] = []
+
+    def mode() -> Any:
+        asked.append(1)
+        return "APPROVAL" if len(asked) == 1 else "SIMULATION"
+
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD,
+                   approved=plan, current_mode=mode, **gate)
+    assert t.writes == [] and inc.status is IncidentStatus.ESCALATED
+    assert "SIMULATION" in inc.escalation_reason and "left as found" in inc.outcome
+
+
+def test_a_looser_mode_set_during_a_run_does_not_loosen_it(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    t = FakeTarget(BAD_THRESHOLD)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD,
+                   current_mode=lambda: "AUTONOMOUS", **_gate(tmp_path))
+    assert t.writes == [] and inc.status is IncidentStatus.AWAITING
+    assert inc.decision["mode"] == "APPROVAL"
+
+
+def test_simulation_set_while_the_start_is_audited_stops_the_write(
+    fast_set: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 15: the last look at the mode came before the audit row, so
+    the log showed SIMULATION, then a write."""
+    t = FakeTarget(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    mode: list[Any] = ["APPROVAL"]
+    real = gate["audit"].append
+
+    def append(event: str, *a: Any, **kw: Any) -> dict[str, Any]:
+        if event == "execute_start":
+            mode[0] = "SIMULATION"
+        row: dict[str, Any] = real(event, *a, **kw)
+        return row
+
+    monkeypatch.setattr(gate["audit"], "append", append)
+    inc = run_once(t, "http://prom", fast_set, promql_for(t), BASELINE_THRESHOLD,
+                   approved=plan, current_mode=lambda: mode[0], **gate)
+    assert t.writes == [] and inc.status is IncidentStatus.ESCALATED
+    assert "SIMULATION" in inc.escalation_reason and "left as found" in inc.outcome
+    # The start is on record, so the log must also say that nothing followed.
+    assert [r["event"] for r in gate["audit"].rows()][-2:] == [
+        "execute_start", "execute_cancelled"]
+    assert gate["safety"].breaker.state().get("backend/F06", 0) == 0
+
+
+# --- an undo and somebody else's change (review of PR 15) --------------------
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_an_undo_after_a_lost_reply_leaves_another_change_alone(
+    landed: bool, fast_set: Path, tmp_path: Path,
+) -> None:
+    """An operator set 0.4 while the reply was lost. The undo put the faulty
+    value back over it and reported "restored and verified"."""
+    class Lost(FakeTarget):
+        def apply_settings(self, settings: dict[str, Any],
+                           timeout: float = 20.0) -> dict[str, Any]:
+            if self._settings["rerank_threshold"] != BAD_THRESHOLD:
+                return super().apply_settings(settings)
+            if landed:
+                super().apply_settings(settings)
+            self._settings["rerank_threshold"] = 0.4
+            raise TargetError("PUT config -> timed out")
+
+    t = Lost(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(t, fast_set, gate)
+    inc = run_once(t, "http://prom", fast_set, promql_for(FakeTarget(BAD_THRESHOLD)),
+                   BASELINE_THRESHOLD, approved=plan, **gate)
+    assert t._settings["rerank_threshold"] == 0.4, "the operator's value was overwritten"
+    assert inc.status is IncidentStatus.ESCALATED and inc.unwind["clean"] is False
+    assert "somebody else" in inc.outcome and "restored and verified" not in inc.outcome
+
+
+def test_an_undo_after_a_failed_check_leaves_another_change_alone(
+    fast_set: Path, tmp_path: Path,
+) -> None:
+    """The same, with nothing lost: the change comes while the repair is checked."""
+    class Changed(FakeTarget):
+        def ask(self, question: str, timeout: float = 240.0) -> str:
+            if self.writes:
+                self._settings["rerank_threshold"] = 0.4
+            return super().ask(question, timeout)
+
+    t = Changed(BAD_THRESHOLD)
+    gate = _gate(tmp_path)
+    plan = _park(FakeTarget(BAD_THRESHOLD), fast_set, gate)
+    inc = run_once(t, "http://prom", fast_set, promql_for(FakeTarget(BAD_THRESHOLD)),
+                   BASELINE_THRESHOLD, approved=plan, **gate)
+    assert t._settings["rerank_threshold"] == 0.4, "the operator's value was overwritten"
+    assert inc.status is IncidentStatus.ESCALATED and "somebody else" in inc.outcome

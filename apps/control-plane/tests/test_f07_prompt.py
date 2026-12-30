@@ -272,6 +272,61 @@ def test_the_inverse_restores_the_degraded_prompt_not_the_baseline(
     assert ok, why
 
 
+@pytest.mark.parametrize(("found", "undone"), [
+    ("a person wrote this", False),
+    ("", True),                                     # cut short before the first byte
+    (BASELINE["prompt_contents"]["answer.txt"][:20], True),         # or in the middle
+])
+def test_the_inverse_undoes_our_own_write_and_nobody_elses(
+    found: str, undone: bool, prompts: Path,
+) -> None:
+    """Review of PR 15: the undo wrote over whatever was there. A file holding
+    the start of our own text is our own write, cut short."""
+    path = prompts / "answer.txt"
+    path.write_text(BAD_ANSWER, encoding="utf-8", newline="")
+    client = FakeTarget(prompts)
+    action = build_rollback_for_prompt_regression(
+        "inc-1", client,  # type: ignore[arg-type]
+        {"dir": str(prompts), "files": BASELINE["prompt_contents"]},
+    )
+    path.write_text(found, encoding="utf-8", newline="")
+    if undone:
+        action.invert(client)  # type: ignore[arg-type]
+        assert path.read_text(encoding="utf-8") == BAD_ANSWER
+    else:
+        with pytest.raises(ActionError, match="somebody else"):
+            action.invert(client)  # type: ignore[arg-type]
+        assert path.read_text(encoding="utf-8") == found
+
+
+@pytest.mark.parametrize(("known_good", "edit", "kept"), [
+    ("line one\nline two\n", "line one\n", True),     # a person removed the end
+    ("line one\nline two\n", "", True),
+    ("line one\r\nline two\r\n", None, False),       # nobody touched it, but it is CRLF
+])
+def test_the_inverse_after_a_finished_write(
+    known_good: str, edit: str | None, kept: bool, prompts: Path,
+) -> None:
+    """A write that finished was not cut short, so a shorter text is a person's."""
+    path = prompts / "answer.txt"
+    path.write_text(BAD_ANSWER, encoding="utf-8", newline="")
+    client = FakeTarget(prompts)
+    action = build_rollback_for_prompt_regression(
+        "inc-1", client,  # type: ignore[arg-type]
+        {"dir": str(prompts), "files": {"answer.txt": known_good}},
+    )
+    action.execute(client)  # type: ignore[arg-type]
+    if edit is not None:
+        path.write_text(edit, encoding="utf-8", newline="")
+    if kept:
+        with pytest.raises(ActionError, match="somebody else"):
+            action.invert(client)  # type: ignore[arg-type]
+        assert path.read_text(encoding="utf-8") == edit
+    else:
+        action.invert(client)  # type: ignore[arg-type]
+        assert path.read_text(encoding="utf-8") == BAD_ANSWER
+
+
 def test_only_the_drifted_file_is_written(prompts: Path) -> None:
     """The builder is handed BOTH baseline prompts. Writing the one that is
     already correct would be a no-op that still moved an mtime and still

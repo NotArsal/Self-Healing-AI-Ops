@@ -15,12 +15,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from test_manifest import _good
 
 from kavach import loop
 from kavach.api import routes
 from kavach.api.runner import LoopRunner
 from kavach.config import Settings
 from kavach.db.store import IncidentStore
+from kavach.onboarding.manifest import Manifest
 
 T0 = "2026-11-12T20:46:36+00:00"
 EARLIER = "2026-11-11T20:46:50+00:00"
@@ -37,8 +39,9 @@ class FakeStore(IncidentStore):
     def with_status(self, *statuses: str) -> list[dict[str, Any]]:
         return [dict(r) for r in self.rows.values() if r["status"] in statuses]
 
-    def save(self, record: dict[str, Any]) -> None:
+    def save(self, record: dict[str, Any]) -> bool:
         self.rows[record["incident_id"]] = dict(record)
+        return True
 
     def get(self, incident_id: str) -> dict[str, Any] | None:
         found = self.rows.get(incident_id)
@@ -47,6 +50,11 @@ class FakeStore(IncidentStore):
 
 def a_runner(tmp_path: Path, *records: dict[str, Any]) -> tuple[LoopRunner, FakeStore]:
     runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    # Its own manifest: the target is another repository and may not be here.
+    good = _good()
+    good["project"]["name"] = "simple-rag"
+    target = Manifest.model_validate(good)
+    runner.manifest = lambda: target  # type: ignore[method-assign]
     store = FakeStore(*records)
     runner.store = store
     return runner, store
@@ -181,6 +189,7 @@ async def test_a_parked_plan_is_still_waiting_after_a_restart_and_can_be_approve
         incident_id="INC-204636", fault_class="F08", service="backend",
         action="rollback_config", requested_settings={"max_tokens": 0},
         rca={"kept": "every other field survives"}, diagnosed_by="llm_rca")
+    runner._writer.shutdown()       # the row is written on its own thread
     assert store.rows["INC-204636"]["status"] == "APPROVED"
     assert "INC-FIX" in store.rows["INC-204636"]["outcome"]
 
@@ -348,16 +357,15 @@ class LateStore(FakeStore):
     def available(self) -> bool:
         return self.attempts > self.ok_after
 
-    def save(self, record: dict[str, Any]) -> None:
+    def save(self, record: dict[str, Any]) -> bool:
         # The real store drops writes while it is down.
-        if self.available():
-            super().save(record)
+        return self.available() and super().save(record)
 
 
 def late_runner(tmp_path: Path, *records: dict[str, Any], ok_after: int) -> tuple[
     LoopRunner, LateStore
 ]:
-    runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    runner, _ = a_runner(tmp_path)
     store = LateStore(*records, ok_after=ok_after)
     runner.store = store
     return runner, store

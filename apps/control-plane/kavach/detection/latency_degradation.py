@@ -46,6 +46,7 @@ from kavach.detection.base import (
     Readings,
     Signals,
     Verdict,
+    fast_set_symptom,
 )
 from kavach.detection.endpoint_outage import Thresholds as OutageThresholds
 from kavach.promscope import scope
@@ -179,7 +180,7 @@ def evaluate(
     reasons.append(
         f"generation p95 is {p95:.1f}s against an {t.p95_floor_s}s floor while "
         f"only {ratio:.1%} of LLM calls fail: the endpoint answers, late")
-    reasons.append("the fast set confirms the user-visible symptom")
+    reasons.append(fast_set_symptom(fast_set_pass_rate))
     return Detection(
         verdict=Verdict.FAULT,
         fault_class=FAULT_CLASS,

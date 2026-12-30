@@ -18,7 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 import OperationsPage from "@/app/page";
 import type { LoopEvent } from "@/lib/api";
-import { mergeEvents, useStoredEvents } from "@/lib/live";
+import { mergeEvents, useStoredEventsState } from "@/lib/live";
 
 import * as fx from "./fixtures";
 
@@ -38,23 +38,24 @@ describe("stored timeline", () => {
     const stored = [line(1, "2026-11-13T05:44:30.000+00:00")];
     GET.mockResolvedValue({ data: stored, error: undefined });
 
-    const { result } = renderHook(() => useStoredEvents("INC-1"));
+    const { result } = renderHook(() => useStoredEventsState("INC-1").events);
 
     await waitFor(() => expect(result.current).toEqual(stored));
     expect(GET).toHaveBeenCalledWith("/v1/incidents/{incident_id}/events", {
       params: { path: { incident_id: "INC-1" } },
+      signal: expect.any(AbortSignal),
     });
   });
 
   it("asks for nothing when no incident is selected", () => {
-    const { result } = renderHook(() => useStoredEvents(""));
+    const { result } = renderHook(() => useStoredEventsState("").events);
     expect(result.current).toEqual([]);
     expect(GET).not.toHaveBeenCalled();
   });
 
   it("stays empty, without throwing, when the API is down", async () => {
     GET.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const { result } = renderHook(() => useStoredEvents("INC-1"));
+    const { result } = renderHook(() => useStoredEventsState("INC-1").events);
     await waitFor(() => expect(GET).toHaveBeenCalled());
     expect(result.current).toEqual([]);
   });

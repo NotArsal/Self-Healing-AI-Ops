@@ -24,6 +24,7 @@ const STAGE_MAP: Record<string, LoopStage> = {
   plan: "plan",
   repair: "execute",
   verify: "verify",
+  rollback: "verify",
   resolve: "learn",
 };
 

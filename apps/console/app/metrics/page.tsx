@@ -23,7 +23,7 @@ import {
 import { sentence } from "@/components/ui/pills";
 import { api } from "@/lib/api";
 import { faultName } from "@/lib/faults";
-import { usePolled, useSystem } from "@/lib/live";
+import { SYSTEM_TIMEOUT_MS, usePolled, useSystem } from "@/lib/live";
 import { byFaultClass, median } from "@/lib/stats";
 
 const GRAFANA_BASE = process.env.NEXT_PUBLIC_KAVACH_GRAFANA ?? "http://localhost:3002";
@@ -61,7 +61,8 @@ export default function MetricsPage() {
   const { system, error, stale: sysStale, lastReceivedAt: sysAt, refresh: refreshSystem } = useSystem();
   const fleet = usePolled(loadFleet, 10_000);
   const incidents = usePolled(loadIncidents, 30_000);
-  const alerts = usePolled(loadAlerts, 10_000);
+  // The alerts run the same slow checks as /v1/system, so they get as long.
+  const alerts = usePolled(loadAlerts, 10_000, SYSTEM_TIMEOUT_MS);
   const calls = usePolled(loadCalls, 30_000);
 
   const f = fleet.data;

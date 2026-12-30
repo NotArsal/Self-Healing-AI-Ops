@@ -242,6 +242,17 @@ class DetectorRegistry:
 registry = DetectorRegistry()
 
 
+def fast_set_symptom(pass_rate: float) -> str:
+    """What a fast set that did not pass shows. It also fails on time or on a
+    health probe, and "confirms" was then said of three correct answers
+    (first run after a restart, 2026-12-30).
+    """
+    if pass_rate < 1.0:
+        return "the fast set confirms the user-visible symptom"
+    return ("every fast-set answer was correct, but the set did not pass: it took "
+            "longer than its time budget or a health probe failed")
+
+
 def run_all(
     specs: list[DetectorSpec],
     signals: Signals,

@@ -27,7 +27,11 @@ export default function PreflightPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await api.GET("/v1/preflight");
+      const { data, error } = await api.GET("/v1/preflight", {
+        // Nine Prometheus queries one after another, up to 10s each when it
+        // hangs, and the service probes. The report then names the cause.
+        signal: AbortSignal.timeout(120_000),
+      });
       if (error || !data) {
         setFailed("Could not run preflight. Is the control plane up?");
         return;
@@ -49,7 +53,7 @@ export default function PreflightPage() {
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       <Rail
-        mode={system?.mode ?? "SIMULATION"}
+        mode={system?.mode ?? ""}
         modeEnforced={system?.mode_is_enforced ?? false}
         current="/preflight"
       />

@@ -267,6 +267,16 @@ class PromptRollback:
         if not self.inverse_prompts:
             raise ActionError("no inverse recorded; nothing can be restored")
         try:
+            for name, before in self.inverse_prompts.items():
+                ours = self.target_prompts[name]
+                # Bytes, because reading as text would turn CRLF into LF.
+                raw = resolve(self.prompts_dir, name, self.pattern).read_bytes()
+                live = raw.decode("utf-8", errors="ignore")
+                # Until our write has finished, the start of our own text is
+                # that write, cut short.
+                if live not in (before, ours) and (self.executed or not ours.startswith(live)):
+                    raise ActionError(
+                        f"not undone, because somebody else has changed {name} since")
             self._write(self.inverse_prompts)
         except OSError as exc:
             self.error = str(exc)
@@ -296,6 +306,8 @@ class PromptRollback:
 
     def verify_restored(self, client: TargetClient) -> tuple[bool, str]:
         """After invert(), is the pre-state text back?"""
+        if not self.inverse_prompts:    # an empty witness would match anything
+            return False, "no pre-state witness was recorded"
         return self._compare(client, self.inverse_prompts, "pre-state witness")
 
     def unchanged_elsewhere(self, client: TargetClient) -> tuple[bool, str]:

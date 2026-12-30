@@ -141,7 +141,9 @@ def main() -> int:
     if dirty:
         raise SystemExit(
             f"REFUSING: {', '.join(dirty)} already active on the target. "
-            f"Nothing has been injected. `inject.py revert --all` clears it.")
+            f"Nothing has been injected. `inject.py revert --all` clears it, "
+            f"except F07: restore its prompt from the newest file in "
+            f"harness/baselines/.")
 
     say("=" * 78)
     say("DETECTOR REPRODUCIBILITY - EXPERIMENT_CLOSURE_ABLATION.md section 21.5")

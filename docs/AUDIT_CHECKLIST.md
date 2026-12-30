@@ -13,6 +13,7 @@ Status column: the result on 2026-12-09.
 | M1 | Only one target holds port 8000 | `docker ps --format "{{.Names}} {{.Ports}}"`, look for `:8000->` | **Was failing on the Victus**: simple-rag's `restart: always` took 8000 on reboot and LightRAG crashed. simple-rag set to `restart=no` there by hand |
 | M2 | Preflight fails when the manifest's container is stopped, even if something else answers its health URL | Stop the target, run `GET /v1/preflight` | **Fails**: `check_ownership` checks that the container exists, not that it runs, so another app's `/healthz` passed for it. Fix waiting on owner approval (touches `executor/`) |
 | M3 | Docker tests pass, not just the unit gate | `make socket-test` with the target's DB up | Pass, 9/9 |
+| M4 | The target's live settings match its baseline before a bench or demo | Compare `settings` from the target's `GET /v1/admin/config` with the newest file for that target in `harness/baselines/`. Restore a wrong setting; if the difference is deliberate, run `make onboard` on the healthy target, not while it is failed over | Added 2026-12-24, not run yet. A mismatch makes heals escalate (ADR 0044) |
 
 ## Hidden defaults (Hyrum's Law)
 

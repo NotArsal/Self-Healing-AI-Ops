@@ -28,6 +28,7 @@ $compose = @("compose", "--env-file", (Join-Path $root ".env"),
 
 function Invoke-Step([string]$Label, [scriptblock]$Block) {
     Write-Host "==> $Label" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 1   # a tool that is not installed never sets it
     & $Block
     if ($LASTEXITCODE -ne 0) {
         Write-Host "$Label FAILED (exit $LASTEXITCODE)" -ForegroundColor Red
@@ -37,6 +38,7 @@ function Invoke-Step([string]$Label, [scriptblock]$Block) {
 
 function Invoke-InConsole([string]$Label, [string[]]$PnpmArgs) {
     Write-Host "==> $Label" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 1
     Push-Location $console
     try { pnpm @PnpmArgs } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) {
@@ -61,7 +63,12 @@ switch ($Target) {
         Invoke-Step "uv sync" { uv --directory $cp sync --extra dev }
         Invoke-InConsole "pnpm install" @("install")
     }
-    "up"          { Invoke-Step "compose up"   { docker @compose up -d --build } }
+    "up" {
+        # The console image needs the generated client, as in the Makefile.
+        & $PSCommandPath gen-client
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Invoke-Step "compose up" { docker @compose up -d --build }
+    }
     "down"        { Invoke-Step "compose down" { docker @compose down } }
     "logs"        { docker @compose logs -f @Rest }
     "ps"          { docker @compose ps }
@@ -102,10 +109,11 @@ switch ($Target) {
 
     "check" {
         # gen-client first, so types checks the console against a fresh client.
-        & $PSCommandPath gen-client
-        & $PSCommandPath lint
-        & $PSCommandPath types
-        & $PSCommandPath test
+        # An `exit` in a child script ends only that child, so each is checked.
+        foreach ($step in "gen-client", "lint", "types", "test") {
+            & $PSCommandPath $step
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
         Write-Host "check: OK" -ForegroundColor Green
     }
 
@@ -118,10 +126,10 @@ switch ($Target) {
     "test-integration" { Todo "P3" }
     "migrate"          { Todo "P3" }
     "migration"        { Todo "P3" }
-    "onboard"          { Todo "P1" }
-    "inject"           { Todo "P2" }
-    "scenario"         { Todo "P9" }
-    "bench"            { Todo "P8" }
+    { $_ -in "onboard", "inject", "scenario", "bench" } {
+        Write-Host "Only in the Makefile: use 'make $Target'." -ForegroundColor Yellow
+        exit 1
+    }
 
     default {
         Write-Host "Kavach (Windows shim for the Makefile)"

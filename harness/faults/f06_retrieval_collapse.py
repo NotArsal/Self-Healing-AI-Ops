@@ -85,6 +85,7 @@ class F06RetrievalCollapse(Fault):
         settings = self.client.settings()
         if SETTING not in settings:
             raise RuntimeError(f"target does not expose {SETTING!r}; cannot inject F06")
+        self._refuse_if_active()
 
         # Capture everything first. revert() restores from this, not a constant.
         self.record.pre_state = {

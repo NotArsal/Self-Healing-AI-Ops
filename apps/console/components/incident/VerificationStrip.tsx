@@ -17,6 +17,7 @@ import { Icon } from "../ui/Icon";
 import { ProbePill, sentence } from "../ui/pills";
 import type { Incident, Verification } from "@/lib/api";
 import { BAR_CELLS, bar } from "@/lib/ascii";
+import { isFinalStatus } from "@/lib/dashboard";
 
 const probeState = (
   value: boolean | null | undefined,
@@ -53,10 +54,9 @@ export function VerificationStrip({
   const rollbackVisible = Boolean(unwind || reverted);
   const terminalWithoutVerification =
     !v &&
-    Boolean(incident) &&
-    incident?.status !== "RUNNING" &&
-    incident?.status !== "DETECTED" &&
-    incident?.status !== "HEALING";
+    incident !== null &&
+    // A parked plan is not final, but its run is over: nothing will verify it.
+    (isFinalStatus(incident.status) || incident.status === "AWAITING_APPROVAL");
   const missingReason =
     terminalWithoutVerification && incident
       ? verificationMissingReason(incident)

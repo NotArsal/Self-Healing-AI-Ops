@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "../ui/Icon";
+import { extractErrorDetail } from "./ApprovalPanel";
 import { api, type Mode, type ModeState } from "@/lib/api";
 
 const MODES: Mode[] = ["SIMULATION", "APPROVAL", "AUTONOMOUS"];
@@ -46,17 +47,23 @@ export function ModeSwitch({
   const confirmDialogRef = useRef<HTMLDivElement>(null);
   const wasConfirmingRef = useRef(false);
 
-  const current = state?.mode ?? "SIMULATION";
+  const current = state?.mode;
 
   useEffect(() => {
     if (confirming) {
       wasConfirmingRef.current = true;
       confirmDialogRef.current?.focus();
-    } else if (wasConfirmingRef.current) {
+    } else if (wasConfirmingRef.current && state && !busy) {
+      // Not before the button is enabled: a disabled one takes no focus.
       wasConfirmingRef.current = false;
-      autonomousRef.current?.focus();
+      if (document.activeElement === document.body) autonomousRef.current?.focus();
     }
-  }, [confirming]);
+  }, [confirming, state, busy]);
+
+  // The question lists what would run, which is not known without a mode.
+  useEffect(() => {
+    if (!state) setConfirming(null);
+  }, [state]);
 
   const apply = async (mode: Mode): Promise<void> => {
     setBusy(true);
@@ -67,7 +74,8 @@ export function ModeSwitch({
     try {
       const { data, error } = await api.PUT("/v1/mode", { body: { mode } });
       if (error || !data) {
-        setFailed("The control plane refused the mode change.");
+        // Its own words first: one of them says the mode DID change.
+        setFailed(extractErrorDetail(error) || "The control plane refused the mode change.");
         return;
       }
       wasConfirmingRef.current = false;
@@ -83,10 +91,14 @@ export function ModeSwitch({
   };
 
   const choose = (mode: Mode): void => {
-    if (mode === current) return;
     // Only the step toward less caution asks.
-    if (mode === "AUTONOMOUS") setConfirming(mode);
-    else void apply(mode);
+    if (mode === "AUTONOMOUS") {
+      if (mode !== current) setConfirming(mode);
+      return;
+    }
+    // Sent even when it is the mode shown. That reading can be old, and
+    // dropping the click left the server AUTONOMOUS without a word.
+    void apply(mode);
   };
 
   return (
@@ -120,7 +132,8 @@ export function ModeSwitch({
               type="button"
               role="radio"
               aria-checked={active}
-              disabled={busy}
+              // Its confirmation lists the allowed actions, unknown until loaded.
+              disabled={busy || (autonomous && !state)}
               onClick={() => choose(mode)}
               title={BLURB[mode]}
               style={{
@@ -150,7 +163,7 @@ export function ModeSwitch({
       </div>
 
       <p className="k-xs k-muted" style={{ margin: "var(--k-space-2) 0 0" }}>
-        {BLURB[current]}
+        {current ? BLURB[current] : "The current mode has not been read yet."}
       </p>
 
       {state && (

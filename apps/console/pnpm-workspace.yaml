@@ -13,3 +13,8 @@
 allowBuilds:
   esbuild: true
   unrs-resolver: true
+
+# next pins postcss 8.4.31, which has known holes that no 15.5 release fixes.
+# Remove this when next asks for 8.5.23 or later itself.
+overrides:
+  "next>postcss": ^8.5.35

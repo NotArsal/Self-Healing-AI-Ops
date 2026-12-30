@@ -32,43 +32,19 @@ scrape_configs:
           project: kavach
           service: control-plane
 
-  # The target application. Scraped over its HOST-PUBLISHED port, deliberately
-  # not by compose service name: this Prometheus must not require the target's
-  # network to exist, and must keep working while Kavach restarts the target's
-  # containers (ARCHITECTURE.md §2.4).
+  # The ACTIVE target application, whichever `make target` selected. Every
+  # target publishes the contract on host port 8000 and one runs at a time
+  # (ADR 0035, ADR 0039), so this is one job, and it carries no `project`
+  # label: a fixed one would name the wrong application after a switch. After
+  # a switch, wait ten minutes for the metric windows to forget the old target.
   #
-  # This target reads DOWN until P1 instruments the backend. That is accurate,
-  # not a misconfiguration — the backend already exposes /metrics, but it is not
-  # running yet.
-  - job_name: simple-rag-backend
+  # Scraped over its HOST-PUBLISHED port, deliberately not by compose service
+  # name: this Prometheus must not require the target's network to exist, and
+  # must keep working while Kavach restarts the target's containers
+  # (ARCHITECTURE.md §2.4). DOWN means no target is running.
+  - job_name: active-target
     metrics_path: /metrics
     static_configs:
       - targets: ["host.docker.internal:8000"]
         labels:
-          project: simple-rag
           service: backend
-
-  # THE SECOND TARGET, added 2026-11-03. LightRAG, instrumented to the same
-  # `ragapp_*` contract, running in its own compose project `lightrag_target`
-  # on port 9621. See `docs/SECOND_TARGET.md`.
-  #
-  # ADDITIVE AND SAFE TO REMOVE. Deleting this job cannot affect the first
-  # target: Prometheus keeps the two apart by the `project` label, every
-  # existing recording and every detector query is scoped by it, and the two
-  # applications share nothing but the host's Ollama.
-  #
-  # Scraped over the host-published port for the same reason the first target
-  # is: this Prometheus must not require another compose network to exist, and
-  # must keep working while that target's containers restart.
-  #
-  # It reads DOWN whenever the second target is not running, which is most of
-  # the time. That is accurate rather than a misconfiguration - the same
-  # convention the `simple-rag-backend` job above was added under - but it does
-  # mean a DOWN here is not evidence of anything being wrong.
-  - job_name: lightrag-target
-    metrics_path: /metrics
-    static_configs:
-      - targets: ["host.docker.internal:9621"]
-        labels:
-          project: lightrag
-          service: lightrag

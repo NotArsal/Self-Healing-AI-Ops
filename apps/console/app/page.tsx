@@ -42,18 +42,20 @@ import {
   ALL_APPS,
   buildAppOptions,
   filterIncidentsByApp,
+  isFinalStatus,
   partitionIncidents,
   projectKeyFor,
   projectLabelFor,
 } from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import {
+  READ_TIMEOUT_MS,
   mergeEvents,
   useEvents,
   useIncidents,
   usePolled,
   useSafetyState,
-  useStoredEvents,
+  useStoredEventsState,
   useSystem,
 } from "@/lib/live";
 import { istClock } from "@/lib/time";
@@ -109,7 +111,7 @@ export default function OperationsPage() {
   const latestReadRef = useRef<Record<string, number>>({});
   const [activeToast, setActiveToast] = useState<DecisionToastNotice | null>(null);
   const [focusNoticeId, setFocusNoticeId] = useState("");
-  const [checkingNoticeId, setCheckingNoticeId] = useState("");
+  const [checkingIds, setCheckingIds] = useState<readonly string[]>([]);
   const dismissToast = useCallback(() => setActiveToast(null), []);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -229,20 +231,45 @@ export default function OperationsPage() {
 
   // Refetch the incident when a stage finishes: the socket carries progress
   // lines, the REST detail carries the structured record the cards render.
-  const lastSeq = events.at(-1)?.seq ?? 0;
+  // Also on every (re)connect: a restarted API settles its rows without sending
+  // an event. The count, not the last `seq`, which starts at 1 again with it.
+  const refreshAll = (): void => {
+    refresh();
+    refreshSystem();
+    refreshSafety();
+    logsQuery.refresh();
+  };
   useEffect(() => {
-    if (lastSeq > 0) {
-      refresh();
-      refreshSystem();
-      refreshSafety();
-      logsQuery.refresh();
-    }
+    if (connected) refreshAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastSeq]);
+  }, [connected]);
+  // A short wait, so a burst of events costs one refresh and not one for each.
+  useEffect(() => {
+    if (!connected || events.length === 0) return;
+    const soon = setTimeout(refreshAll, 150);
+    return () => clearTimeout(soon);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected, events.length]);
+
+  // A mode change made elsewhere sends no event either; the 5s system poll sees
+  // it. Asked again on each poll until the two readings agree, which they do not
+  // while the mode is unread.
+  useEffect(() => {
+    if (system && system.mode !== mode?.mode) refreshSafety();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [system, mode?.mode]);
 
   // Stored as well as live, so a past incident keeps its timeline and its
-  // ring after the API restarts.
-  const storedEvents = useStoredEvents(selectedId);
+  // ring after the API restarts. Read again on a reconnect, for the lines that
+  // were stored while the socket was down.
+  const {
+    events: storedEvents,
+    failed: storedFailed,
+    refresh: refreshStored,
+  } = useStoredEventsState(selectedId);
+  useEffect(() => {
+    if (connected) refreshStored();
+  }, [connected, refreshStored]);
   const scopedEvents = useMemo(
     () =>
       selectedId
@@ -433,12 +460,13 @@ export default function OperationsPage() {
   };
 
   const checkOutcomeStatus = async (incidentId: string): Promise<void> => {
-    if (checkingNoticeId) return;
-    setCheckingNoticeId(incidentId);
+    if (checkingIds.includes(incidentId)) return;
+    setCheckingIds((prev) => [...prev, incidentId]);
     const readStartedAt = performance.now();
     try {
       const { data, error: err } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: incidentId } },
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       });
       if (!err && data) {
         if (data.status !== "AWAITING_APPROVAL") {
@@ -496,7 +524,7 @@ export default function OperationsPage() {
     } catch {
       // Keep an unreachable status explicit without retrying any write.
     } finally {
-      setCheckingNoticeId("");
+      setCheckingIds((prev) => prev.filter((id) => id !== incidentId));
     }
     recordOutcome(
       {
@@ -536,7 +564,7 @@ export default function OperationsPage() {
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       <Rail
-        mode={system?.mode ?? "SIMULATION"}
+        mode={system?.mode ?? ""}
         modeEnforced={system?.mode_is_enforced ?? false}
         current="/"
       />
@@ -587,7 +615,7 @@ export default function OperationsPage() {
               </p>
               <p className="k-xs" style={{ margin: 0, color: "var(--k-text)" }}>
                 Target safety policy could not be read, so mode {system.mode} is
-                a fallback and all repairs are refused.
+                a fallback and no new repair can start.
               </p>
             </div>
           )}
@@ -640,7 +668,7 @@ export default function OperationsPage() {
             <LoopRing
               reached={ring.reached}
               failed={ring.failed}
-              inFlight={ring.inFlight && busy}
+              inFlight={ring.inFlight && busy && !isFinalStatus(inspected?.status ?? "")}
               size={60}
             />
             {/* One line each, so the header stays one ring tall at 1280x720.
@@ -838,7 +866,12 @@ export default function OperationsPage() {
               flex: "1 1 130px",
             }}
           >
-            <Timeline events={scopedEvents} connected={connected} />
+            <Timeline
+              events={scopedEvents}
+              connected={connected}
+              loadFailed={storedFailed}
+              onRetry={refreshStored}
+            />
           </div>
 
           <div className="k-scroll k-stream-box">
@@ -886,7 +919,7 @@ export default function OperationsPage() {
             minWidth: 0,
           }}
         >
-          {detailError && !inspected && selectedId && (
+          {detailError && selectedId && (
             <div
               role="alert"
               className="k-card"
@@ -900,6 +933,7 @@ export default function OperationsPage() {
             >
               <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
                 {detailError}
+                {inspected && " Showing the last copy received, which may be out of date."}
               </p>
               <div>
                 <button
@@ -925,7 +959,7 @@ export default function OperationsPage() {
               key={notice.incidentId}
               outcome={notice}
               selectedIncidentId={selectedId}
-              checking={checkingNoticeId === notice.incidentId}
+              checking={checkingIds.includes(notice.incidentId)}
               focusOnMount={focusNoticeId === notice.incidentId}
               suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
               onOpenIncident={(runId) => openLinkedIncident(runId)}

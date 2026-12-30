@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-API, TARGET = "http://localhost:8080", "http://localhost:8000"
+API, TARGET = "http://127.0.0.1:8080", "http://127.0.0.1:8000"
 # The target is a sibling checkout (CLAUDE.md): ../Target_RAG-App.
 TARGET_COMPOSE = Path(__file__).resolve().parents[2] / "Target_RAG-App" / "docker-compose.yml"
 INJECT = {

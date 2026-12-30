@@ -247,7 +247,7 @@ The inspector above shows the selected `F06` incident — MEDIUM risk, hence *aw
 - **Left rail (64px):** projects and navigation, icons only, tooltip on hover. The mode indicator (`SIMULATION` / `APPROVAL` / `AUTONOMOUS`) lives at the bottom of the rail and is visible on every screen — this satisfies `UX-01` and it must never scroll away.
 - **Pages (ADR 0029):** Operations, History, Logs, Metrics, Traces, and Onboarding and preflight, in that order on the rail. Operations is the three-zone layout below. The other pages share one frame (`components/ui/Page.tsx`): the rail, a title, one sentence on what the page answers, then sections.
 - **Centre:** the incident stream, newest first, live. Rows are full-width and left-aligned. Left alignment, not centred, because the eye scans a vertical column of status glyphs.
-- **Right inspector (380px fixed):** the selected incident's detail, in loop order: evidence → diagnosis → plan → risk → verification → audit. The order never changes, because the operator learns the position.
+- **Right inspector (380px fixed):** the selected incident's detail, in loop order: evidence → diagnosis → plan → risk → verification → audit. The order never changes, because the operator learns the position. When a new run starts, the console never moves off a selected incident that is awaiting approval; the new run appears in the stream.
 
 ### 6.1 Breakpoints
 
@@ -284,7 +284,7 @@ The product's signature element. A circular progress ring, `--k-radius-full`, 3p
 ### 7.3 Incident row
 
 Height 64px. Grid: `[20px ring] [1fr title+meta] [auto state pill] [auto duration]`.
-Title is the fault class ID and name in sans; the service name and timestamps in `--k-mono-sm`, `--k-text-faint`. Hovered row lifts to `--k-surface-raised`; selected row gets `--k-border-strong` and a 2px left bar in its state colour.
+Title is the fault class ID and name in sans; the service name and timestamps in `--k-mono-sm`, `--k-text-faint`. Every clock time in the console is shown in IST, 24-hour, through `istClock()` or `istStamp()` in `lib/time.ts`; the API sends UTC. Hovered row lifts to `--k-surface-raised`; selected row gets `--k-border-strong` and a 2px left bar in its state colour.
 
 ### 7.4 Evidence item
 
@@ -444,10 +444,10 @@ zones. §7 components exist except where the thing they describe does not.
 | § | Difference | Why |
 |---|---|---|
 | 7.9 Mode switch | **None since P6.** Built as the segmented control, with the AUTONOMOUS confirmation | P4 shipped an indicator because `permit()` did not exist and the loop read no mode. Both arrived in P6, and the control with them (`ModeSwitch.tsx`) |
-| 7.7 Approval dialog | Built as an **inline panel at the top of the inspector**, not an overlay. The fixed order, the scroll-to-end gate on Approve and the required reject reason are implemented. Not modal, so no focus trap | Why inline rather than an overlay was not recorded. Noted 2026-11-13 so the difference is visible |
+| 7.7 Approval dialog | Built as an **inline panel at the top of the inspector**, not an overlay. The fixed order, the scroll-to-end gate on Approve and the required reject reason are implemented. The incident ID is shown under the heading, because two waiting incidents can have the same title. Not modal, so no focus trap | Why inline rather than an overlay was not recorded. Noted 2026-11-13 so the difference is visible |
 | 7.10 Audit entry | **No audit view in the console.** The history table reads incidents, and is not called an audit view | The hash-chained log exists since P6 (`GET /v1/audit`, verified on read). A console view of it has not been built |
 | 7.11 Metric readout | Built in the health zone as **Fleet**: MTTR, repair success, healed, awaiting. No sparkline, and no MTTD | The store's fleet metrics carry no MTTD. Bench MTTD lives in `harness/reports/` |
-| 7.8 Verification strip | Three probes render; **the SLO-window probe is permanently pending** | Only two of the three `FR-07` probes are implemented. Hiding the third would make a two-probe verification look complete |
+| 7.8 Verification strip | Three probes render; **the SLO-window probe is permanently pending** | Only two of the three `FR-07` probes are implemented. Hiding the third would make a two-probe verification look complete. The settings comparison of ADR 0044 is not a probe here, so both live probes can pass on an incident that ends Escalated; the Outcome line gives the reason |
 | 6 Layout | A **fourth** zone: health sits between the rail and the stream | The P4 brief puts system health in the left zone. The fixed widths were re-derived so the row still fits 1280px — the first attempt overflowed by 8px, which a test now guards |
 | 6 Breakpoints | Below 1024 the inspector **stacks below** rather than becoming an overlay drawer | Every zone stays reachable; nothing hides behind a control that does not exist yet |
 

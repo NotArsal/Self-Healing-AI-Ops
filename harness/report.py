@@ -56,6 +56,7 @@ import statistics
 import sys
 import time
 from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,12 +71,16 @@ from harness.inject import application_service, declared_faults  # noqa: E402
 from harness.kavach_baseline import (  # noqa: E402
     CLASSES,
     FAST_SET,
+    StartStateChangedError,
     api,
     build,
     corpus,
     drain,
     drive_until_detectable,
+    limiter_refusal,
     rca_model,
+    refuse_drift,
+    target_state,
     wait_terminal,
     warm_up_f01,
     warm_up_f02,
@@ -300,7 +305,8 @@ class Run:
     unwind_clean: bool | None = None
     warmup_s: float = 0.0
     paced_wait_s: float = 0.0
-    state_clean: bool = True
+    # None until the restore has been compared: unknown is not clean.
+    state_clean: bool | None = None
     # The incident whose action actually ran. NOT `started["incident_id"]`:
     # `approve()` re-detects and re-diagnoses, so an approved repair executes
     # under a second id, and that is the one the audit log carries.
@@ -399,7 +405,8 @@ def audit_has_execution(incident_id: str) -> bool:
 
 def one_run(client: TargetClient, fault_class: str, rep: int,
             pacer: Pacer, approve_after_s: float = 0.0,
-            expected_service: str = "backend") -> Run:
+            expected_service: str = "backend",
+            start: tuple[dict[str, Any], dict[str, Any]] | None = None) -> Run:
     r = Run(fault_class=fault_class, rep=rep, expected_service=expected_service)
     r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN, fault_class)
 
@@ -408,8 +415,8 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
         r.error = "system never went quiet before injection"
         return r
 
-    pre_settings = dict(client.settings())
-    pre_prompts = dict((client.config().get("prompt_version") or {}).get("files") or {})
+    pre_settings, pre_prompts = target_state(client)
+    refuse_drift(start, (pre_settings, pre_prompts))
     fault = build(fault_class, client)
     # Set once Kavach accepts a run. A timeout after that may follow an
     # executed repair that BlastRadius counted, so the except path spends too.
@@ -466,8 +473,17 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
                 time.sleep(approve_after_s)
             code, second = api(
                 f"/v1/incidents/{started['incident_id']}/approve", "POST")
+            if code in (0, 409):
+                # The harness's own doing, so not a result: no reply, or a run
+                # still in the slot. Raised, not returned: a lost reply may
+                # follow an accepted approval, and the except path spends for it.
+                raise RuntimeError(f"approve {code}: {second}")
             if code == 202:
                 inc = wait_terminal(str(second["incident_id"]))
+            else:
+                # Kavach could not carry out an approval. It did not heal, and
+                # leaving the run out would raise its own success rate.
+                inc = {**inc, "escalation_reason": f"approve {code}: {second}"}
 
         r.incident_id = str(inc.get("incident_id") or "")
         r.executed = bool((inc.get("action") or {}).get("executed"))
@@ -485,6 +501,11 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
         # that decided the outcome. `llm_class` deliberately stays the first
         # draw; the two differing is itself a result (RESEARCH_NOTES 10).
         r.escalation_reason = str(inc.get("escalation_reason") or "")
+        # The pacer starts empty and the API does not, so a bench launched soon
+        # after other heals can still be refused. Not a result: excluded.
+        blocked = limiter_refusal(inc)
+        if blocked:
+            r.error = f"blocked by permit()'s rate limit: {blocked}"
         if r.resolved:
             r.mttr_s = round(time.time() - t0, 1)
         if inc.get("unwind"):
@@ -515,9 +536,7 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
                        if k in live and live[k] != v}
             if drifted:
                 client.apply_settings(drifted)
-            after = client.settings()
-            after_p = dict(
-                (client.config().get("prompt_version") or {}).get("files") or {})
+            after, after_p = target_state(client)
             r.state_clean = after == pre_settings and after_p == pre_prompts
         except Exception as exc:
             r.error = (r.error + f" | restore failed: {exc}").strip(" |")
@@ -767,9 +786,40 @@ def emit(bench: Bench, classes: list[str], reps: int) -> bool:
     # at 06:56:13.190, a 23s margin, so a read taken after `wait_terminal`
     # cannot race the record. An escalated run executes nothing and audits
     # nothing, and 0 == 0 passes, as it should.
-    return (detected == n and false_heal == 0 and chain_intact
+    # `n == planned` because every other term here is over usable runs only:
+    # with none left, 0 == 0 passed and the bench exited 0.
+    return (n == len(classes) * reps
+            and detected == n and false_heal == 0 and chain_intact
             and audited == executed
             and all(r.state_clean for r in runs))
+
+
+def in_approval_mode(run: Callable[[], int]) -> int:
+    """`run` with the API in APPROVAL, or not at all. SIMULATION is put back
+    afterwards however `run` ends. AUTONOMOUS is not: an unattended bench must
+    not end hours later by loosening the mode with nobody there."""
+    _, mode = api("/v1/mode")
+    start = mode.get("mode") if isinstance(mode, dict) else None
+    say(f"  mode               {start or '?'}")
+    if start is None:
+        say(f"  REFUSING: the mode could not be read ({mode})")
+        return 1
+    if start == "APPROVAL":
+        return run()
+    try:
+        code, reply = api("/v1/mode", "PUT", {"mode": "APPROVAL"})
+        if code != 200:
+            say(f"  REFUSING: could not switch to APPROVAL ({code}: {reply})")
+            return 1
+        say("  switched to APPROVAL for the bench")
+        return run()
+    finally:
+        if start == "SIMULATION":
+            code, _ = api("/v1/mode", "PUT", {"mode": start})
+            say(f"  mode put back to {start}" if code == 200 else
+                f"  WARNING: the mode is still APPROVAL, not {start} ({code})")
+        else:
+            say(f"  the mode was {start}; it stays at APPROVAL")
 
 
 def main() -> int:
@@ -809,11 +859,12 @@ def main() -> int:
     say("=" * 78)
     say("make bench - live metrics over repeated injections")
     say("=" * 78)
-    _, mode = api("/v1/mode")
-    say(f"  mode               {mode.get('mode') if isinstance(mode, dict) else '?'}")
-    if isinstance(mode, dict) and mode.get("mode") != "APPROVAL":
-        api("/v1/mode", "PUT", {"mode": "APPROVAL"})
-        say("  switched to APPROVAL for the bench")
+    return in_approval_mode(
+        lambda: _bench(args, client, classes, expected, experiment))
+
+
+def _bench(args: argparse.Namespace, client: TargetClient, classes: list[str],
+           expected: dict[str, float], experiment: bool) -> int:
     live = corpus()
     say(f"  corpus             {live}")
     if experiment:
@@ -838,16 +889,21 @@ def main() -> int:
     say("")
     pacer = Pacer()
     service = application_service()
-    for rep in range(1, args.reps + 1):
-        for fc in classes:
-            r = one_run(client, fc, rep, pacer, args.approve_after, service)
-            bench.runs.append(r)
-            say(f"  rep {rep} {fc}  detect={r.mttd_s}s llm={r.llm_class or '-'}"
-                f"({r.llm_confidence})->{r.llm_action or '-'} "
-                f"resolved={r.resolved} "
-                f"mttr={r.mttr_s} false_heal={r.false_healing} "
-                f"clean={r.state_clean} by={r.llm_answered_by or '-'}"
-                + (f"  {r.error[:70]}" if r.error else ""))
+    start = target_state(client)
+    try:
+        for rep in range(1, args.reps + 1):
+            for fc in classes:
+                r = one_run(client, fc, rep, pacer, args.approve_after, service, start)
+                bench.runs.append(r)
+                say(f"  rep {rep} {fc}  detect={r.mttd_s}s llm={r.llm_class or '-'}"
+                    f"({r.llm_confidence})->{r.llm_action or '-'} "
+                    f"resolved={r.resolved} "
+                    f"mttr={r.mttr_s} false_heal={r.false_healing} "
+                    f"clean={r.state_clean} by={r.llm_answered_by or '-'}"
+                    + (f"  {r.error[:70]}" if r.error else ""))
+    except StartStateChangedError as exc:
+        say(f"  STOPPING: {exc}")
+        say("  Runs already finished are kept and reported below.")
     bench.paced_wait_total_s = pacer.waited_s
 
     good = emit(bench, classes, args.reps)

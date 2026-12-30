@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from kavach.executor import apply_patch, sandbox
+from kavach.executor.adapters import git
 from kavach.executor.apply_patch import ApplyPatch
 from kavach.executor.config_rollback import ActionError
 from kavach.target import TargetClient, TargetEndpoints
@@ -260,6 +261,43 @@ def test_the_inverse_restores_the_exact_prior_bytes(
     action.invert(client)
     assert (world["prod"] / "answer.txt").read_text(encoding="utf-8") == BEFORE
     assert action.reverted
+
+
+@pytest.mark.parametrize("ran", [True, False])
+def test_the_inverse_leaves_a_persons_edit_alone(ran: bool, world: dict[str, Any]) -> None:
+    """Review of PR 15. `ran` False: the patch did not apply, because of that edit."""
+    client = FakeTarget(world["prod"])
+    action = an_action(world)
+    action.prepare(client)
+    path = world["prod"] / "answer.txt"
+    if ran:
+        action.execute(client)
+    path.write_text("a person wrote this", encoding="utf-8", newline="")
+    with pytest.raises(ActionError, match="somebody else"):
+        action.invert(client)
+    assert path.read_text(encoding="utf-8") == "a person wrote this"
+
+
+def test_the_inverse_knows_our_patch_although_git_reported_a_failure(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timeout after the file was written: the patch is ours, so it is undone."""
+    client = FakeTarget(world["prod"])
+    action = an_action(world)
+    action.prepare(client)
+    real = git.apply
+
+    def late(*a: Any, **kw: Any) -> None:
+        real(*a, **kw)
+        raise git.GitAdapterError("timed out")
+
+    monkeypatch.setattr(git, "apply", late)
+    with pytest.raises(ActionError):
+        action.execute(client)
+    path = world["prod"] / "answer.txt"
+    assert path.read_text(encoding="utf-8") == AFTER
+    action.invert(client)
+    assert path.read_text(encoding="utf-8") == BEFORE
 
 
 def test_the_inverse_is_recorded_data_and_needs_no_model(

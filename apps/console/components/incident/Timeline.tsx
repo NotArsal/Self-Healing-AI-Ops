@@ -37,9 +37,14 @@ const clock = (iso: string): string => istClock(iso) || iso;
 export function Timeline({
   events,
   connected,
+  loadFailed = false,
+  onRetry,
 }: {
   events: LoopEvent[];
   connected: boolean;
+  /** The incident's stored lines could not be read. */
+  loadFailed?: boolean;
+  onRetry?: () => void;
 }) {
   const end = useRef<HTMLDivElement>(null);
 
@@ -96,7 +101,48 @@ export function Timeline({
         </p>
       )}
 
-      {events.length === 0 ? (
+      {loadFailed && (
+        <div
+          role="alert"
+          className="k-xs"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--k-space-2)",
+            margin: "0 0 var(--k-space-2)",
+            padding: "4px 8px",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px solid var(--k-risk-med)",
+            background: "var(--k-risk-med-bg)",
+            color: "var(--k-risk-med)",
+          }}
+        >
+          <span>
+            Could not load the stored timeline for this incident. Earlier lines may be missing.
+          </span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="k-xs"
+              style={{
+                minHeight: 32,
+                padding: "0 10px",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-risk-med)",
+                background: "var(--k-surface)",
+                color: "var(--k-text)",
+              }}
+            >
+              Retry now
+            </button>
+          )}
+        </div>
+      )}
+
+      {events.length === 0 && loadFailed ? null : events.length === 0 ? (
         <p className="k-sm k-muted" style={{ margin: 0 }}>
           {connected
             ? "No events yet. Start a loop run to watch detection, diagnosis, validation, repair and verification arrive here as they happen."

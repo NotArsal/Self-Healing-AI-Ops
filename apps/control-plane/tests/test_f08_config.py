@@ -430,6 +430,18 @@ def test_what_the_repair_itself_set_is_not_an_unrepaired_setting() -> None:
     assert settings_match_baseline(t, BASELINE, {}, None)[0] is False
 
 
+@pytest.mark.parametrize("reply", [{}, {"settings": None}, {"settings": {}}])
+def test_a_config_reply_without_settings_is_not_a_match(
+    reply: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 13. It read as "no settings", so nothing differed and the
+    incident could end RESOLVED with nothing compared."""
+    client = TargetClient(TargetEndpoints())
+    monkeypatch.setattr(client, "config", lambda *_a, **_k: reply)
+    ok, detail = settings_match_baseline(client, BASELINE, {}, None)
+    assert ok is False and "could not be read back" in detail
+
+
 def test_no_baseline_snapshot_is_recorded_as_not_compared() -> None:
     """Nothing to compare with is not a match, and the record says which."""
     ok, detail = settings_match_baseline(

@@ -322,9 +322,12 @@ def target_container_state(name: str) -> dict[str, str]:
     """
     import docker
 
+    # OSError too: the SDK lets its HTTP library's own timeout and connection
+    # errors through, and those are OSErrors, not DockerExceptions (ADR 0046).
+    errors = (docker.errors.DockerException, OSError)
     try:
         client = docker.from_env()
-    except docker.errors.DockerException as exc:
+    except errors as exc:
         raise DockerAdapterError(f"cannot reach Docker to read {name!r}: {exc}") from exc
     try:
         c = client.containers.get(name)
@@ -339,7 +342,7 @@ def target_container_state(name: str) -> dict[str, str]:
             "project": str(labels.get("com.docker.compose.project", "")),
             "service": str(labels.get("com.docker.compose.service", "")),
         }
-    except docker.errors.DockerException as exc:
+    except errors as exc:
         raise DockerAdapterError(f"cannot read {name!r}: {exc}") from exc
     finally:
         client.close()
@@ -355,20 +358,24 @@ def restart_target_container(name: str, compose_project: str, service: str,
     """
     import docker
 
-    client = docker.from_env()
+    errors = (docker.errors.DockerException, OSError)      # see target_container_state
+    try:
+        client = docker.from_env()
+    except errors as exc:
+        raise DockerAdapterError(f"cannot reach Docker to restart {name!r}: {exc}") from exc
     try:
         try:
             c = client.containers.get(name)
-        except docker.errors.DockerException as exc:
+        except errors as exc:
             raise DockerAdapterError(f"restart of {name!r} failed: {exc}") from exc
-        restart_resolved(c, name, compose_project, service, instance_id, timeout_s,
-                         docker.errors.DockerException)
+        restart_resolved(c, name, compose_project, service, instance_id, timeout_s, errors)
     finally:
         client.close()
 
 
 def restart_resolved(c: Any, name: str, compose_project: str, service: str,
-                     instance_id: str, timeout_s: int, docker_error: type[Exception]) -> None:
+                     instance_id: str, timeout_s: int,
+                     docker_error: type[Exception] | tuple[type[Exception], ...]) -> None:
     """The mutation itself, on a container already resolved. Separate so its
     error handling is testable without the SDK (rule 14).
 

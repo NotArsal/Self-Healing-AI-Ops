@@ -116,14 +116,78 @@ HEALTHY_EXPECTATION: dict[str, str] = {
     "chat_error_ratio": "< 0.05 (measured healthy 0.0)",
 }
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\r")
+
 # Log lines worth showing. Anything matching USER_CONTENT is dropped first.
 LOG_SIGNAL = re.compile(
     r"Reranked|kept \d+ chunks|Cannot connect|timed out|Error|ERROR|Traceback"
     r"|expansion queries|Failed",
 )
-USER_CONTENT = re.compile(
-    r"Received chat question|Generated Queries for expansion|answer=|question=",
+# These open an entry that quotes a question, and a question may contain line
+# breaks: all that follows, up to the next entry, may still be the question.
+USER_ENTRY = re.compile(
+    r"Received chat question|Failed to answer question|Generated Queries for expansion",
 )
+USER_CONTENT = re.compile(USER_ENTRY.pattern + r"|answer=|question=")
+# How an entry begins in simple-rag's own log, the one that quotes questions.
+# Exact, uvicorn's padding included: "ERROR: ..." may be part of a question. So
+# may a traceback, which begins no entry. A question that quotes a whole line in
+# exactly this form still ends the dropping: only the target could prevent that.
+RAG_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \[[A-Z]+\] |INFO: {5}\S|ERROR: {4}\S"
+    r"|WARNING: {2}\S",
+)
+# The entry that quotes a question and then adds the target's own traceback.
+FAILED_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \[ERROR\] \S+ Failed to answer question ",
+)
+TRACEBACK = "Traceback (most recent call last)"
+# What Python writes between the tracebacks of one chained error.
+CHAINED = {
+    "During handling of the above exception, another exception occurred:",
+    "The above exception was the direct cause of the following exception:",
+}
+# How an entry begins in any target's log.
+LOG_ENTRY = re.compile(
+    r"\d{4}-\d\d-\d\d[ T]\d\d:|(?:DEBUG|INFO|WARNING|ERROR|CRITICAL):\s",
+)
+# Extra lines read before the wanted ones, to know what the first of those are.
+# Many, because a question may be a pasted log.
+LOG_CONTEXT = 2000
+
+
+def _log_lines(container: str, tail: int) -> list[str]:
+    """The last `tail` lines, without the users' words (`AGENTS.md` rule 12)."""
+    raw = docker_adapter.container_logs(container, tail=tail + LOG_CONTEXT)
+    lines = [_ANSI.sub("", line) for line in raw.splitlines()]
+    # A full window may begin inside a question. In a log with no entry this
+    # recognises, nothing would ever end the dropping, so it does not start.
+    dropping = len(lines) >= tail + LOG_CONTEXT and any(map(LOG_ENTRY.match, lines))
+    ends = LOG_ENTRY
+    failed = False
+    # The latest traceback of a failed question's entry. The question may hold
+    # one too, but the target's own comes after it: the last one is the
+    # target's, and which one is last is known when the next entry begins. A
+    # traceback after a question with no entry between them stays out as well,
+    # though a crash at start-up would look the same: they cannot be told apart.
+    error: list[str] | None = None
+    before = ""
+    out: list[str] = []
+    for n, line in enumerate(lines, start=1):
+        if ends.match(line):
+            out += error or []
+            dropping, failed, error = False, bool(FAILED_ENTRY.match(line)), None
+        if USER_ENTRY.search(line):
+            dropping, ends = True, RAG_ENTRY
+        if failed and line.startswith(TRACEBACK) and before not in CHAINED:
+            error = []
+        before = line.strip() or before
+        if n > len(lines) - tail and not USER_CONTENT.search(line):
+            if not dropping:
+                out.append(line)
+            elif error is not None:
+                error.append(line)
+    return out
 
 
 @dataclass
@@ -212,16 +276,8 @@ def _recent_logs(container: str, tail: int = 60, keep: int = 10) -> list[str]:
     # the SDK is imported in one module so the socket has one place to audit.
     # `container_logs` keeps the same contract - it returns "" rather than
     # raising, because a thin evidence frame beats a failed diagnosis.
-    raw = docker_adapter.container_logs(container, tail=tail)
-    if not raw:
-        return []
-
-    out: list[str] = []
-    for line in raw.splitlines():
-        if USER_CONTENT.search(line):
-            continue           # user data never reaches the prompt
-        if LOG_SIGNAL.search(line):
-            out.append(line.strip()[:220])
+    out = [line.strip()[:220] for line in _log_lines(container, tail)
+           if LOG_SIGNAL.search(line)]
     return out[-keep:]
 
 
@@ -230,7 +286,6 @@ def _recent_logs(container: str, tail: int = 60, keep: int = 10) -> list[str]:
 LOG_NOISE = re.compile(
     r"GET /metrics|GET /healthz|/v1/admin/config|Batches:|^\s*$",
 )
-_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\r")
 
 
 def target_log_lines(container: str = "rag_backend", tail: int = 300) -> list[str]:
@@ -241,13 +296,8 @@ def target_log_lines(container: str = "rag_backend", tail: int = 300) -> list[st
     (`AGENTS.md` rule 12). Unlike the evidence, every other line is kept:
     an operator reading the log wants context, not just the signal lines.
     """
-    raw = docker_adapter.container_logs(container, tail=tail)
-    out = []
-    for line in raw.splitlines():
-        line = _ANSI.sub("", line).strip()
-        if USER_CONTENT.search(line) or LOG_NOISE.search(line):
-            continue
-        out.append(line[:300])
+    out = [line.strip()[:300] for line in _log_lines(container, tail)
+           if not LOG_NOISE.search(line)]
     out.reverse()
     return out
 

@@ -658,6 +658,12 @@ def one_incident(
             fault.revert()
         except Exception as exc:
             run.dropped.append(f"{fault_class}#{incident}: REVERT FAILED: {exc}")
+            # Going on would measure this leftover together with the next
+            # injection, and still mark the artifact complete.
+            raise SystemExit(
+                f"ABORTING: {fault_class} could not be reverted ({exc}) and may "
+                f"STILL BE ACTIVE on the target. The artifact stays marked "
+                f"incomplete.") from exc
 
 
 def main() -> int:
@@ -764,7 +770,8 @@ def main() -> int:
             f"REFUSING: {', '.join(dirty)} already active on the target. "
             f"Nothing has been injected. A killed run cannot revert itself, "
             f"so this is most likely a leftover - `inject.py revert --all` "
-            f"clears it.")
+            f"clears it, except F07: restore its prompt from the newest file "
+            f"in harness/baselines/.")
 
     # BEFORE ANY INJECTION. The first smoke run injected F08, then found the
     # model unreachable, then reverted - burning an injection to learn

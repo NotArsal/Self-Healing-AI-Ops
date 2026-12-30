@@ -22,11 +22,16 @@ ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
-COPY pyproject.toml ./
-RUN uv pip install --system --no-cache .
+# From uv.lock, so the image runs the versions the tests ran. Resolving
+# pyproject.toml here installed whatever was newest on the day of the build.
+COPY pyproject.toml uv.lock ./
+RUN uv export -q --frozen --no-dev --no-emit-project -o /tmp/requirements.txt \
+    && uv pip install --system --no-cache -r /tmp/requirements.txt
 
 COPY kavach ./kavach
 
 EXPOSE 8000
 
-CMD ["uvicorn", "kavach.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The live feed is a socket that never ends by itself, so without a limit a stop
+# waited for every open console until Docker killed the process.
+CMD ["uvicorn", "kavach.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5"]

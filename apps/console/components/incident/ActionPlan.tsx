@@ -131,11 +131,9 @@ export function ActionPlan({
   awaitingApproval?: boolean;
 }) {
   const isDenied = decision?.verdict === "DENY";
-  const isParked =
-    !isDenied &&
-    (status === "AWAITING_APPROVAL" ||
-      awaitingApproval ||
-      (decision?.verdict === "REQUIRE_APPROVAL" && !action?.executed));
+  // The status, not the verdict: a rejected or approved plan keeps its
+  // REQUIRE_APPROVAL verdict for ever and is no longer waiting for anyone.
+  const isParked = !isDenied && (status === "AWAITING_APPROVAL" || awaitingApproval);
 
   if (!action) {
     const proposalName = plannedAction ?? (decision?.action || "");

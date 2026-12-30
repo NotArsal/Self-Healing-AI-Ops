@@ -16,6 +16,7 @@ derived from an injection:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -35,6 +36,21 @@ def refuse_undeclared(classes: list[str], declared: list[str] | None) -> None:
         raise SystemExit(
             f"refused: {', '.join(bad)} not declared by the target "
             f"(kavach.yaml faults: {', '.join(declared)})")
+
+
+def run_all_steps(*steps: Callable[[], object]) -> str:
+    """Run every restore step even when an earlier one fails; return the failures.
+
+    In one shared `try`, a failed revert skipped the steps after it, so the
+    backup listener stayed down.
+    """
+    failed = []
+    for step in steps:
+        try:
+            step()
+        except Exception as exc:
+            failed.append(f"{type(exc).__name__}: {exc}")
+    return "; ".join(failed)
 
 
 @dataclass
@@ -75,6 +91,14 @@ class Fault(ABC):
     @abstractmethod
     def is_active(self) -> bool:
         """True when the fault is currently applied."""
+
+    def _refuse_if_active(self) -> None:
+        """A pre-state read while the fault is live IS the fault, and `revert()`
+        would then restore it. F01 and F02 have their own stricter check."""
+        if self.is_active():
+            raise RuntimeError(
+                f"{self.fault_class} is already injected, so there is no healthy "
+                f"pre-state to capture. Revert the previous injection first.")
 
     def _stamp_injected(self) -> None:
         self.record.injected_at = datetime.now(UTC).isoformat(timespec="seconds")

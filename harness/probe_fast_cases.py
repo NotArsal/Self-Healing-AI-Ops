@@ -13,7 +13,7 @@ case may opt out of the sources check with `require_sources: false`, as in
 (every case once per round) so a slow period hits all cases alike.
 
     python harness/probe_fast_cases.py CANDIDATES.yaml --runs 20 \
-        --target http://localhost:8000 --out harness/reports/agent-zero-probe.json
+        --target http://127.0.0.1:8000 --out harness/reports/agent-zero-probe.json
 """
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("candidates")
     p.add_argument("--runs", type=int, default=20)
-    p.add_argument("--target", default="http://localhost:8000")
+    p.add_argument("--target", default="http://127.0.0.1:8000")
     p.add_argument("--timeout", type=float, default=240.0)
     p.add_argument("--out", required=True)
     # 19 of 20 is ADR 0037's step-0 bar. A stricter rule (the fv-01

@@ -33,7 +33,7 @@ PYTEST_ARGS ?=
 
 .DEFAULT_GOAL := help
 .PHONY: postmortem help setup up down ps logs dev-api dev-console lint format types test offline \
-        socket-test test-integration check migrate migration gen-client \
+        socket-test check gen-client \
         target target-up target-down onboard inject scenario bench
 
 help:
@@ -60,7 +60,8 @@ help:
 	@echo   diagnoses         freeze the in-memory diagnoses to an artifact
 	@echo.
 	@echo   target T=name     point Kavach at simple-rag, lightrag or fabric
-	@echo   target-up         start the system under management (P1)
+	@echo   target-up         start simple-rag, the default target
+	@echo   target-down       stop it
 
 # --- Setup -------------------------------------------------------------------
 
@@ -96,16 +97,13 @@ target:
 	$(UV) run python ../../harness/switch_target.py $(T)
 	$(COMPOSE) up -d api
 
+# simple-rag only: a SEPARATE compose project in its own repository beside
+# this one. LightRAG and Fabric publish the same port and are started by hand.
 target-up:
-	@echo Not implemented until P1.
-	@echo The target is a SEPARATE compose project in its own repository:
-	@echo   cd D:\Vit\Academics Sem-5\EDI\Target_RAG-App
-	@echo   docker compose up -d
-	@exit 1
+	cd ../Target_RAG-App && docker compose up -d
 
 target-down:
-	@echo Not implemented until P1.
-	@exit 1
+	cd ../Target_RAG-App && docker compose down
 
 # --- Development -------------------------------------------------------------
 
@@ -191,7 +189,7 @@ offline:
 
 # The metrics table from PRD section 10, over repeated live injections.
 # PACED, NOT FAST: permit() allows five incident starts an hour and an
-# approved heal costs two, so a full run is hours of mostly waiting. That is
+# approved heal costs one, so a full run is hours of mostly waiting. That is
 # deliberate - the alternative was restarting the API between repetitions to
 # clear the in-memory counter, which would have measured a system that does
 # not exist. ARGS="--reps 1 --classes F08" for a smoke test.

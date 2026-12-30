@@ -66,6 +66,7 @@ from kavach.detection.base import (
     Readings,
     Signals,
     Verdict,
+    fast_set_symptom,
 )
 
 __all__ = [
@@ -253,7 +254,7 @@ def evaluate(
         f"instruction the model follows, and the captured text is recorded, "
         f"so the repair is a rollback to it"
     )
-    reasons.append("the fast set confirms the user-visible symptom")
+    reasons.append(fast_set_symptom(fast_set_pass_rate))
     return Detection(
         verdict=Verdict.FAULT,
         fault_class=FAULT_CLASS,

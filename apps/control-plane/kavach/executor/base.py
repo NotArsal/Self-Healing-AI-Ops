@@ -62,7 +62,11 @@ class Action(Protocol):
         """Perform the mutation. Must have been prepared first."""
 
     def invert(self, client: TargetClient) -> None:
-        """Apply the recorded inverse. Deterministic data, never a model call."""
+        """Apply the recorded inverse. Deterministic data, never a model call.
+
+        Raises, and writes nothing, when the target holds neither the pre-state
+        nor what this action wrote: that is somebody else's change (ADR 0046).
+        """
 
     def verify_applied(self, client: TargetClient) -> tuple[bool, str]:
         """Did the requested state actually take effect?"""

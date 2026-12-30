@@ -78,6 +78,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
+from harness.faults.base import run_all_steps  # noqa: E402
 from harness.faults.f01_endpoint_outage import (  # noqa: E402
     BACKUP,
     F01EndpointOutage,
@@ -87,6 +88,7 @@ from harness.kavach_baseline import (  # noqa: E402
     api,
     corpus,
     drain,
+    limiter_refusal,
     rca_model,
     wait_terminal,
     warm_up_f01,
@@ -148,7 +150,7 @@ class Act:
     limiter: bool = False
 
     def note(self, inc: dict[str, Any]) -> None:
-        if "blast_radius" in str(inc.get("escalation_reason") or ""):
+        if limiter_refusal(inc):
             self.limiter = True
 
 
@@ -187,6 +189,7 @@ def act1_autonomous(client: TargetClient) -> Act:
             a.detail = f"loop/run {code}"
             return a
         inc = wait_terminal(str(started["incident_id"]))
+        a.note(inc)
         verdict = (inc.get("decision") or {}).get("verdict")
         a.passed = (inc.get("status") == "RESOLVED"
                     and verdict == "ALLOW_AUTO")
@@ -196,11 +199,12 @@ def act1_autonomous(client: TargetClient) -> Act:
     except Exception as exc:
         a.detail = f"{type(exc).__name__}: {exc}"
     finally:
-        try:
-            fault.revert()
-            client.apply_settings({"llm_base_url": pre})
-        except Exception as exc:
-            a.detail += f" | restore failed: {exc}"
+        failed = run_all_steps(
+            fault.revert,
+            lambda: client.apply_settings({"llm_base_url": pre}))
+        if failed:
+            a.passed = False        # the next act would start from this leftover
+            a.detail += f" | restore failed: {failed}"
         set_mode("APPROVAL")
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -224,8 +228,8 @@ def act2_approval(client: TargetClient) -> Act:
         a.note(parked)
         if parked.get("status") != "AWAITING_APPROVAL":
             a.detail = (f"did not park: {parked.get('status')}"
-                        + ("  <-- THE BLAST-RADIUS LIMITER, not this act. "
-                           "Wait for the hour to slide and rehearse again."
+                        + ("  <-- ONE OF permit()'S RATE LIMITS, not this act. "
+                           "Wait an hour and rehearse again."
                            if a.limiter else ""))
             return a
         say(f"    parked: {parked.get('fault_class')} -> "
@@ -248,6 +252,7 @@ def act2_approval(client: TargetClient) -> Act:
         try:
             fault.revert()
         except Exception as exc:
+            a.passed = False
             a.detail += f" | revert failed: {exc}"
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -269,6 +274,7 @@ def act3_rollback(client: TargetClient) -> Act:
             a.detail = f"loop/run {code}"
             return a
         inc = wait_terminal(str(started["incident_id"]))
+        a.note(inc)
         unwind = inc.get("unwind") or {}
         after = str(client.settings()["llm_base_url"])
         a.passed = (inc.get("status") == "ESCALATED"
@@ -280,12 +286,13 @@ def act3_rollback(client: TargetClient) -> Act:
     except Exception as exc:
         a.detail = f"{type(exc).__name__}: {exc}"
     finally:
-        try:
-            fault.revert()
-            proxy(BACKUP, True)
-            client.apply_settings({"llm_base_url": pre})
-        except Exception as exc:
-            a.detail += f" | restore failed: {exc}"
+        failed = run_all_steps(
+            fault.revert,
+            lambda: proxy(BACKUP, True),
+            lambda: client.apply_settings({"llm_base_url": pre}))
+        if failed:
+            a.passed = False        # the next act would start from this leftover
+            a.detail += f" | restore failed: {failed}"
         set_mode("APPROVAL")
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -339,6 +346,7 @@ def act4_unknown(client: TargetClient) -> Act:
                     if corpus() == EXPECTED_CORPUS:
                         break
             except Exception as exc:
+                a.passed = False
                 a.detail += f" | database restore failed: {exc}"
         a.seconds = round(time.time() - t0, 1)
     return a
@@ -377,6 +385,14 @@ def main() -> int:
     if isinstance(mode, dict):
         start_mode = str(mode.get("mode"))
     say(f"  mode at start      {start_mode} (restored at the end)")
+    if start_mode == "AUTONOMOUS":
+        # Acts 1 and 3 set it and put it back in a `finally`, which a killed
+        # run never reaches. Restoring it "as found" would keep it that way.
+        say("  REFUSING: the API is already in AUTONOMOUS, most likely left there")
+        say("  by a run that was killed. LOW repairs would run with nobody asked,")
+        say("  and this script would put that mode back at the end. Set APPROVAL")
+        say("  in the console, then start again.")
+        return 1
     live = corpus()
     say(f"  corpus             {live}")
     if live != EXPECTED_CORPUS:
@@ -452,7 +468,10 @@ def main() -> int:
             acts.append(act4_unknown(client))
             say(f"    {acts[-1].detail}")
     finally:
-        set_mode(start_mode)
+        mode_back = set_mode(start_mode) == start_mode
+        if not mode_back:
+            say(f"  WARNING: the mode was NOT put back to {start_mode}. Check it "
+                f"in the console: it may still be AUTONOMOUS.")
 
     say("")
     say("=" * 78)
@@ -465,13 +484,13 @@ def main() -> int:
             say(f"        {a.detail}")
     if any(a.limiter for a in acts):
         say("")
-        say("  One or more acts were stopped by permit()'s blast radius, not")
-        say("  by a defect. Five incidents an hour; an approved heal")
-        say("  costs one. Leave an hour between rehearsals.")
+        say("  One or more acts were stopped by one of permit()'s rate limits,")
+        say("  not by a defect: five repairs an hour, or three of one fault in")
+        say("  30 minutes. Leave an hour between rehearsals.")
     post = corpus()
     healthy = client.is_healthy()
     say(f"  corpus {live} -> {post}   target healthy: {healthy}")
-    good = all(a.passed for a in acts) and post == live and healthy
+    good = all(a.passed for a in acts) and post == live and healthy and mode_back
     say("")
     say(f"  {args.name}: {'CLEAN' if good else 'NOT CLEAN'}")
     if good:

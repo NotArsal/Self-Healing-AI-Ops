@@ -24,10 +24,10 @@ Three properties this module is built around:
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import statistics
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -199,11 +199,16 @@ def _promql(prometheus_url: str, expr: str, timeout: float = 10.0,
            f"?query={urllib.parse.quote(expr)}")
     try:
         payload = _get_json(url, timeout)
-    except (urllib.error.URLError, TimeoutError):
+    except (OSError, ValueError, http.client.HTTPException):
+        # Not only URLError: urllib wraps errors from sending the request, but
+        # a connection dropped before the answer, or a body that is not JSON,
+        # comes out as itself. After a repair that skipped the undo (ADR 0046).
+        return None
+    if not isinstance(payload, dict):
         return None
     if payload.get("status") != "success":
         return None
-    result = payload.get("data", {}).get("result", [])
+    result = (payload.get("data") or {}).get("result")
     if not result:
         return None
     try:
@@ -314,8 +319,8 @@ def capture(
     target_path: str | Path,
     prometheus_url: str,
     kavach_root: str | Path,
-    chat_url: str = "http://localhost:8000/v1/chat",
-    admin_url: str = "http://localhost:8000/v1/admin/config",
+    chat_url: str = "http://127.0.0.1:8000/v1/chat",
+    admin_url: str = "http://127.0.0.1:8000/v1/admin/config",
     admin_token: str = "",
     promql_project: str = "",
 ) -> Baseline:
@@ -338,10 +343,13 @@ def capture(
         cfg = _get_json(admin_url, 15.0, headers)
         bl.config_hash = cfg.get("config_hash", "")
         bl.prompt_version = cfg.get("prompt_version", {})
-        bl.settings = cfg.get("settings", {})
+        bl.settings = dict(cfg.get("settings") or {})
         bl.rerank_threshold = bl.settings.get("rerank_threshold")
     except Exception as exc:
         bl.problems.append(f"could not read target config: {exc}")
+    if not bl.settings:
+        bl.problems.append("no settings were captured, so no later repair could be "
+                           "compared with the known-good (ADR 0044)")
 
     # Prompt text, from disk. `rollback_prompt`'s inverse is a recorded value
     # like every other inverse in this system, and for prompts the recorded
@@ -434,7 +442,8 @@ def capture(
     if breached:
         bl.problems.append(f"SLOs already breaching at capture: {breached}")
 
-    bl.healthy = _healthy(all_passed, bl.slo_satisfied, corpus_before, corpus_after)
+    bl.healthy = bool(bl.settings) and _healthy(
+        all_passed, bl.slo_satisfied, corpus_before, corpus_after)
     return bl
 
 

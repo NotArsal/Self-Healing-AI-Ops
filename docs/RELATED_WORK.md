@@ -588,9 +588,10 @@ For the abstract or introduction:
 > at independently by several 2025–26 systems. Kavach implements that pattern on
 > a deliberately small scope: four fault classes injected into a separate,
 > pre-existing RAG application, diagnosed by a 7B local model behind a gate with
-> a bounded blast radius and a mandatory inverse per action. Its contribution is
-> not the architecture but the measurement: 80 real injections with 0 false
-> heals and every refusal accounted for; a reproducible single-cell defect in
+> a bounded blast radius and an inverse for every action except a container
+> restart, which always needs a human. Its contribution is
+> not the architecture but the measurement: 80 real single-fault injections with
+> 0 false heals and every refusal accounted for; a reproducible single-cell defect in
 > the model's class-to-name mapping that survived a full machine rebuild; two
 > self-reported reliability channels measured and shown to carry no separating
 > signal; and a controlled demonstration that stale evidence from a finished

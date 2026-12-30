@@ -115,7 +115,11 @@ def evaluate(
     # it is also the shape of a target that has drifted out of its baseline.
     recent = incidents[:3]
     if len(recent) == 3 and all(
-        i.status is IncidentStatus.ESCALATED for i in recent
+        i.status is IncidentStatus.ESCALATED
+        # A plan that was offered and then closed is not one Kavach declined.
+        # Every such close, and no other escalation, says so in its outcome.
+        and not i.outcome.startswith("not executed")
+        for i in recent
     ):
         found.append(Alert(
             id="escalation_streak",

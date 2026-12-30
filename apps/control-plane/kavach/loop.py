@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from kavach.audit.log import AuditLog
+from kavach.config import MODE_ORDER, Mode
 from kavach.detection import base as det
 from kavach.detection import catalogue as detector_catalogue  # noqa: F401
 from kavach.executor import catalogue, endpoint_switch  # noqa: F401 - registers the catalogue
@@ -234,11 +235,9 @@ class Incident:
         the substitution ADR 0014 exists about.
 
         A restored incident is READ-ONLY in practice, and not by politeness:
-        `approve()` and `reject()` gate on `self._awaiting`, which lives in
-        memory and is never repopulated from the store. An incident that was
-        awaiting approval before a restart cannot be approved after one - it
-        can only be read. That is the correct behaviour, because the plan it
-        was parked with was derived from a world that has since moved.
+        `approve()` and `reject()` gate on `LoopRunner._awaiting`, which only
+        the startup settle fills again, from rows that still hold their whole
+        plan (ADR 0028 amendment). Reading a row here never makes it approvable.
         """
         known = {f.name for f in fields(cls)}
         kwargs = {k: v for k, v in d.items() if k in known}
@@ -395,7 +394,7 @@ def settings_match_baseline(client: Any, baseline: dict[str, Any] | None,
     known_good.update(requested)
     try:
         live = client.settings()
-    except TargetError as exc:
+    except Exception as exc:
         return False, f"the settings could not be read back to compare them: {exc}"
     wrong = [
         f"{key} is {live[key]!r}, known-good {good!r}"
@@ -408,6 +407,32 @@ def settings_match_baseline(client: Any, baseline: dict[str, Any] | None,
                        + "; ".join(wrong) + ". Restore them by hand, or capture a new "
                        "baseline if the difference is deliberate")
     return True, "every captured setting the target reports is at its known-good value"
+
+
+def _checked(check: Callable[[TargetClient], tuple[bool, str]],
+             client: TargetClient) -> tuple[bool, str]:
+    """Run one check of a target that may have been written to.
+
+    A check that raises has not passed. Letting the error out instead skipped
+    the undo and lost the record of a change already made (ADR 0046).
+    """
+    try:
+        return check(client)
+    except Exception as exc:
+        return False, f"could not be checked: {type(exc).__name__}: {exc}"
+
+
+def _append_after(audit: AuditLog | None, event: str, **fields: Any) -> str:
+    """Audit something that has already happened. Returns "" or, if the row
+    could not be written, the words that say so: the incident then carries the
+    fact, because raising here would lose both."""
+    if audit is None:
+        return ""
+    try:
+        audit.append(event, **fields)
+    except OSError as exc:
+        return f"; writing its {event} audit row failed: {exc}"
+    return ""
 
 
 def run_once(
@@ -430,6 +455,7 @@ def run_once(
     application_service: str = "backend",
     llm_latency_slo_s: float | None = None,
     runbook: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
+    current_mode: Callable[[], Mode] | None = None,
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -444,6 +470,10 @@ def run_once(
     Omitted, the loop runs with the P2/P3 posture: one known action, invoked
     explicitly, which is what it did before the gate existed. `audit` records
     the decision and the outcome to the hash-chained log.
+
+    `policy.mode` is the mode when the run started. `current_mode` reads it as
+    it is now, and the stricter of the two applies: at the gate, and once more
+    just before the write (ADR 0046). It can stop a run, never loosen one.
 
     `approved` is the plan a human approved (ADR 0025). It re-detects and
     re-prepares from scratch — the world may have moved — and the approval
@@ -775,7 +805,7 @@ def run_once(
         action: Action = registry.build(
             inc.planned_action, inc.incident_id, client, target_value
         )
-    except ActionError as exc:
+    except (ActionError, TargetError, OSError) as exc:
         _notify(on_event, "repair", "failed", f"action could not be prepared: {exc}")
         transition(inc, IncidentStatus.ESCALATED)
         inc.escalation_reason = f"action could not be prepared: {exc}"
@@ -784,6 +814,9 @@ def run_once(
 
     # --- GATE: permit() decides. The loop proposes, it does not authorise.
     if safety is not None and policy is not None:
+        if current_mode is not None:
+            policy = replace(policy, mode=min(policy.mode, current_mode(),
+                                              key=MODE_ORDER.index))
         diagnosis = (inc.rca.get("diagnosis") or {}) if inc.rca else {}
         # ADR 0025: the approval covers the plan the human saw and no other.
         approved_from = approved.incident_id if approved else ""
@@ -913,11 +946,21 @@ def run_once(
                               fault_class=inc.fault_class or "")
             )
 
+    def check_mode() -> None:
+        """Raise if a person has chosen a stricter mode since the gate."""
+        if policy is not None and current_mode is not None:
+            now = current_mode()
+            if MODE_ORDER.index(now) < MODE_ORDER.index(policy.mode):
+                raise ActionError(f"the mode was changed to {now} before the "
+                                  f"write, so nothing was written")
+
     # --- EXECUTE: one writer, inverse on the stack BEFORE the mutation.
     stack = UndoStack(inc.incident_id)
+    attempted = False
     lock_project = policy.name if policy else project
     try:
         with writer_lock.hold(lock_project, inc.incident_id):
+            check_mode()
             stack.push(action)
             if audit:
                 # The payload ALREADY carries incident_id and action - the
@@ -926,6 +969,14 @@ def run_once(
                 # TypeError, and it went unnoticed because nothing reached this
                 # line until permit() first returned ALLOW_AUTO.
                 audit.append("execute_start", **action.to_dict())
+            # Again: the mode may have changed while that row was written.
+            try:
+                check_mode()
+            except ActionError as exc:
+                raise ActionError(str(exc) + _append_after(
+                    audit, "execute_cancelled", incident_id=inc.incident_id,
+                    action=action.name, detail=str(exc))) from exc
+            attempted = True
             action.execute(client)
     except LockBusyError as exc:
         _notify(on_event, "repair", "failed", str(exc))
@@ -934,11 +985,36 @@ def run_once(
         inc.outcome = "escalated without acting; another writer holds the target"
         inc.corpus_after = inc.corpus_before
         return inc
-    except ActionError as exc:
+    except Exception as exc:
         _notify(on_event, "repair", "failed", f"action failed: {exc}")
         transition(inc, IncidentStatus.ESCALATED)
         inc.escalation_reason = f"action failed: {exc}"
-        if getattr(action, "mutated", False):
+        # A write that timed out may have landed, and one of several files may
+        # have been written. Only the target knows, so it is asked: "left as
+        # found" is said when that is true, and otherwise the undo runs. An
+        # action with no inverse says it itself, with `mutated`, below.
+        #
+        # Never when nothing can have landed: before the write was tried, or
+        # when the target answered it with a 4xx. A difference is then somebody
+        # else's change, and an "undo" would overwrite it.
+        refused = 400 <= (getattr(exc.__cause__, "status", None) or 0) < 500
+        if (attempted and not refused and getattr(action, "inverse_settings", None)
+                and not _checked(action.verify_restored, client)[0]):
+            charge_limits()
+            inc.action = action.to_dict()
+            inc.escalation_reason += _append_after(
+                audit, "execute_partial", **action.to_dict())
+            report = stack.unwind(client)
+            inc.unwind = report.to_dict()
+            inc.escalation_reason += _append_after(
+                audit, "unwind", incident_id=inc.incident_id, **report.to_dict())
+            inc.outcome = (
+                f"NOT resolved - {action.name} failed and may have changed the "
+                f"target; prior state "
+                + ("restored and verified" if report.clean else
+                   "NOT confirmed, check the target: " + "; ".join(report.failures)))
+            _notify(on_event, "rollback", "ok" if report.clean else "failed", inc.outcome)
+        elif getattr(action, "mutated", False):
             # The action changed the target before it failed (a restart that
             # unpaused, then failed): keep its record and say so, never
             # "left as found" (review of PR 9). It reached the target, so it
@@ -946,12 +1022,8 @@ def run_once(
             # before any request does not.
             charge_limits()
             inc.action = action.to_dict()
-            if audit:
-                try:
-                    audit.append("execute_partial", **action.to_dict())
-                except OSError as audit_exc:
-                    inc.escalation_reason += (f"; writing its execute_partial "
-                                              f"audit row failed: {audit_exc}")
+            inc.escalation_reason += _append_after(
+                audit, "execute_partial", **action.to_dict())
             inc.outcome = (f"escalated; the target WAS changed before {action.name} "
                            f"failed and was not verified; inspect "
                            f"{getattr(action, 'container', inc.service)} and the "
@@ -962,25 +1034,11 @@ def run_once(
 
     charge_limits()
     inc.action = action.to_dict()
-    if audit:
-        try:
-            audit.append("execute_done", **action.to_dict())
-        except OSError as exc:
-            # The action DID run. An exception here used to reach the runner,
-            # which saved a generic escalation without the action record, so
-            # an operator could not tell a completed restart from an
-            # interrupted one (review of PR 9). Keep the record and say so.
-            _notify(on_event, "repair", "failed",
-                    f"{action.name} executed but its audit row could not be written: {exc}")
-            transition(inc, IncidentStatus.ESCALATED)
-            inc.escalation_reason = (f"{action.name} executed; writing its execute_done "
-                                     f"audit row failed: {exc}")
-            inc.outcome = (f"escalated; the target WAS changed by {action.name} and not "
-                           f"verified; check it and the services that depend on it "
-                           f"before acting again")
-            return inc
+    # The action DID run, so it is verified, and undone if it did not work, even
+    # when this row cannot be written. Such a run never ends RESOLVED: see below.
+    unrecorded = _append_after(audit, "execute_done", **action.to_dict())
     _notify(on_event, "repair", "ok",
-            f"{action.name} executed; inverse recorded and on the undo stack")
+            f"{action.name} executed; inverse recorded and on the undo stack{unrecorded}")
 
     # --- VERIFY: the approved fast path only. Never the 40-case evaluator.
     _notify(on_event, "verify", "started",
@@ -988,16 +1046,21 @@ def run_once(
     settle = float(getattr(action, "settle_timeout_s", 0) or 0)
     if settle:
         ok = wait_healthy(client, settle)
-        _notify(on_event, "verify", "ok" if ok else "failed",
+        # "info", not "ok": the questions below are still to come.
+        _notify(on_event, "verify", "info" if ok else "failed",
                 f"waited for the target to report healthy after {action.name}: "
                 + ("healthy" if ok else f"still not healthy after {settle:.0f}s"))
-    post_fast = fast.run(client, fast_set_path)
+    try:
+        post_fast = fast.run(client, fast_set_path)
+    except Exception as exc:
+        post_fast = fast.FastVerificationResult(
+            health_detail=f"could not be run: {type(exc).__name__}: {exc}")
     inc.verification = post_fast.to_dict()
     inc.corpus_after = _corpus(promql, prometheus_url)
     corpus_ref, corpus_ref_label = corpus_reference(inc.corpus_before, baseline)
 
-    applied_ok, applied_detail = action.verify_applied(client)
-    scope_ok, scope_detail = action.unchanged_elsewhere(client)
+    applied_ok, applied_detail = _checked(action.verify_applied, client)
+    scope_ok, scope_detail = _checked(action.unchanged_elsewhere, client)
     inc.verification["repair_applied"] = {"ok": applied_ok, "detail": applied_detail}
     inc.verification["scope_respected"] = {"ok": scope_ok, "detail": scope_detail}
 
@@ -1027,15 +1090,15 @@ def run_once(
                 f"verification failed; unwinding {stack.depth} action(s)")
         report = stack.unwind(client)
         inc.unwind = report.to_dict()
-        if audit:
-            audit.append("unwind", incident_id=inc.incident_id, **report.to_dict())
+        unaudited = _append_after(audit, "unwind", incident_id=inc.incident_id,
+                                  **report.to_dict())
         _notify(on_event, "rollback", "ok" if report.clean else "failed",
                 f"unwound {report.restored}/{report.attempted}, "
                 f"verified against the pre-state witness"
                 + ("" if report.clean else f"; FAILURES: {'; '.join(report.failures)}"))
 
         transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = "; ".join(problems)
+        inc.escalation_reason = "; ".join(problems) + unrecorded + unaudited
         inc.outcome = (
             "NOT resolved - repair executed, verification failed, prior state "
             + ("restored and verified" if report.clean
@@ -1052,14 +1115,21 @@ def run_once(
     if match is False:
         _notify(on_event, "verify", "failed", match_detail)
         transition(inc, IncidentStatus.ESCALATED)
-        inc.escalation_reason = match_detail
+        inc.escalation_reason = match_detail + unrecorded
         inc.outcome = (
             f"NOT resolved - {action.name} worked and was kept, but {match_detail}"
         )
-        if audit:
-            audit.append("not_resolved", incident_id=inc.incident_id,
-                         action=action.name, detail=match_detail,
-                         verification=inc.verification)
+        inc.escalation_reason += _append_after(
+            audit, "not_resolved", incident_id=inc.incident_id, action=action.name,
+            detail=match_detail, verification=inc.verification)
+        return inc
+
+    if unrecorded:
+        transition(inc, IncidentStatus.ESCALATED)
+        inc.escalation_reason = f"{action.name} executed{unrecorded}"
+        inc.outcome = (f"escalated; the target WAS changed by {action.name} and passed "
+                       f"verification, but the audit log does not record the change")
+        _notify(on_event, "verify", "failed", inc.outcome)
         return inc
 
     _notify(on_event, "verify", "ok",
@@ -1068,14 +1138,13 @@ def run_once(
             f"corpus unchanged; settings: {match_detail}")
     transition(inc, IncidentStatus.RESOLVED)
     inc.resolved_at = datetime.now(UTC).isoformat(timespec="seconds")
-    if audit:
-        audit.append("resolved", incident_id=inc.incident_id,
-                     action=action.name, verification=inc.verification)
+    unaudited = _append_after(audit, "resolved", incident_id=inc.incident_id,
+                              action=action.name, verification=inc.verification)
     record = action.to_dict()
     requested = record.get("requested_settings") or {}
     inverse = record.get("inverse_settings") or {}
     inc.outcome = (
         f"resolved: {action.name} applied {inverse} -> {requested}"
         if requested else f"resolved: {action.name} applied"
-    )
+    ) + unaudited
     return inc

@@ -57,8 +57,9 @@ class FakeStore(IncidentStore):
         return next((r for r in self.rows
                      if r.get("incident_id") == incident_id), None)
 
-    def save(self, record: dict[str, Any]) -> None:
+    def save(self, record: dict[str, Any]) -> bool:
         self.saved.append(record)
+        return True
 
     def available(self) -> bool:
         return True

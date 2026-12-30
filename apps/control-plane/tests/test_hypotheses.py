@@ -87,7 +87,7 @@ async def test_a_finished_run_writes_its_hypotheses(
 
     inc = await runner.start(use_rca=False)
     for _ in range(500):
-        if not runner._running:
+        if saved:       # the store write is the last thing a run does
             break
         await asyncio.sleep(0.01)
 

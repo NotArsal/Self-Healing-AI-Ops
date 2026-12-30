@@ -243,6 +243,7 @@ class F07PromptRegression(Fault):
     def inject(self) -> InjectionRecord:
         if not self.path.is_file():
             raise RuntimeError(f"no prompt file at {self.path}; cannot inject F07")
+        self._refuse_if_active()
 
         # Bytes, not `read_text`: that turns CRLF into LF, so a checkout with
         # CRLF line endings (Fabric on the Victus, 2026-12-08) hashed to

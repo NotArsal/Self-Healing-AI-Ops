@@ -642,9 +642,10 @@ class BackupClient:
     answered, so every result stays attributable.
 
     "Fails" means the primary raised `LlmError`: unreachable, timed out, rate
-    limited, or an unusable reply. A primary that answers - however wrong - is
-    never second-guessed here. Asking a second model because the first one
-    disagreed with the detector would be asking until something agrees, which
+    limited, or a reply that is empty or cut off, so not JSON. A primary that
+    answers - however wrong - is never second-guessed here. Asking a second
+    model because the first one disagreed with the detector would be asking
+    until something agrees, which
     turns the diagnosis into the detector's answer with extra steps.
     """
 
@@ -658,11 +659,16 @@ class BackupClient:
 
     def structured(self, system: str, user: str, schema: dict[str, Any],
                    temperature: float = 0.0) -> LlmResponse:
+        def ask(client: LlmClient) -> LlmResponse:
+            reply = client.structured(system, user, schema, temperature)
+            reply.parsed()          # raises LlmError on text that is not JSON
+            return reply
+
         try:
-            return self.primary.structured(system, user, schema, temperature)
+            return ask(self.primary)
         except LlmError as first:
             try:
-                return self.backup.structured(system, user, schema, temperature)
+                return ask(self.backup)
             except LlmError as second:
                 raise LlmError(f"primary failed: {first}; "
                                f"backup failed: {second}") from second

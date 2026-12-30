@@ -114,25 +114,25 @@ class UndoStack:
                 continue  # already unwound; never apply an inverse twice
             report.attempted += 1
             entry.unwound_at = datetime.now(UTC).isoformat(timespec="seconds")
+            raised = ""
             try:
                 entry.action.invert(client)
             except Exception as exc:
-                entry.unwind_ok = False
-                entry.unwind_detail = f"{type(exc).__name__}: {exc}"
-                report.failures.append(
-                    f"{entry.action.name}: inverse raised {entry.unwind_detail}"
-                )
-                report.entries.append(entry.to_dict())
-                continue
+                raised = f"inverse raised {type(exc).__name__}: {exc}; "
 
-            # Applying the inverse is not proof the prior state is back.
-            ok, detail = entry.action.verify_restored(client)
+            # Applying the inverse is not proof the prior state is back, and a
+            # lost reply is not proof that it is not: either way the target is
+            # asked. A check that could not run is not a check that passed.
+            try:
+                ok, detail = entry.action.verify_restored(client)
+            except Exception as exc:
+                ok, detail = False, f"could not be checked: {type(exc).__name__}: {exc}"
             entry.unwind_ok = ok
-            entry.unwind_detail = detail
+            entry.unwind_detail = raised + detail
             if ok:
                 report.restored += 1
             else:
-                report.failures.append(f"{entry.action.name}: {detail}")
+                report.failures.append(f"{entry.action.name}: {entry.unwind_detail}")
             report.entries.append(entry.to_dict())
 
         return report

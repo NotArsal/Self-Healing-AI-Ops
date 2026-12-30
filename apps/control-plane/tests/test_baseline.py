@@ -6,7 +6,11 @@ inherit the fault as normal, so the guards get the tests.
 """
 
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from kavach.onboarding import baseline as module
 from kavach.onboarding.baseline import Baseline, CaseMeasurement, compare
 
 
@@ -131,3 +135,33 @@ def test_baseline_scores_with_the_sets_own_markers(tmp_path: Path) -> None:
 
     refusal = _score(case, "The context does not contain ALLOW_AUTO.\n### References", 1.0, markers)
     assert not refusal.non_refusal and not refusal.passed
+
+
+@pytest.mark.parametrize(("reply", "healthy"), [
+    ({"settings": {"max_tokens": 0}}, True), ({}, False), ({"settings": None}, False),
+    (OSError("timed out"), False),
+])
+def test_a_capture_without_the_settings_is_not_healthy(
+    reply: Any, healthy: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every later repair is compared with these settings (ADR 0044). A newer
+    capture without them would be chosen first and switch that check off."""
+    from test_p5b import MANIFEST
+
+    from kavach.onboarding.manifest import Manifest
+
+    def config(*_a: Any) -> Any:
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(module, "load", lambda _p: Manifest.model_validate(MANIFEST))
+    monkeypatch.setattr(module, "_get_json", config)
+    monkeypatch.setattr(module, "_post_json", lambda *_a: {"answer": ""})
+    monkeypatch.setattr(module, "_score", lambda *_a: _case())
+    monkeypatch.setattr(module, "_promql", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr(module, "_corpus_fingerprint", lambda *_a: {"chunks": 1, "files": 1})
+    root = Path(__file__).parents[1]
+    bl = module.capture(tmp_path, "http://prom", root)
+    assert bl.healthy is healthy
+    assert healthy or any("settings" in p or "config" in p for p in bl.problems)

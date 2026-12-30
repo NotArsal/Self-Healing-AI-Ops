@@ -152,6 +152,21 @@ def test_only_an_escalated_incident_with_evidence_is_recorded(
     assert saved == []
 
 
+def test_an_episode_cannot_be_called_a_failure_while_its_runbook_is_active(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner, saved = _runner(tmp_path, monkeypatch, _escalated({"items": U1_DB_STOPPED}))
+    rb = {"id": 7, "incident_id": "INC-U1", "active": True}
+    monkeypatch.setattr(runner.store, "runbooks", lambda: [rb])
+    with pytest.raises(ValueError, match="runbook 7"):
+        runner.record_episode("INC-U1", "restarted db", worked=False, note="")
+    assert saved == []
+    runner.record_episode("INC-U1", "restarted db", worked=True, note="")
+    rb["active"] = False
+    runner.record_episode("INC-U1", "restarted db", worked=False, note="")
+    assert [e["worked"] for e in saved] == [True, False]
+
+
 # --- the route maps each refusal to its own status ---------------------------
 
 from fastapi import HTTPException  # noqa: E402
@@ -239,7 +254,8 @@ def test_the_rca_stage_shows_the_model_its_precedents(
 
     runner, _ = _runner(tmp_path, monkeypatch, None)
     monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
-        evidence=None, services=[], baseline=None, source_files=[]))
+        evidence=None, services=[], baseline=None, source_files=[],
+        confidence_threshold=0.75))
     monkeypatch.setattr(runner, "baseline", lambda: (0.35, "test"))
     monkeypatch.setattr(runner, "baseline_doc", lambda: {})
     monkeypatch.setattr(runner.store, "episodes", lambda: [

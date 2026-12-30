@@ -1,9 +1,10 @@
 """The A-Lock — writer exclusivity, `ARCHITECTURE.md` section 6.0.
 
-One writer per project. The executor takes it before any mutation and the
-rollback path takes the SAME lock, so execution and unwinding can never
-interleave: an unwind that ran while a second action was mid-write would
-restore a pre-state that no longer describes anything.
+One writer per project. The executor takes it before any mutation. The undo
+that may follow runs OUTSIDE this lock: what keeps a second run from writing
+between a repair and its undo is the runner's one-run-at-a-time slot, which
+covers the whole run. A script that calls `run_once` in its own process has
+neither, so nothing else may be healing while one runs.
 
 PROCESS-LOCAL, AND THAT IS A STATED LIMIT
 A threading lock holds for the life of one control plane. The real guarantee is
