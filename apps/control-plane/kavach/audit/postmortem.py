@@ -38,7 +38,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from kavach.audit.log import AuditLog
+from kavach.audit.log import AuditLog, ChainCheck
 
 # Stages in the order they happen, with the audit event that marks each.
 # Rows carry whatever the loop passed, so the renderer names the stage and
@@ -234,7 +234,9 @@ def render(
         add(f"- Unwind: {_fmt(d['unwind'].get('detail') or d['unwind'])}")
     before = d.get("corpus_before") or {}
     after = d.get("corpus_after") or {}
-    if before or after:
+    if bool(before) != bool(after):
+        add("- Corpus: read only once, so whether it changed was not measured")
+    elif before:
         same = before == after
         add(f"- Corpus unchanged: **{'yes' if same else 'NO'}** "
             f"({_fmt(before.get('chunks'))} → {_fmt(after.get('chunks'))} chunks)")
@@ -259,6 +261,23 @@ def render(
     add("*Written by Kavach from its own audit record. Every figure above was "
         "recorded during the incident; none was recomputed afterwards.*")
     return "\n".join(out)
+
+
+class _FetchedLog(AuditLog):
+    """The control plane's reply to `GET /audit`, which has already checked the
+    chain, in the shape `render` reads."""
+
+    def __init__(self, reply: dict[str, Any]) -> None:
+        self._rows = list(reply["rows"])
+        self._check = ChainCheck(rows=len(self._rows), intact=bool(reply["chain_intact"]),
+                                 broken_at=reply.get("broken_at"),
+                                 detail=str(reply.get("detail") or ""))
+
+    def rows(self, limit: int = 0) -> list[dict[str, Any]]:
+        return self._rows[-limit:] if limit else self._rows
+
+    def verify(self) -> ChainCheck:
+        return self._check
 
 
 def _main() -> int:
@@ -301,21 +320,13 @@ def _main() -> int:
     # The audit log is read through the API too. It lives inside the
     # container, and a renderer that needed a bind mount would work on the
     # developer's machine and nowhere else.
-    rows: list[dict[str, Any]] = []
+    log: AuditLog | None = None
     with contextlib.suppress(Exception):
-        rows = list(get("/audit").get("rows") or [])
+        # limit=0 is the whole log: the default is the newest 200 rows, which an
+        # older incident is not in.
+        log = _FetchedLog(get("/audit?limit=0"))
 
-    text = render(incident, audit=None)
-    if rows:
-        mine = [r for r in rows if r.get("incident_id") == iid]
-        timeline = ["| stage | at | detail |", "|---|---|---|"]
-        for r in mine:
-            detail = r.get("detail") or r.get("verdict") or r.get("status") or ""
-            timeline.append(f"| {_fmt(r.get('event'))} | {_fmt(r.get('at'))} "
-                            f"| {_fmt(detail)[:90]} |")
-        text = text.replace(
-            "| — | — | no audit rows for this incident |",
-            "\n".join(timeline[2:]) or "| — | — | none |")
+    text = render(incident, audit=log)
 
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8", newline="")

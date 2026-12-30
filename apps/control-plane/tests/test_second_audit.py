@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from pathlib import Path
@@ -11,12 +12,14 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 from test_park_race import stub
+from test_postmortem import an_incident
 from test_restart import LATER, a_runner, audit_at, parked_row
 from test_unsaved_results import finished, flaky
 
 from kavach import loop
 from kavach.api import alerts, routes, schemas
 from kavach.api.runner import LoopRunner
+from kavach.audit import postmortem
 from kavach.audit.log import AuditLog
 from kavach.config import Settings
 from kavach.db.store import IncidentStore
@@ -246,3 +249,44 @@ def test_plans_a_person_refused_are_not_an_escalation_streak() -> None:
 
     assert "escalation_streak" not in ids("not executed; the operator refused the plan")
     assert "escalation_streak" in ids("escalated; nothing was written")
+
+
+# --- the postmortem ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("after", [{}, None])
+def test_a_corpus_read_only_once_is_not_called_changed(after: Any) -> None:
+    md = postmortem.render(an_incident(corpus_after=after))
+    assert "Corpus unchanged" not in md and "not measured" in md
+
+
+def _run_postmortem(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                    audit: dict[str, Any]) -> tuple[str, list[str]]:
+    import io
+    import json
+    asked: list[str] = []
+
+    def urlopen(url: str, timeout: float = 0) -> io.BytesIO:
+        asked.append(url)
+        return io.BytesIO(json.dumps(audit if "/audit" in url else an_incident()).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(sys, "argv", ["postmortem", "INC-1"])
+    assert postmortem._main() == 0
+    return capsys.readouterr().out, asked
+
+
+@pytest.mark.parametrize("intact,says", [(True, "Hash chain intact: **yes**"),
+                                         (False, "Hash chain intact: **NO**")])
+def test_make_postmortem_reads_the_whole_log_and_reports_the_chain(
+    intact: bool, says: str, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out, asked = _run_postmortem(monkeypatch, capsys, {
+        "rows": [{"incident_id": "INC-1", "event": "execute_done", "at": "t"}],
+        "chain_intact": intact, "broken_at": None if intact else 7,
+        "detail": "" if intact else "hash mismatch"})
+    assert says in out and "not claimed" not in out
+    assert ("row 7: hash mismatch" in out) is not intact
+    assert "execute_done" in out
+    assert any(u.endswith("/audit?limit=0") for u in asked), asked
