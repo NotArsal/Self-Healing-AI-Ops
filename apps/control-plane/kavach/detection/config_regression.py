@@ -66,6 +66,7 @@ from kavach.detection.base import (
     Readings,
     Signals,
     Verdict,
+    fast_set_symptom,
 )
 
 __all__ = [
@@ -242,7 +243,7 @@ def evaluate(
         f"specific class owning them. The known-good value is recorded, so the "
         f"repair is a rollback to it"
     )
-    reasons.append("the fast set confirms the user-visible symptom")
+    reasons.append(fast_set_symptom(fast_set_pass_rate))
     return Detection(
         verdict=Verdict.FAULT,
         fault_class=FAULT_CLASS,
