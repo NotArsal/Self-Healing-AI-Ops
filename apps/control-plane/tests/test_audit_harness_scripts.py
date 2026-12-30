@@ -21,6 +21,7 @@ import harness.ablation_undo as undo  # noqa: E402
 import harness.closure_ablation as closure  # noqa: E402
 import harness.human_baseline as human  # noqa: E402
 import harness.inject as inject  # noqa: E402
+import harness.report as report  # noqa: E402
 import harness.scenario as scenario  # noqa: E402
 
 # --- M31 ---------------------------------------------------------------------
@@ -353,3 +354,54 @@ def test_the_offline_rehearsal_uses_the_local_model_or_does_not_run(
     assert ups[0] == "UP provider=ollama model=qwen2.5:7b-instruct backup=[]", done.stdout
     assert ups[-1] == "UP provider=unset model=unset backup=[unset]", "not put back"
     assert ("DEMO RAN" in done.stdout) is runs, done.stdout
+
+
+@pytest.mark.parametrize("start,puts", [
+    ("SIMULATION", ["APPROVAL", "SIMULATION"]),
+    ("APPROVAL", []),
+    # Left at the stricter mode: a bench must not end by loosening it.
+    ("AUTONOMOUS", ["APPROVAL"]),
+])
+def test_the_bench_puts_simulation_back(
+    start: str, puts: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    def api(_path: str, method: str = "GET", body: Any = None) -> tuple[int, Any]:
+        if method == "PUT":
+            seen.append(body["mode"])
+        return 200, {"mode": start}
+
+    def crash() -> int:
+        raise RuntimeError("bench died")
+
+    monkeypatch.setattr(report, "api", api)
+    with pytest.raises(RuntimeError, match="bench died"):
+        report.in_approval_mode(crash)
+    assert seen == puts
+
+
+@pytest.mark.parametrize("reply,puts", [
+    # A 503 can come after the mode has changed, so it is still put back.
+    ({"mode": "SIMULATION"}, ["APPROVAL", "SIMULATION"]),
+    # A mode that cannot be read could not be put back: change nothing.
+    ("unreadable", []),
+])
+def test_the_bench_does_not_start_when_the_mode_is_not_sure(
+    reply: Any, puts: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    def api(_path: str, method: str = "GET", body: Any = None) -> tuple[int, Any]:
+        if method == "PUT":
+            seen.append(body["mode"])
+            return 503, "the manifest could not be read"
+        return 200, reply
+
+    monkeypatch.setattr(report, "api", api)
+
+    def bench() -> int:
+        raise AssertionError("the bench ran in the wrong mode")
+
+    assert report.in_approval_mode(bench) == 1
+    assert seen == puts

@@ -56,6 +56,7 @@ import statistics
 import sys
 import time
 from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -793,6 +794,34 @@ def emit(bench: Bench, classes: list[str], reps: int) -> bool:
             and all(r.state_clean for r in runs))
 
 
+def in_approval_mode(run: Callable[[], int]) -> int:
+    """`run` with the API in APPROVAL, or not at all. SIMULATION is put back
+    afterwards however `run` ends. AUTONOMOUS is not: an unattended bench must
+    not end hours later by loosening the mode with nobody there."""
+    _, mode = api("/v1/mode")
+    start = mode.get("mode") if isinstance(mode, dict) else None
+    say(f"  mode               {start or '?'}")
+    if start is None:
+        say(f"  REFUSING: the mode could not be read ({mode})")
+        return 1
+    if start == "APPROVAL":
+        return run()
+    try:
+        code, reply = api("/v1/mode", "PUT", {"mode": "APPROVAL"})
+        if code != 200:
+            say(f"  REFUSING: could not switch to APPROVAL ({code}: {reply})")
+            return 1
+        say("  switched to APPROVAL for the bench")
+        return run()
+    finally:
+        if start == "SIMULATION":
+            code, _ = api("/v1/mode", "PUT", {"mode": start})
+            say(f"  mode put back to {start}" if code == 200 else
+                f"  WARNING: the mode is still APPROVAL, not {start} ({code})")
+        else:
+            say(f"  the mode was {start}; it stays at APPROVAL")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--reps", type=int, default=5)
@@ -830,11 +859,12 @@ def main() -> int:
     say("=" * 78)
     say("make bench - live metrics over repeated injections")
     say("=" * 78)
-    _, mode = api("/v1/mode")
-    say(f"  mode               {mode.get('mode') if isinstance(mode, dict) else '?'}")
-    if isinstance(mode, dict) and mode.get("mode") != "APPROVAL":
-        api("/v1/mode", "PUT", {"mode": "APPROVAL"})
-        say("  switched to APPROVAL for the bench")
+    return in_approval_mode(
+        lambda: _bench(args, client, classes, expected, experiment))
+
+
+def _bench(args: argparse.Namespace, client: TargetClient, classes: list[str],
+           expected: dict[str, float], experiment: bool) -> int:
     live = corpus()
     say(f"  corpus             {live}")
     if experiment:
