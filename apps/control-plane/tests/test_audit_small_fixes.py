@@ -55,7 +55,8 @@ def test_a_traceback_that_shows_the_question_variable_keeps_its_error(
         "Traceback (most recent call last):\n"
         '  File "/app/rag.py", line 260, in answer\n'
         '    prompt = render("answer", context=context, question=question)\n'
-        "ValueError: Single '}' encountered in format string"))
+        "ValueError: Single '}' encountered in format string\n"
+        'INFO:     172.18.0.1:50 - "GET /healthz HTTP/1.1" 200 OK'))
     assert kept == ["Traceback (most recent call last):",
                     "ValueError: Single '}' encountered in format string"]
 
@@ -71,6 +72,46 @@ def test_a_question_with_a_pasted_log_line_is_dropped_whole(
             "ERROR:    Exception in ASGI application"]
 
 
+PASTED = ("Traceback (most recent call last):\n"
+          '  File "private.py", line 1\n'
+          "Error: patient private")
+REAL = ("Traceback (most recent call last):\n"
+        "RuntimeError: Cannot connect to LLM endpoint\n")
+ACCESS = 'INFO:     172.18.0.1:50 - "GET /healthz HTTP/1.1" 200 OK\n'
+RECEIVED = "2026-11-17 13:51:06,000 [INFO] main: Received chat question: "
+FAILED = "2026-11-17 13:51:07,000 [ERROR] main: Failed to answer question "
+
+
+@pytest.mark.parametrize(("raw", "real_error"), [
+    (f"{RECEIVED}'Why?\n{PASTED}'\n{ACCESS}", False),
+    (f"{FAILED}'Why?\n{PASTED}': Cannot connect\n{REAL}{ACCESS}", True),
+    # The question quotes the failure line itself, whole or in part.
+    (f"{RECEIVED}'Why?\nFailed to answer question \n{PASTED}'\n{ACCESS}", False),
+    (f"{RECEIVED}'Failed to answer question \n{PASTED}'\n{ACCESS}", False),
+    (f"{FAILED}'Why?\n{PASTED}\nReceived chat question\n{PASTED}': no\n{REAL}{ACCESS}", True),
+    # Still being written: the last traceback so far may be the pasted one.
+    (f"{FAILED}'Why?\n{PASTED}': Cannot connect\n", False),
+], ids=["received", "failed", "names_failure", "names_failure_first_line", "both", "unfinished"])
+def test_a_pasted_traceback_stays_out_and_the_real_one_stays_in(
+    raw: str, real_error: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR 15: a pasted traceback ended the dropping, and the rest of
+    the question went to the model and the log page. The target writes its own
+    traceback after the question, so only the last one is the target's."""
+    want = REAL.splitlines() if real_error else []
+    assert read_log(monkeypatch, raw) == want
+    shown = "\n".join(evidence.target_log_lines())
+    assert "private" not in shown and ("Cannot connect to LLM" in shown) is real_error
+
+
+def test_the_cause_of_a_chained_error_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python writes one traceback for each error in a chain, the cause first."""
+    chain = "\nDuring handling of the above exception, another exception occurred:\n\n"
+    second = "Traceback (most recent call last):\nKeyError: 'ranker'\n"
+    raw = f"{FAILED}'Why?\n{PASTED}\n{chain}{PASTED}': no\n{REAL}{chain}{second}{ACCESS}"
+    assert read_log(monkeypatch, raw) == (REAL + second).splitlines()
+
+
 def test_a_window_that_starts_inside_a_question_or_a_traceback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -80,6 +121,11 @@ def test_a_window_that_starts_inside_a_question_or_a_traceback(
     asked = "2026-11-17 13:51:06,000 [INFO] main: Received chat question: 'x\n"
     assert read_log(monkeypatch, asked + "Error private\n" + fill * 59) == []
     assert read_log(monkeypatch, asked + "Error private\n" * 400 + fill * 5) == []
+    assert read_log(monkeypatch, asked + (PASTED + "\n") * 800 + fill * 5) == []
+    # A long paste is still inside the window, and so is the real error after it.
+    assert read_log(monkeypatch, asked + "ERROR: private Error\n" * 600 + fill * 5) == []
+    long = f"{FAILED}'x\n" + "private Error\n" * 300 + f"': no\n{REAL}{ACCESS}"
+    assert read_log(monkeypatch, long) == REAL.splitlines()
     trace = "Traceback (most recent call last):\n" + "  frame\n" * 70
     assert read_log(monkeypatch, fill * 300 + trace + "RuntimeError: real") == [
         "RuntimeError: real"]
